@@ -1,0 +1,140 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450" width="800" height="450" role="img" aria-label="طريقة الاستخدام: ثبّت الإضافة، حط مفتاحك وسيرتك، حدد الخطة، واضغط ابدأ التقديم">
+  <style>
+    /* 5 scenes x 4s = 20s loop. Each scene shows inside its own 20% window. */
+    .scene { opacity: 0; animation: scene 20s infinite both; }
+    .s1 { animation-delay: 0s; } .s2 { animation-delay: 4s; } .s3 { animation-delay: 8s; }
+    .s4 { animation-delay: 12s; } .s5 { animation-delay: 16s; }
+    @keyframes scene { 0% { opacity: 0; transform: translateY(8px); } 2.5% { opacity: 1; transform: none; } 18% { opacity: 1; } 20%, 100% { opacity: 0; } }
+
+    /* inner motion: same 20s cycle and delay as its scene, keyframes inside the 0-20% window */
+    .inner { animation-duration: 20s; animation-iteration-count: infinite; animation-fill-mode: both; }
+    .s1 .inner { animation-delay: 0s; } .s2 .inner { animation-delay: 4s; } .s3 .inner { animation-delay: 8s; }
+    .s4 .inner { animation-delay: 12s; } .s5 .inner { animation-delay: 16s; }
+
+    .knob { animation-name: knob; } @keyframes knob { 0%, 6% { transform: translateX(0); } 8%, 100% { transform: translateX(-22px); } }
+    .track { animation-name: track; } @keyframes track { 0%, 6% { fill: #d9d3ca; } 8%, 100% { fill: #00a82d; } }
+    .press { animation-name: press; transform-origin: 600px 300px; } @keyframes press { 0%, 11% { transform: scale(1); } 12% { transform: scale(.94); } 13.5%, 100% { transform: scale(1); } }
+    .cursor { animation-name: cursor; } @keyframes cursor { 0% { transform: translate(120px, 80px); } 10%, 100% { transform: translate(0, 0); } }
+    .typing { animation-name: typing; } @keyframes typing { 0%, 2% { width: 0; } 9%, 100% { width: 210px; } }
+    .file { animation-name: fileIn; } @keyframes fileIn { 0%, 9% { opacity: 0; transform: translateY(-30px); } 12%, 100% { opacity: 1; transform: none; } }
+    .saved { animation-name: fade; } @keyframes fade { 0%, 12% { opacity: 0; } 14%, 100% { opacity: 1; } }
+    .row1 { animation-name: rowIn; animation-delay: 8s; } .row2 { animation-name: rowIn2; } .row3 { animation-name: rowIn3; }
+    @keyframes rowIn { 0%, 2% { opacity: 0; } 4%, 100% { opacity: 1; } }
+    @keyframes rowIn2 { 0%, 4% { opacity: 0; } 6%, 100% { opacity: 1; } }
+    @keyframes rowIn3 { 0%, 6% { opacity: 0; } 8%, 100% { opacity: 1; } }
+    .total { animation-name: totalIn; } @keyframes totalIn { 0%, 9% { opacity: 0; } 11%, 100% { opacity: 1; } }
+    .btnpress { animation-name: btnpress; transform-origin: 400px 190px; } @keyframes btnpress { 0%, 3% { transform: scale(1); } 4% { transform: scale(.95); } 5%, 100% { transform: scale(1); } }
+    .st1 { animation-name: st1; } .st2 { animation-name: st2; } .st3 { animation-name: st3; }
+    @keyframes st1 { 0%, 6% { fill: #ffffff; } 7%, 100% { fill: #00a82d; } }
+    @keyframes st2 { 0%, 9% { fill: #ffffff; } 10%, 100% { fill: #00a82d; } }
+    @keyframes st3 { 0%, 12% { fill: #ffffff; } 13%, 100% { fill: #00a82d; } }
+    .c0 { animation-name: c0; } .c1 { animation-name: c1; } .c2 { animation-name: c2; } .c3 { animation-name: c3; }
+    @keyframes c0 { 0%, 7% { opacity: 1; } 7.5%, 100% { opacity: 0; } }
+    @keyframes c1 { 0%, 7% { opacity: 0; } 7.5%, 10% { opacity: 1; } 10.5%, 100% { opacity: 0; } }
+    @keyframes c2 { 0%, 10% { opacity: 0; } 10.5%, 13% { opacity: 1; } 13.5%, 100% { opacity: 0; } }
+    @keyframes c3 { 0%, 13% { opacity: 0; } 13.5%, 100% { opacity: 1; } }
+    .ring { animation-name: ring; stroke-dasharray: 260; } @keyframes ring { 0%, 2% { stroke-dashoffset: 260; } 8%, 100% { stroke-dashoffset: 0; } }
+    .tick { animation-name: tick; stroke-dasharray: 70; } @keyframes tick { 0%, 7% { stroke-dashoffset: 70; } 11%, 100% { stroke-dashoffset: 0; } }
+    .bell { animation-name: bell; transform-origin: 650px 330px; } @keyframes bell { 0%, 11% { transform: rotate(0); } 12% { transform: rotate(14deg); } 13% { transform: rotate(-14deg); } 14% { transform: rotate(8deg); } 15%, 100% { transform: rotate(0); } }
+
+    text { font-family: "Segoe UI", Tahoma, Arial, sans-serif; fill: #141414; }
+    .title { font-size: 30px; font-weight: 700; }
+    .sub { font-size: 16px; fill: #6b6660; }
+    .label { font-size: 17px; }
+    .small { font-size: 14px; fill: #6b6660; }
+    .mono { font-family: Consolas, "Courier New", monospace; font-size: 15px; }
+    .card { fill: #ffffff; stroke: #e7e1d8; }
+    @media (prefers-reduced-motion: reduce) { .scene, .inner { animation: none; } .s4 { opacity: 1; } }
+  </style>
+
+  <!-- background -->
+  <rect width="800" height="450" rx="24" fill="#f9f6f2"/>
+  <circle cx="720" cy="40" r="160" fill="#e3f4e7" opacity=".7"/>
+  <circle cx="60" cy="430" r="140" fill="#eef0fb" opacity=".8"/>
+  <!-- brand -->
+  <g transform="translate(700 22)">
+    <rect width="34" height="34" rx="9" fill="#00a82d"/>
+    <path d="M9 18 l5 5 l11 -12" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <text x="690" y="45" text-anchor="end" font-size="16" font-weight="700">مساعد التقديم الوظيفي</text>
+
+  <!-- 1. install -->
+  <g class="scene s1">
+    <text x="400" y="105" text-anchor="middle" class="title">١. ثبّت الإضافة</text>
+    <text x="400" y="135" text-anchor="middle" class="sub">نزّل الملف من Releases وفكّه</text>
+    <rect x="140" y="160" width="520" height="40" rx="20" class="card"/>
+    <text x="170" y="186" class="mono">chrome://extensions</text>
+    <rect x="140" y="220" width="520" height="150" rx="18" class="card"/>
+    <text x="630" y="262" text-anchor="end" class="label">وضع المطوّر</text>
+    <rect x="182" y="245" width="48" height="26" rx="13" class="inner track"/>
+    <circle cx="217" cy="258" r="10" fill="#fff" class="inner knob"/>
+    <g class="inner press">
+      <rect x="470" y="295" width="160" height="44" rx="12" fill="#141414"/>
+      <text x="550" y="323" text-anchor="middle" font-size="16" style="fill:#fff">Load unpacked</text>
+    </g>
+    <text x="440" y="323" text-anchor="end" class="small">واختر المجلد</text>
+    <g class="inner cursor"><path d="M590 318 l0 22 l6 -6 l5 11 l4 -2 l-5 -11 l8 0 z" fill="#141414" stroke="#fff" stroke-width="1.5"/></g>
+  </g>
+
+  <!-- 2. key + CV -->
+  <g class="scene s2">
+    <text x="400" y="105" text-anchor="middle" class="title">٢. حط مفتاحك وارفع سيرتك</text>
+    <text x="400" y="135" text-anchor="middle" class="sub">من صفحة الإعدادات — بياناتك تبقى في متصفحك</text>
+    <rect x="140" y="160" width="520" height="210" rx="18" class="card"/>
+    <text x="630" y="196" text-anchor="end" class="label">مفتاح Claude API</text>
+    <rect x="170" y="208" width="460" height="40" rx="10" fill="#f9f6f2" stroke="#e7e1d8"/>
+    <svg x="185" y="214" height="30" class="inner typing" overflow="hidden"><text x="0" y="21" class="mono">sk-ant-••••••••••••••••••••</text></svg>
+    <rect x="170" y="268" width="460" height="80" rx="12" fill="none" stroke="#00a82d" stroke-width="2" stroke-dasharray="7 6"/>
+    <g class="inner file">
+      <rect x="350" y="283" width="100" height="50" rx="8" fill="#e3f4e7"/>
+      <text x="400" y="314" text-anchor="middle" font-size="15" font-weight="700" style="fill:#00a82d">سيرتي.pdf</text>
+    </g>
+    <text x="400" y="395" text-anchor="middle" font-size="15" font-weight="700" class="inner saved" style="fill:#00a82d">✓ محفوظ — ونجهّز ملف البحث من سيرتك وتعليمك</text>
+  </g>
+
+  <!-- 3. plan -->
+  <g class="scene s3">
+    <text x="400" y="105" text-anchor="middle" class="title">٣. حدد كم وظيفة من كل موقع</text>
+    <text x="400" y="135" text-anchor="middle" class="sub">وتقدر تضيف مواقع ثانية أو تحذف</text>
+    <rect x="200" y="160" width="400" height="210" rx="18" class="card"/>
+    <g class="inner row1"><text x="570" y="200" text-anchor="end" class="label">جدارات</text><rect x="235" y="182" width="48" height="28" rx="8" fill="#f9f6f2" stroke="#e7e1d8"/><text x="259" y="202" text-anchor="middle" class="label">2</text></g>
+    <g class="inner row2"><text x="570" y="248" text-anchor="end" class="label">Bayt</text><rect x="235" y="230" width="48" height="28" rx="8" fill="#f9f6f2" stroke="#e7e1d8"/><text x="259" y="250" text-anchor="middle" class="label">3</text></g>
+    <g class="inner row3"><text x="570" y="296" text-anchor="end" class="label">LinkedIn</text><rect x="235" y="278" width="48" height="28" rx="8" fill="#f9f6f2" stroke="#e7e1d8"/><text x="259" y="298" text-anchor="middle" class="label">2</text></g>
+    <g class="inner total"><line x1="230" y1="320" x2="570" y2="320" stroke="#e7e1d8"/><text x="570" y="350" text-anchor="end" class="label" font-weight="700">المجموع</text><text x="259" y="350" text-anchor="middle" font-size="22" font-weight="800" style="fill:#00a82d">7</text></g>
+  </g>
+
+  <!-- 4. start -->
+  <g class="scene s4">
+    <text x="400" y="105" text-anchor="middle" class="title">٤. اضغط زر ابدأ التقديم</text>
+    <text x="400" y="135" text-anchor="middle" class="sub">يدور ويحلل ويفصّل سيرتك ويقدّم — صفحة ورا صفحة</text>
+    <g class="inner btnpress">
+      <rect x="260" y="160" width="280" height="48" rx="16" fill="#00a82d"/>
+      <text x="400" y="191" text-anchor="middle" font-size="18" font-weight="700" style="fill:#fff">ابدأ التقديم</text>
+    </g>
+    <rect x="200" y="225" width="400" height="160" rx="18" class="card"/>
+    <circle cx="570" cy="258" r="9" class="inner st1" stroke="#00a82d" stroke-width="2"/><text x="550" y="264" text-anchor="end" class="label">تحليل الوظيفة</text>
+    <circle cx="570" cy="298" r="9" class="inner st2" stroke="#00a82d" stroke-width="2"/><text x="550" y="304" text-anchor="end" class="label">سيرة مفصّلة لها</text>
+    <circle cx="570" cy="338" r="9" class="inner st3" stroke="#00a82d" stroke-width="2"/><text x="550" y="344" text-anchor="end" class="label">تعبئة الطلب والإرسال</text>
+    <text x="270" y="290" text-anchor="middle" class="small">قدّمت</text>
+    <g font-size="40" font-weight="800">
+      <text x="270" y="340" text-anchor="middle" class="inner c0" style="fill:#00a82d">0</text>
+      <text x="270" y="340" text-anchor="middle" class="inner c1" style="fill:#00a82d">1</text>
+      <text x="270" y="340" text-anchor="middle" class="inner c2" style="fill:#00a82d">2</text>
+      <text x="270" y="340" text-anchor="middle" class="inner c3" style="fill:#00a82d">3</text>
+    </g>
+  </g>
+
+  <!-- 5. done -->
+  <g class="scene s5">
+    <circle cx="400" cy="210" r="42" fill="#e3f4e7" stroke="#00a82d" stroke-width="4" class="inner ring"/>
+    <path d="M382 211 l12 12 l24 -27" fill="none" stroke="#00a82d" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" class="inner tick"/>
+    <text x="400" y="300" text-anchor="middle" class="title">نقدّم عنك وأنت مرتاح</text>
+    <text x="400" y="332" text-anchor="middle" class="sub">وإذا احتجناك (دخول بالنفاذ أو رمز تحقق) ننبهك بصوت</text>
+    <g class="inner bell"><path d="M640 320 q10 -22 20 0 l3 10 h-26 z M646 334 h8 a4 4 0 0 1 -8 0" fill="#ffd919" stroke="#141414" stroke-width="1.5"/></g>
+  </g>
+
+  <!-- progress dots -->
+  <g fill="#d9d3ca">
+    <circle cx="364" cy="425" r="4"/><circle cx="382" cy="425" r="4"/><circle cx="400" cy="425" r="4"/><circle cx="418" cy="425" r="4"/><circle cx="436" cy="425" r="4"/>
+  </g>
+</svg>
