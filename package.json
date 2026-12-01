@@ -12,7 +12,10 @@
     "build:release": "node build.mjs --release"
   },
   "devDependencies": {
-    "esbuild": "^0.28.2"
+    "esbuild": "^0.28.2",
+    "gifenc": "1.0.3",
+    "pngjs": "7.0.0",
+    "puppeteer-core": "24.43.1"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",

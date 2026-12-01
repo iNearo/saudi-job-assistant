@@ -4,7 +4,8 @@
     .scene { opacity: 0; animation: scene 20s infinite both; }
     .s1 { animation-delay: 0s; } .s2 { animation-delay: 4s; } .s3 { animation-delay: 8s; }
     .s4 { animation-delay: 12s; } .s5 { animation-delay: 16s; }
-    @keyframes scene { 0% { opacity: 0; transform: translateY(8px); } 2.5% { opacity: 1; transform: none; } 18% { opacity: 1; } 20%, 100% { opacity: 0; } }
+    /* visibility as well as opacity: moving children of a merely transparent group can still show through */
+    @keyframes scene { 0% { opacity: 0; visibility: hidden; transform: translateY(8px); } 2.5% { opacity: 1; visibility: visible; transform: none; } 18% { opacity: 1; } 19.9% { visibility: visible; } 20%, 100% { opacity: 0; visibility: hidden; } }
 
     /* inner motion: same 20s cycle and delay as its scene, keyframes inside the 0-20% window */
     .inner { animation-duration: 20s; animation-iteration-count: infinite; animation-fill-mode: both; }
