@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <title>مساعد التقديم</title>
+  <link rel="stylesheet" href="sidepanel.css" />
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true">
+        <rect x="2" y="2" width="60" height="60" rx="16" fill="#00a82d"/>
+        <path d="M18 34 l9 9 l19 -21" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+        <path class="spark" d="M50 7 l2.6 6.4 l6.4 2.6 l-6.4 2.6 l-2.6 6.4 l-2.6 -6.4 l-6.4 -2.6 l6.4 -2.6 z" fill="#ffd919" stroke="#141414" stroke-width="1.2" stroke-linejoin="round"/>
+      </svg>
+      مساعد التقديم
+    </div>
+    <button id="open-options" class="icon-btn" aria-label="الإعدادات" title="الإعدادات">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+    </button>
+  </header>
+
+  <!-- ===== Idle ===== -->
+  <section id="view-idle" class="view">
+    <ul id="setup" class="checklist" hidden></ul>
+
+    <div class="hero">
+      <p id="plan-line" class="eyebrow"></p>
+      <h1 class="hero-title">نلقى لك الوظايف المناسبة ونقدّم عنك</h1>
+      <p class="hero-sub">نمشي على المواقع بالترتيب، نحلل كل وظيفة ونقدّم على المناسب، ونوقف عند المجموع ونطلع لك النتايج. ننبهك بصوت إذا احتجناك.</p>
+      <button id="btn-start" class="primary big" disabled>ابدأ التقديم</button>
+      <button id="btn-profiles" class="ghost wide" disabled>راجع ملفي في المواقع</button>
+      <p id="today" class="today"></p>
+      <p id="cost-idle" class="cost-line" title="تكلفة Claude على مفتاحك (أسعار Anthropic الرسمية)"></p>
+    </div>
+  </section>
+
+  <!-- ===== Running ===== -->
+  <section id="view-run" class="view" hidden>
+    <p id="phase" class="phase" role="status" aria-live="polite"></p>
+
+    <div id="needs" class="needs" hidden role="alert">
+      <p class="needs-title">نحتاجك هنا</p>
+      <p id="needs-msg" class="needs-msg"></p>
+      <div class="needs-actions">
+        <button id="btn-resume" class="primary">كمّلت ✓</button>
+        <button id="btn-skip" class="ghost">تخطَّ الوظيفة</button>
+      </div>
+    </div>
+
+    <div id="choice" class="needs" hidden role="alert">
+      <p class="needs-title">اقتراح</p>
+      <p id="choice-msg" class="needs-msg"></p>
+      <div id="choice-actions" class="needs-actions"></div>
+    </div>
+
+    <div id="account" class="needs account" hidden role="alert">
+      <p id="account-title" class="needs-title"></p>
+      <p class="needs-msg">اقتراحات من بياناتك لحسابك على الموقع. اختر اللي توافق عليه:</p>
+      <ul id="account-changes" class="account-changes"></ul>
+      <div id="account-missing" class="account-missing" hidden>
+        <p class="needs-msg">ناقص في حسابك وتحتاج تعبيه أنت:</p>
+        <ul id="account-missing-list"></ul>
+      </div>
+      <div class="needs-actions">
+        <button id="btn-account-ok" class="primary">طبّق المختار</button>
+        <button id="btn-account-no" class="ghost">لا، خلّه زي ما هو</button>
+      </div>
+    </div>
+
+    <article id="job" class="card job" hidden>
+      <div class="job-head">
+        <span id="job-avatar" class="avatar" aria-hidden="true"></span>
+        <div>
+          <p id="job-title" class="job-title"></p>
+          <p id="job-company" class="job-company"></p>
+        </div>
+      </div>
+      <ol class="steps">
+        <li data-step="analyze"><span class="dot"></span><span class="label">تحليل الوظيفة</span><span class="note"></span></li>
+        <li data-step="tailor"><span class="dot"></span><span class="label">سيرة مفصّلة</span><span class="note"></span></li>
+        <li data-step="open"><span class="dot"></span><span class="label">فتح صفحة التقديم</span><span class="note"></span></li>
+        <li data-step="fill"><span class="dot"></span><span class="label">تعبئة النموذج</span><span class="note"></span></li>
+        <li data-step="submit"><span class="dot"></span><span class="label">إرسال</span><span class="note"></span></li>
+      </ol>
+    </article>
+
+    <div class="stats">
+      <div class="stat stat-applied"><span class="stat-icon" aria-hidden="true">✓</span><span id="c-applied" class="num">0</span><span class="cap">قدّمت</span></div>
+      <div class="stat stat-skipped"><span class="stat-icon" aria-hidden="true">↷</span><span id="c-skipped" class="num">0</span><span class="cap">تخطيت</span></div>
+    </div>
+    <p class="cost-live" aria-live="off">تكلفة Claude في هالتشغيلة: <b id="cost-run">$0.0000</b> <span id="cost-per" class="cap"></span></p>
+
+    <h2 class="section-title">النشاط</h2>
+    <ul id="activity" class="activity"></ul>
+
+    <div class="sticky-bottom">
+      <button id="btn-stop" class="danger-outline">إيقاف</button>
+    </div>
+  </section>
+
+  <!-- ===== Finished ===== -->
+  <section id="view-done" class="view" hidden>
+    <div class="card done">
+      <div id="confetti" class="confetti" aria-hidden="true"></div>
+      <svg class="done-mark" viewBox="0 0 64 64" aria-hidden="true">
+        <circle cx="32" cy="32" r="28"/>
+        <path d="M20 33 l8 8 l16 -18"/>
+      </svg>
+      <p id="done-reason" class="done-reason"></p>
+      <p id="done-counts" class="done-counts"></p>
+      <p id="done-cost" class="done-counts"></p>
+      <button id="btn-again" class="primary">ابدأ مرة ثانية</button>
+    </div>
+    <h2 class="section-title">قدّمت على</h2>
+    <ul id="results" class="activity results"></ul>
+    <h2 class="section-title">النشاط</h2>
+    <ul id="activity-done" class="activity"></ul>
+  </section>
+
+  <!-- ===== Manual tools ===== -->
+  <details class="manual">
+    <summary>أدوات يدوية للصفحة الحالية</summary>
+    <div class="manual-body">
+      <button id="btn-analyze" class="ghost" disabled>حلل الوظيفة</button>
+      <button id="btn-tailor" class="ghost" disabled title="حلل الوظيفة أولاً">سيرة مفصّلة</button>
+      <button id="btn-fill" class="ghost" disabled>عبّي النموذج</button>
+      <p id="status" class="status" role="status" aria-live="polite"></p>
+      <section id="result" class="card" hidden></section>
+      <section id="tailored" class="card" hidden></section>
+      <section id="fill" class="card" hidden></section>
+    </div>
+  </details>
+
+  <script type="module" src="sidepanel.js"></script>
+</body>
+</html>

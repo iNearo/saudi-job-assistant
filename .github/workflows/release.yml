@@ -1,0 +1,46 @@
+# Push a tag like v0.3.0 -> build the extension with that version, attach the ready-to-install zip
+# to a GitHub Release, and (if the Chrome Web Store secrets are set) upload it to the store so
+# installed copies update automatically.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      HAS_CWS: ${{ secrets.CWS_REFRESH_TOKEN != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Build (versioned from the tag)
+        run: node build.mjs --release --version=${GITHUB_REF_NAME}
+      - name: Zip extension
+        run: cd dist && zip -qr "../saudi-job-assistant-${GITHUB_REF_NAME}.zip" .
+      - name: GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" "saudi-job-assistant-${GITHUB_REF_NAME}.zip" \
+            --title "$GITHUB_REF_NAME" --generate-notes \
+            --notes "التثبيت: نزّل الملف المضغوط وفكّه، وبعدها افتح chrome://extensions، وفعّل وضع المطوّر، واضغط Load unpacked واختر المجلد."
+
+      # Optional: publish to the Chrome Web Store (installed copies then auto-update).
+      # Set these repository secrets to enable: CWS_EXTENSION_ID, CWS_CLIENT_ID, CWS_CLIENT_SECRET, CWS_REFRESH_TOKEN
+      - name: Upload to Chrome Web Store
+        if: env.HAS_CWS == 'true'
+        env:
+          EXTENSION_ID: ${{ secrets.CWS_EXTENSION_ID }}
+          CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
+          REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
+        run: npx --yes chrome-webstore-upload-cli@3.5.0 --source "saudi-job-assistant-${GITHUB_REF_NAME}.zip" --auto-publish

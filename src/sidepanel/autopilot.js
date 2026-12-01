@@ -1,0 +1,1190 @@
+// Autopilot: one button runs the plan — each site up to its quota, in order, until the
+// run total; then (optionally) official company career sites found by web search.
+// Runs in the side panel (needs DOMParser and the PDF library); the panel must stay open.
+// Pauses with an alert whenever the user is needed (first login, verification codes,
+// CAPTCHA, questions the profile can't answer, LinkedIn's final Submit).
+
+import * as bayt from '../lib/sites/bayt.js';
+import * as jadarat from '../lib/sites/jadarat.js';
+import * as linkedin from '../lib/sites/linkedin.js';
+import * as companies from '../lib/sites/companies.js';
+import { getSearchProfile, getProfile, getCachedAnalysis, getRunPlan, addAnswers, fillQuery } from '../lib/storage.js';
+import { recordApplication, getApplications, alreadyApplied, rememberSkip, recentlySkipped } from '../lib/applications.js';
+import { buildResumePdf, resumeFileName } from '../lib/resume-pdf.js';
+import { readJobPage } from '../content/adapters/generic.js';
+import { collectFormFields, applyFormFill } from '../content/form-fill.js';
+import { snapshotPage, clickButton, uploadFile, loginWithCredentials, fillNewPassword, loginState, findProfileLink, collectJobLinks, findNextPage } from '../content/page-agent.js';
+import { getCredential, saveCredential, generatePassword, siteKey } from '../lib/vault.js';
+import { MIN_APPLY_SCORE } from '../lib/fit.js';
+
+const MAX_STEPS_PER_JOB = 12;
+const ANALYZE_CONCURRENCY = 4;
+const PAUSE_BETWEEN_APPLICATIONS_MS = 2500;
+// Pages per title: keep going until the site has no more pages (or the count is reached).
+// This is only a safety stop for sites that would serve the same page forever.
+const MAX_PAGES = 40;
+const SITE_NAMES = { bayt: 'Bayt', jadarat: 'جدارات', linkedin: 'LinkedIn', company: 'مواقع الشركات' };
+const FINAL_SUBMIT = /submit application|^submit$|send application|إرسال الطلب|تقديم الطلب/i;
+
+class Stopped extends Error {}
+
+export function createAutopilot(emit) {
+  let stopRequested = false;
+  let running = false;
+  let waiter = null;
+  let workTabId = null;
+  const counts = { applied: 0, skipped: 0, review: 0 };
+  const results = [];
+  let plan = null; // run plan for the current run
+
+  // ---------- basics ----------
+  const checkStop = () => { if (stopRequested) throw new Stopped(); };
+  const sleep = (ms) => new Promise((resolve) => {
+    const started = Date.now();
+    const iv = setInterval(() => { if (stopRequested || Date.now() - started >= ms) { clearInterval(iv); resolve(); } }, 200);
+  });
+  const log = (kind, text, extra = {}) => emit({ type: 'log', kind, text, ...extra });
+  const bump = (k, n = 1) => { counts[k] += n; emit({ type: 'counts', ...counts }); };
+  const stepper = (key, state, note) => emit({ type: 'step', key, state, note });
+
+  async function send(msg) {
+    const res = await chrome.runtime.sendMessage(msg);
+    if (!res?.ok) throw new Error(res?.error || 'خطأ غير معروف');
+    return res;
+  }
+
+  // Retries brief server hiccups (502/503/429); a 404 means "no such search page".
+  async function fetchHtml(url) {
+    for (let attempt = 0; ; attempt++) {
+      const r = await fetch(url, { credentials: 'include' });
+      if (r.ok) return r.text();
+      if (r.status === 404) { const e = new Error('not-found'); e.notFound = true; throw e; }
+      if ([429, 502, 503, 504].includes(r.status) && attempt < 2) { await sleep(1500 * (attempt + 1)); continue; }
+      throw new Error(`فشل فتح ${new URL(url).pathname} (${r.status})`);
+    }
+  }
+
+  // ---------- working tab ----------
+  async function waitForLoad(tabId, timeout = 30000) {
+    const tab = await chrome.tabs.get(tabId);
+    if (tab.status === 'complete') return;
+    await new Promise((resolve) => {
+      const done = () => { chrome.tabs.onUpdated.removeListener(listener); clearTimeout(t); resolve(); };
+      const listener = (id, info) => { if (id === tabId && info.status === 'complete') done(); };
+      const t = setTimeout(done, timeout);
+      chrome.tabs.onUpdated.addListener(listener);
+    });
+  }
+
+  async function openInWorkTab(url) {
+    if (workTabId != null) {
+      try { await chrome.tabs.update(workTabId, { url, active: true }); } catch { workTabId = null; }
+    }
+    if (workTabId == null) workTabId = (await chrome.tabs.create({ url, active: true })).id;
+    await sleep(250);
+    await waitForLoad(workTabId);
+    await sleep(500);
+  }
+
+  async function currentUrl() {
+    try { return (await chrome.tabs.get(workTabId)).url || ''; } catch { return ''; }
+  }
+
+  async function onPage(func, args = []) {
+    const [res] = await chrome.scripting.executeScript({ target: { tabId: workTabId }, func, args });
+    return res?.result;
+  }
+
+  // ---------- user pause (alert + wait) ----------
+  async function needUser(message, job) {
+    emit({ type: 'needs_user', message, job });
+    const answer = await new Promise((resolve) => { waiter = resolve; });
+    waiter = null;
+    emit({ type: 'resumed' });
+    if (answer === 'stop') throw new Stopped();
+    return answer; // 'resume' | 'skip'
+  }
+
+  async function markApplied(siteId, job, score, note) {
+    const company = job.confidential ? `${job.company || 'شركة'} (سرية)` : job.company;
+    await recordApplication({ site: siteId, id: job.id, url: job.url, title: job.title, company, score, status: 'applied' });
+    results.push({ site: siteId, siteName: SITE_NAMES[siteId], title: job.title, company, url: job.url, score });
+    bump('applied');
+    log('applied', `${SITE_NAMES[siteId]}: ${job.title} — ${company}${score != null ? ` (${score}%)` : ''}${note ? ` · ${note}` : ''}`, { url: job.url });
+  }
+
+  // ---------- screening & analysis ----------
+  // Whole-word match on the TITLE only, and never against a job that also matches one of the
+  // candidate's own target titles or keywords (those go to the full analysis instead).
+  function makeExclude(searchProfile) {
+    const norm = (s) => ` ${String(s || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `;
+    const terms = (searchProfile.excludeTerms || []).map(norm).filter((t) => t.trim());
+    const wanted = [...(searchProfile.targetTitlesEn || []), ...(searchProfile.targetTitlesAr || []), ...(searchProfile.keywords || [])]
+      .map(norm).filter((t) => t.trim().length > 2);
+    return (job) => {
+      const title = norm(job.title);
+      if (wanted.some((w) => title.includes(w))) return null;
+      return terms.find((e) => title.includes(e))?.trim() || null;
+    };
+  }
+
+  async function freshJobs(siteId, jobs, isExcluded, seen) {
+    const out = [];
+    let known = 0;
+    for (const job of jobs) {
+      if (seen.has(job.id)) continue;
+      seen.add(job.id);
+      job.site = siteId;
+      // Already handled in an earlier run: applied (here or the same posting on another site),
+      // or checked and skipped this month. No time or tokens spent on it again.
+      if (await alreadyApplied(siteId, job) || await recentlySkipped(siteId, job)) { known++; continue; }
+      // Added sites: the company is only known after reading the posting (checked in runCustom).
+      const companyKnownLater = siteId.startsWith('custom-');
+      if (siteId !== 'jadarat' && !companyKnownLater && (!job.company || /confidential|سري|غير معلن|undisclosed/i.test(job.company))) {
+        if (!plan?.allowConfidential) {
+          bump('skipped');
+          log('skipped', `${job.title} — الشركة غير معلنة (خيار الشركات السرية مطفي)`);
+          continue;
+        }
+        job.confidential = true;
+      }
+      const hit = isExcluded(job);
+      if (hit) { bump('skipped'); log('skipped', `${job.title} — مستبعدة ("${hit}")`); continue; }
+      out.push(job);
+    }
+    if (known) log('step', `تجاهلت ${known} وظيفة شفتها قبل (قدّمت عليها أو تخطيتها)`);
+    return out;
+  }
+
+  // Remember a decision so later runs skip this job straight away (30 days).
+  const remember = (job, why, site) => rememberSkip(site || job.site || 'company', job, why).catch(() => {});
+
+  // Title matches one of the user's own target titles or keywords (word-level, Arabic or English).
+  let isTargetTitle = () => false;
+  function makeTargetMatcher(searchProfile) {
+    const norm = (s) => ` ${String(s || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `;
+    const wanted = [...(searchProfile.targetTitlesEn || []), ...(searchProfile.targetTitlesAr || []), ...(searchProfile.keywords || [])]
+      .map(norm).filter((t) => t.trim().length > 2);
+    return (job) => {
+      const t = norm(job.title);
+      return t.trim().length > 2 && wanted.some((w) => t.includes(w) || w.includes(t));
+    };
+  }
+
+  async function screen(jobs) {
+    if (!jobs.length) return [];
+    // Obvious matches skip the screening call entirely; only the rest are judged by title.
+    const sure = jobs.filter((j) => isTargetTitle(j));
+    const rest = jobs.filter((j) => !isTargetTitle(j));
+    if (!rest.length) return sure;
+    emit({ type: 'phase', text: `أفرز ${rest.length} وظيفة بالعناوين…` });
+    try {
+      const { keep: ids } = await send({ type: 'screenTitles', jobs: rest });
+      const set = new Set(ids);
+      const keep = [...sure, ...rest.filter((j) => set.has(j.id))];
+      if (jobs.length - keep.length) {
+        bump('skipped', jobs.length - keep.length);
+        log('skipped', `تخطيت ${jobs.length - keep.length} وظايف عناوينها بعيدة عن تخصصك`);
+      }
+      return keep;
+    } catch (err) {
+      if (err instanceof Stopped) throw err;
+      log('error', `الفرز السريع ما اشتغل، بحلل الكل: ${err.message}`);
+      return jobs;
+    }
+  }
+
+  // Analysis result -> continue (true) or logged skip (false).
+  // Anything related to the candidate's experience, degree or skills scores >= MIN_APPLY_SCORE and is
+  // applied to; failed hard requirements are capped below it by the analysis, so they stay skipped.
+  // Judged from the score (not the stored verdict) so older cached analyses follow the current threshold.
+  function verdictOk(job, analysis) {
+    if ((analysis.score ?? 0) >= MIN_APPLY_SCORE) return true;
+    // "This page isn't a job ad" is a reading problem, not a verdict on the job: try again next run.
+    const notAnAd = (analysis.score ?? 0) === 0 && /قائمة|نتائج|ليست? إعلان|ليس إعلان|not a (single )?job|search results|error page/i.test(analysis.summary || '');
+    if (!notAnAd) remember(job, `${analysis.score}% غير مناسبة`);
+    bump('skipped');
+    log('skipped', `${job.title} — ${job.company}: ${analysis.score}% · ${analysis.summary || ''}`, { url: job.url });
+    return false;
+  }
+
+  // Parallel analysis for sites whose job pages we can fetch directly (Bayt).
+  async function analyzeMany(jobs, getText) {
+    const picked = [];
+    let next = 0;
+    let done = 0;
+    const worker = async () => {
+      while (next < jobs.length) {
+        checkStop();
+        const job = jobs[next++];
+        try {
+          let analysis = await getCachedAnalysis(job.url);
+          let text;
+          if (!analysis) {
+            text = await getText(job);
+            checkStop();
+            analysis = (await send({ type: 'analyzeJob', job: { url: job.url, title: job.title, text } })).analysis;
+          }
+          if (verdictOk(job, analysis)) picked.push({ job, analysis, text });
+        } catch (err) {
+          if (err instanceof Stopped) throw err;
+          bump('skipped');
+          log('error', `${job.title}: ${err.message}`, { url: job.url });
+        }
+        done++;
+        emit({ type: 'phase', text: `أحلل الوظايف… ${done}/${jobs.length}` });
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(ANALYZE_CONCURRENCY, jobs.length) }, worker));
+    return picked.sort((a, b) => b.analysis.score - a.analysis.score);
+  }
+
+  async function tailoredPdf(job, text) {
+    stepper('tailor', 'active');
+    const tailored = await send({ type: 'tailorResume', job: { url: job.url, text } });
+    const { doc } = buildResumePdf(tailored.resume);
+    stepper('tailor', 'done', `${tailored.coverage?.matched?.length || 0}/${tailored.coverage?.total || 0}`);
+    return { base64: doc.output('datauristring').split(',')[1], name: resumeFileName(tailored.resume, job) };
+  }
+
+  // ---------- the shared apply loop ----------
+  // policy: { siteId, startUrl, pdf, allowSignup, userSubmits, boardName }
+  async function applyLoop(job, analysis, policy) {
+    const profile = await getProfile();
+    stepper('fill', 'active');
+    const history = policy.firstStep ? [{ step: 0, did: policy.firstStep }] : [];
+    let loginTried = false;
+    let captchaCleared = false;
+    // Smart mix: form steps start on the cheap model and move to the strong one when stuck
+    // (the cheap model gave up, or a click left the page unchanged).
+    let strong = false;
+    let lastSig = '';
+    let lastClicked = false;
+
+    for (let i = 0; i < MAX_STEPS_PER_JOB; i++) {
+      checkStop();
+      const snapshot = await onPage(snapshotPage);
+      if (!snapshot) { await sleep(1000); continue; }
+      const sig = `${snapshot.url}|${(snapshot.text || '').slice(0, 400)}`;
+      if (sig !== lastSig) strong = false;
+      else if (lastClicked) strong = true;
+      lastSig = sig;
+      lastClicked = false;
+      const host = new URL(snapshot.url).hostname;
+      const site = siteKey(host);
+
+      // On company sites and user-added boards, never keep going if we've been sent to an unrelated domain.
+      if ((policy.allowSignup || policy.stayOnSite) && policy.startUrl) {
+        const startSite = siteKey(new URL(policy.startUrl).hostname);
+        if (site !== startSite && !companies.isAtsHost(host) && !/(^|\.)(google|microsoft|live|apple)\.com$/.test(host)) {
+          // Never apply on an unverified domain: skip for safety.
+          remember(job, 'تحويل لموقع غير متحقق منه', policy.siteId);
+          return skipJob(job, `حوّلنا لموقع غير متحقق منه (${host}) — تخطيت للأمان`);
+        }
+      }
+
+      // Once the user pressed "كمّلت" on a CAPTCHA pause, trust them for the rest of this job
+      // (otherwise a widget we misread would stop the run forever).
+      if (captchaCleared) snapshot.hasCaptcha = false;
+      if (snapshot.hasCaptcha) {
+        const a = await needUser('فيه تحقق (CAPTCHA) — حلّه أنت وبعدها اضغط كمّلت. إذا ما فيه تحقق، اضغط كمّلت وبكمّل.', job);
+        if (a === 'skip') return skipJob(job, 'CAPTCHA');
+        captchaCleared = true;
+        continue;
+      }
+
+      // Passwords are handled here in code only — never shown to Claude.
+      if (snapshot.hasPassword) {
+        if (snapshot.isSignup && policy.allowSignup) {
+          if (!snapshot.passwordsFilled) {
+            const cred = (await getCredential(site)) || { username: profile.email, password: generatePassword() };
+            await saveCredential(site, { ...cred, createdFor: job.company });
+            await onPage(fillNewPassword, [site, cred.password]);
+            history.push({ step: i + 1, did: 'النظام عبّى كلمة المرور (مخفية) وحفظها مشفّرة' });
+            log('step', `${job.company}: أنشأت كلمة مرور للحساب وحفظتها مشفّرة`);
+            continue;
+          }
+          // passwords filled -> let the agent fill the rest of the sign-up form
+        } else if (!snapshot.isSignup) {
+          const cred = policy.allowSignup ? await getCredential(site) : null;
+          if (cred && !loginTried) {
+            loginTried = true;
+            await onPage(loginWithCredentials, [site, cred.username, cred.password]);
+            await sleep(2500);
+            await waitForLoad(workTabId);
+            if (policy.startUrl) await openInWorkTab(policy.startUrl);
+            history.push({ step: i + 1, did: 'دخول بالحساب المحفوظ' });
+            continue;
+          }
+          const where = policy.boardName ? `في ${policy.boardName}` : `في موقع ${job.company}`;
+          const a = await needUser(`سجّل دخولك ${where} (أول مرة بس — بعدها الجلسة تنحفظ) وبعدها اضغط كمّلت.`, job);
+          if (a === 'skip') return skipJob(job, 'دخول');
+          if (policy.startUrl) await openInWorkTab(policy.startUrl);
+          continue;
+        } else {
+          const a = await needUser('الموقع يطلب إنشاء حساب — كمّله أنت وبعدها اضغط كمّلت.', job);
+          if (a === 'skip') return skipJob(job, 'إنشاء حساب');
+          continue;
+        }
+      }
+
+      const form = await onPage(collectFormFields);
+      const { step: s } = await send({
+        type: 'applyStep',
+        job: { title: job.title, company: job.company, url: job.url, ...(job.limited ? { privacy: 'limited' } : {}) },
+        history,
+        snapshot,
+        fields: form?.fields || [],
+        strong,
+      });
+      checkStop();
+
+      // Before bothering the user, let the strong model try the same page once.
+      if (s.status === 'needs_user' && s.routed && !s.forced && !strong) {
+        strong = true;
+        log('step', `${job.title}: خطوة صعبة — أعيدها بنموذج أقوى`);
+        continue;
+      }
+
+      if (s.status === 'done') {
+        stepper('fill', 'done'); stepper('submit', 'done');
+        await markApplied(policy.siteId, job, analysis.score);
+        return 'applied';
+      }
+      if (s.status === 'already_applied') {
+        await recordApplication({ site: policy.siteId, id: job.id, url: job.url, title: job.title, company: job.company, status: 'applied' });
+        stepper('submit', 'skip', 'مقدّم عليها');
+        bump('skipped');
+        log('skipped', `${job.title} — مقدّم عليها من قبل`, { url: job.url });
+        return;
+      }
+      if (s.status === 'cannot_apply') {
+        remember(job, s.message, policy.siteId);
+        stepper('submit', 'skip');
+        bump('skipped');
+        log('skipped', `${job.title}: ${s.message}`, { url: job.url });
+        return;
+      }
+      // Automatic tool: only things no tool can do (login, verification codes, CAPTCHA) pause the run;
+      // anything else the agent can't settle means the job is skipped.
+      const USER_ONLY = /دخول|تسجيل الدخول|رمز|OTP|التحقق|كود|CAPTCHA|verification|code|نفاذ/i;
+      if (s.status === 'needs_user' && !s.forced && !USER_ONLY.test(s.message || '')) {
+        remember(job, s.message, policy.siteId);
+        stepper('submit', 'skip');
+        bump('skipped');
+        log('skipped', `${job.title}: ${s.message}`, { url: job.url });
+        return;
+      }
+      if (s.status === 'needs_user') {
+        const before = new Map((form?.fields || []).map((f) => [f.id, f]));
+        const a = await needUser(s.message, job);
+        if (a === 'skip') return skipJob(job, s.message);
+        await rememberAnswers(before);
+        history.push({ step: i + 1, did: 'المستخدم كمّل خطوة يدوياً' });
+        continue;
+      }
+
+      // continue: fills -> upload -> click
+      const did = [];
+      if (s.fills.length) {
+        const byId = new Map((form?.fields || []).map((f) => [f.id, f]));
+        const changes = s.fills.map((f) => ({ id: f.id, kind: byId.get(f.id)?.kind || 'text', value: f.value }));
+        const res = await onPage(applyFormFill, [changes]);
+        did.push(`عبّيت ${(res || []).filter((r) => r.ok).length}/${changes.length} حقول`);
+      }
+      if (s.uploadCvTo && policy.pdf) {
+        const r = await onPage(uploadFile, [s.uploadCvTo, policy.pdf.base64, policy.pdf.name]);
+        did.push(r?.ok ? 'رفعت السيرة المفصّلة' : 'فشل رفع السيرة');
+      }
+      if (s.clickButton) {
+        const btn = snapshot.buttons.find((b) => b.id === s.clickButton);
+        const text = btn?.text || '';
+        if (policy.userSubmits && FINAL_SUBMIT.test(text.trim())) {
+          stepper('fill', 'done');
+          stepper('submit', 'active');
+          const a = await needUser(`كل شي جاهز — راجع الطلب واضغط "${text}" بنفسك، وبعدها اضغط كمّلت ✓`, job);
+          if (a === 'skip') return skipJob(job, 'ما أرسلته');
+          stepper('submit', 'done');
+          await markApplied(policy.siteId, job, analysis.score);
+          return 'applied';
+        }
+        if (/submit|send|apply|تقديم|إرسال|ارسال/i.test(text)) stepper('submit', 'active');
+        await onPage(clickButton, [s.clickButton]);
+        lastClicked = true;
+        did.push(`ضغطت "${text}"`);
+        await sleep(700);
+        await waitForLoad(workTabId);
+        await sleep(300);
+      }
+      if (s.returnToJob && policy.startUrl) {
+        // Profile/CV was completed on the site: back to the posting to press Apply again.
+        await openInWorkTab(policy.startUrl);
+        did.push('رجعت لصفحة الوظيفة بعد ما كمّلت الملف');
+        if (policy.siteId === 'jadarat') {
+          const again = await onPage(jadarat.clickApply);
+          if (again?.ok) { did.push(`ضغطت "${again.text}"`); await sleep(1500); await waitForLoad(workTabId); }
+        }
+      }
+      history.push({ step: i + 1, did: did.join('، ') || 'ولا شي', note: s.message });
+      log('step', `${job.title}: ${s.message}`);
+    }
+
+    return skipJob(job, 'ما اكتمل التقديم بعد عدة خطوات');
+  }
+
+  // After a pause: whatever the user typed into question fields is saved for next time.
+  // (Password fields are never collected; ID/bank/OTP-like questions are filtered out in storage.)
+  async function rememberAnswers(before) {
+    try {
+      const after = await onPage(collectFormFields);
+      const learned = [];
+      for (const f of after?.fields || []) {
+        const prev = before.get(f.id);
+        const question = [f.group, f.label].filter(Boolean).join(' — ');
+        if (!question) continue;
+        if (f.kind === 'checkbox' || f.kind === 'radio') {
+          if (f.checked && !prev?.checked) learned.push({ question: f.group || f.label, answer: f.label });
+        } else if (f.value && f.value !== prev?.value) {
+          learned.push({ question, answer: f.value });
+        }
+      }
+      if (learned.length) {
+        await addAnswers(learned);
+        log('step', `تعلّمت ${learned.length} إجابة — المرة الجاية ما أوقفك عليها`);
+      }
+    } catch { /* page may have navigated away; nothing to learn */ }
+  }
+
+  function skipJob(job, why) {
+    stepper('submit', 'skip');
+    bump('skipped');
+    log('skipped', `${job.title} — ${why}`, { url: job.url });
+  }
+
+  // ---------- sign in first (results then match the user's account) ----------
+  // Checked once per run, for every enabled site, before any searching (see run()).
+  const loginCache = {};
+  async function ensureLoggedIn(siteId, url) {
+    if (siteId in loginCache) return loginCache[siteId];
+    const name = SITE_NAMES[siteId];
+    let asked = false;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      checkStop();
+      emit({ type: 'phase', text: `${name}: نتأكد إنك مسجل دخول…` });
+      await openInWorkTab(url);
+      const state = await onPage(loginState);
+      // Jadarat: "can't tell" means ask once; after the user confirms, trust them.
+      const unsure = state === null && siteId === 'jadarat' && !asked;
+      if (state !== false && !unsure) {
+        log('step', `${name}: مسجل دخول ✓`);
+        return (loginCache[siteId] = true);
+      }
+      const how = siteId === 'jadarat' ? 'بالنفاذ' : '';
+      const a = await needUser(`سجّل دخولك في ${name} ${how} (أول مرة بس — بعدها الجلسة تنحفظ)، وبعدها اضغط كمّلت. إذا أنت مسجل أصلاً، اضغط كمّلت.`, { title: name, company: '' });
+      asked = true;
+      if (a === 'skip') { log('skipped', `${name}: تخطيته (ما تم تسجيل الدخول)`); return (loginCache[siteId] = false); }
+    }
+    log('error', `${name}: ما قدرت أتأكد من تسجيل الدخول — بكمّل`);
+    return (loginCache[siteId] = true);
+  }
+
+  // ---------- account check: suggest fixes to the user's profile on the site ----------
+  const ACCOUNT_SITES = new Set(['bayt', 'jadarat']); // LinkedIn profiles are edited in pop-ups — left to the user
+  const SAVE_BUTTON = /^(save|save changes|update|submit changes|حفظ|حفظ التغييرات|تحديث|تعديل وحفظ)\b/i;
+
+  // A question with buttons in the side panel (e.g. the first-visit profile suggestion).
+  async function askChoice(message, options) {
+    emit({ type: 'choice', message, options });
+    const answer = await new Promise((resolve) => { waiter = resolve; });
+    waiter = null;
+    emit({ type: 'choice_done' });
+    if (answer === 'stop') throw new Stopped();
+    return answer;
+  }
+
+  // First time we're signed in on a site that keeps a CV / professional file: offer the profile
+  // tool once (never again for that site, whatever the answer; the tool stays in the panel).
+  async function offerProfileReview(siteId, startUrl) {
+    const { profileOffered = {} } = await chrome.storage.local.get('profileOffered');
+    if (profileOffered[siteId]) return;
+    profileOffered[siteId] = Date.now();
+    await chrome.storage.local.set({ profileOffered });
+    const name = SITE_NAMES[siteId];
+    const what = siteId === 'jadarat' ? 'ملف مهني' : 'سيرة ذاتية';
+    const c = await askChoice(
+      `أول مرة ندخل ${name} — فيه ${what} مرتبطة بحسابك. تبي أراجعها الحين وأقترح تعديلات من سيرتك؟ (أنت توافق على كل تعديل)`,
+      [{ id: 'now', label: 'راجعها الحين' }, { id: 'later', label: 'لاحقاً' }],
+    );
+    if (c === 'now') await reviewAccount(siteId, startUrl);
+    else log('step', `${name}: تقدر تراجع ${what} متى ما تبي من زر "راجع ملفي في المواقع"`);
+  }
+
+  async function askApproval(review) {
+    emit({ type: 'account_review', ...review });
+    const answer = await new Promise((resolve) => { waiter = resolve; });
+    waiter = null;
+    emit({ type: 'account_review_done' });
+    if (answer === 'stop') throw new Stopped();
+    return answer && typeof answer === 'object' ? answer : { approved: [] };
+  }
+
+  // The user's own profile / CV page on a site (Jadarat calls it "الملف المهني"):
+  // 1) the address saved from before, 2) a "profile / CV" link on the site, 3) ask the user ONCE to
+  // open it, then remember the address for every later run.
+  async function profilePageFor(siteId, startUrl) {
+    const { profilePages = {} } = await chrome.storage.local.get('profilePages');
+    if (profilePages[siteId]) return profilePages[siteId];
+    await openInWorkTab(startUrl);
+    let link = await onPage(findProfileLink);
+    if (!link) {
+      const name = SITE_NAMES[siteId];
+      const a = await needUser(`افتح صفحة ملفك المهني / سيرتك الذاتية في ${name} (في نفس التبويب)، وبعدها اضغط كمّلت. أسويها مرة وحدة وأحفظ مكانها.`, { title: name, company: '' });
+      if (a === 'skip') return '';
+      const here = await currentUrl();
+      const sameSite = (() => { try { return siteKey(new URL(here).hostname) === siteKey(new URL(startUrl).hostname); } catch { return false; } })();
+      if (!sameSite || here.split('#')[0] === startUrl.split('#')[0]) return '';
+      link = here;
+    }
+    profilePages[siteId] = link;
+    await chrome.storage.local.set({ profilePages });
+    return link;
+  }
+
+  // Runs only when the user asks: from the "راجع ملفي" tool, or by accepting the first-visit suggestion.
+  async function reviewAccount(siteId, startUrl) {
+    const name = SITE_NAMES[siteId];
+    const { accountReviewed = {} } = await chrome.storage.local.get('accountReviewed');
+    const markReviewed = async () => {
+      accountReviewed[siteId] = Date.now();
+      await chrome.storage.local.set({ accountReviewed });
+    };
+
+    emit({ type: 'phase', text: `${name}: أراجع حسابك…` });
+    const link = await profilePageFor(siteId, startUrl);
+    if (!link) { log('skipped', `${name}: ما لقيت صفحة ملفك — بسألك عنها المرة الجاية`); return; }
+    await openInWorkTab(link);
+    // A saved address that now lands elsewhere (expired link, login page) is forgotten.
+    const landed = await currentUrl();
+    if (new URL(landed).pathname !== new URL(link).pathname || (await onPage(loginState)) === false) {
+      const { profilePages = {} } = await chrome.storage.local.get('profilePages');
+      delete profilePages[siteId];
+      await chrome.storage.local.set({ profilePages });
+      log('skipped', `${name}: رابط ملفك المحفوظ ما عاد يشتغل — بدوّره من جديد المرة الجاية`);
+      return;
+    }
+    const form = await onPage(collectFormFields);
+    if (!form?.fields?.length) {
+      log('skipped', `${name}: صفحة ملفك ما فيها حقول تتعدل مباشرة — راجعها بنفسك`, { url: link });
+      return markReviewed();
+    }
+    let suggestion;
+    try {
+      suggestion = await send({ type: 'planFormFill', form });
+    } catch (err) {
+      log('error', `${name}: ما قدرت أراجع حسابك (${err.message})`);
+      return;
+    }
+    const labelOf = (f) => f.label || f.group || f.id;
+    if (!suggestion.changes.length && !suggestion.needsUser.length) {
+      log('step', `${name}: حسابك مكتمل ✓`);
+      return markReviewed();
+    }
+
+    const decision = await askApproval({
+      site: name,
+      url: link,
+      changes: suggestion.changes.map((c) => ({
+        id: c.id, label: labelOf(c.field), value: c.value, source: c.source,
+        current: 'checked' in c.field ? (c.field.checked ? 'محدد' : 'غير محدد') : (c.field.value || ''),
+      })),
+      missing: suggestion.needsUser.map((n) => ({ label: labelOf(n.field), why: n.why })),
+    });
+    await markReviewed();
+    const chosen = suggestion.changes
+      .filter((c) => decision.approved.includes(c.id))
+      .map((c) => ({ id: c.id, kind: c.field.kind, value: c.value }));
+    if (!chosen.length) { log('skipped', `${name}: ما عدّلت حسابك (رفضت الاقتراحات)`); return; }
+
+    const res = await onPage(applyFormFill, [chosen]);
+    const okN = (res || []).filter((r) => r.ok).length;
+    const snap = await onPage(snapshotPage);
+    const save = snap?.buttons.find((b) => SAVE_BUTTON.test(b.text.trim()));
+    if (save) {
+      await onPage(clickButton, [save.id]); // the user approved these exact changes
+      await sleep(1500);
+      log('step', `${name}: عدّلت ${okN} حقل في حسابك وحفظت ✓`, { url: link });
+    } else {
+      await needUser(`عبّيت ${okN} حقل في ملفك على ${name} — اضغط زر الحفظ في الصفحة، وبعدها كمّلت.`, { title: name, company: '' });
+      log('step', `${name}: عدّلت ${okN} حقل في حسابك ✓`, { url: link });
+    }
+  }
+
+  // ---------- trust gates (mandatory) ----------
+  // The employer must be a real, verifiable company — otherwise we don't apply.
+  async function employerOk(job) {
+    if (job.confidential) {
+      // Only reachable when the user enabled confidential companies; applying stays on the job board.
+      stepper('analyze', 'done', 'شركة سرية');
+      return !!plan?.allowConfidential;
+    }
+    stepper('analyze', 'active', 'تحقق من الشركة');
+    let verdict;
+    let failed = false;
+    try {
+      ({ verdict } = await send({ type: 'verifyEmployer', company: job.company, jobTitle: job.title, sourceUrl: job.url }));
+    } catch (err) {
+      if (err instanceof Stopped) throw err;
+      failed = true; // a temporary error — try this job again next run
+      verdict = { legitimate: false, redFlags: [`ما قدرنا نتحقق: ${err.message}`] };
+    }
+    // Not well known, but researched and no scam signs: apply, without any sensitive details.
+    if (!verdict.legitimate && !failed && verdict.scam === false) {
+      job.limited = true;
+      stepper('analyze', 'done', 'شركة غير معروفة — بدون معلومات حساسة');
+      log('step', `${job.company}: شركة غير معروفة بس ما فيها علامات احتيال — بقدّم بدون معلومات حساسة`, { url: job.url });
+      return true;
+    }
+    if (!verdict.legitimate) {
+      if (!failed) remember(job, 'شركة غير موثقة');
+      bump('skipped');
+      log('skipped', `${job.company || 'شركة غير معلنة'}: ما قدّمت — ما قدرنا نثبت إنها شركة حقيقية${verdict.redFlags?.length ? ` (${verdict.redFlags.join('، ')})` : ''}`, { url: job.url });
+      stepper('analyze', 'skip', 'شركة غير موثقة');
+      return false;
+    }
+    stepper('analyze', 'done', 'شركة موثقة ✓');
+    job.companyDomain = verdict.officialDomain;
+    return true;
+  }
+
+  // An external apply link must be the company's official site (Claude's research + code checks).
+  async function externalSiteOk(job, url) {
+    let verdict;
+    try {
+      ({ verdict } = await send({ type: 'verifyEmployer', company: job.company, jobTitle: job.title, applyUrl: url, sourceUrl: job.url }));
+    } catch (err) {
+      if (err instanceof Stopped) throw err;
+      verdict = { legitimate: false, applyUrlIsOfficial: false };
+    }
+    const problem = companies.trustProblem({
+      company: job.company,
+      companyDomain: verdict.officialDomain,
+      applyUrl: url,
+      trust: { officialDomain: !!(verdict.legitimate && verdict.applyUrlIsOfficial), evidence: verdict.evidence || '' },
+    });
+    if (problem) {
+      bump('skipped');
+      log('skipped', `${job.company}: ما قدّمت — رابط التقديم مو موقع رسمي (${problem}): ${new URL(url).hostname}`, { url: job.url });
+      stepper('open', 'skip', 'موقع غير موثوق');
+      return false;
+    }
+    log('step', `${job.company}: موقع التقديم رسمي ✓ — ${verdict.evidence}`);
+    return true;
+  }
+
+  // Clicks LinkedIn's external Apply and returns where it leads (new tab or same tab).
+  async function followExternalApply() {
+    const created = new Promise((resolve) => {
+      const onCreated = (tab) => {
+        if (tab.openerTabId !== workTabId) return;
+        chrome.tabs.onCreated.removeListener(onCreated);
+        resolve(tab.id);
+      };
+      chrome.tabs.onCreated.addListener(onCreated);
+      setTimeout(() => { chrome.tabs.onCreated.removeListener(onCreated); resolve(null); }, 8000);
+    });
+    await onPage(linkedin.clickApply);
+    const newTabId = await created;
+    let url = '';
+    if (newTabId) {
+      for (let i = 0; i < 30; i++) {
+        await sleep(500);
+        const t = await chrome.tabs.get(newTabId).catch(() => null);
+        url = t?.url || t?.pendingUrl || '';
+        if (url && !/^about:|linkedin\.com/.test(url) && t.status === 'complete') break;
+      }
+      await chrome.tabs.remove(newTabId).catch(() => {});
+    } else {
+      url = await currentUrl();
+    }
+    return url && /^https?:/.test(url) && !/linkedin\.com/.test(url) ? url : '';
+  }
+
+  function showJob(job, analysis) {
+    emit({ type: 'job', job });
+    stepper('analyze', 'done', `${analysis.score}%`);
+  }
+
+  // ---------- site: Bayt ----------
+  async function runBayt(searchProfile, quota) {
+    let applied = 0;
+    if (!(await ensureLoggedIn('bayt', 'https://www.bayt.com/en/saudi-arabia/jobs/'))) return 0;
+    const isExcluded = makeExclude(searchProfile);
+    const seen = new Set();
+    // Like a person: one title in the user's city, page 1, page 2, ... until a page has nothing,
+    // then the next city (up to two), then the next title. Bayt can't search several titles at once.
+    const cities = (searchProfile.cities || []).slice(0, 2);
+    const places = cities.length ? cities : [''];
+    for (const title of searchProfile.targetTitlesEn || []) {
+     for (const city of places) {
+      for (let pageNo = 1; pageNo <= MAX_PAGES; pageNo++) {
+      checkStop();
+      const url = bayt.pageUrl(title, city, pageNo);
+      if (!url) break;
+      emit({ type: 'phase', text: `Bayt: ${title}${city ? ` — ${city}` : ''} — صفحة ${pageNo}` });
+      let jobs = [];
+      try {
+        jobs = bayt.parseResults(await fetchHtml(url)).filter((j) => !j.external);
+      } catch (err) {
+        if (!err.notFound) log('error', err.message); // 404 = no results for this title/city
+        break;
+      }
+      if (!jobs.length) break; // past the last page
+      const keep = await screen(await freshJobs('bayt', jobs, isExcluded, seen));
+      const picked = await analyzeMany(keep, async (job) => bayt.parseJobText(await fetchHtml(job.url)));
+
+      for (const { job, analysis, text } of picked) {
+        checkStop();
+        emit({ type: 'phase', text: `Bayt: ${applied} من ${quota}` });
+        try {
+          showJob(job, analysis);
+          if (!(await employerOk(job))) continue; // mandatory: real company only
+          const pdf = await tailoredPdf(job, text || bayt.parseJobText(await fetchHtml(job.url)));
+          stepper('open', 'active');
+          const startUrl = bayt.applyUrl(job);
+          await openInWorkTab(startUrl);
+          stepper('open', 'done');
+          if ((await applyLoop(job, analysis, { siteId: 'bayt', startUrl, pdf, boardName: 'Bayt' })) === 'applied') {
+            if (++applied >= quota) return applied;
+            await sleep(PAUSE_BETWEEN_APPLICATIONS_MS);
+          }
+        } catch (err) {
+          if (err instanceof Stopped) throw err;
+          bump('skipped');
+          log('error', `${job.title}: ${err.message}`, { url: job.url });
+        }
+      }
+      }
+     }
+    }
+    return applied;
+  }
+
+  // ---------- site: Jadarat ----------
+  async function runJadarat(searchProfile, quota) {
+    let applied = 0;
+    const isExcluded = makeExclude(searchProfile);
+    const seen = new Set();
+    const queries = searchProfile.targetTitlesAr || [];
+    if (!queries.length) { log('error', 'ما فيه مسميات عربية في ملف البحث — جدارات تبحث بالعربي.'); return 0; }
+    if (!(await ensureLoggedIn('jadarat', jadarat.LISTING_URL))) return 0;
+    // Like a person: type one title, apply through page 1, then page 2, ... (12 jobs per page)
+    // until the pages run out, then the next title. Jadarat's search takes one title at a time.
+    const maxPage = MAX_PAGES;
+    const openListing = async (query, page) => {
+      await openInWorkTab(jadarat.LISTING_URL);
+      const res = await onPage(jadarat.searchListing, [query]);
+      if (!res?.ok) return res;
+      return page > 1 ? onPage(jadarat.goToPage, [page]) : res;
+    };
+
+    for (const query of queries) {
+     for (let page = 1; page <= maxPage; page++) {
+      checkStop();
+      emit({ type: 'phase', text: `جدارات: أبحث عن "${query}"${page > 1 ? ` — صفحة ${page}` : ''}…` });
+      const res = await openListing(query, page);
+      if (!res?.ok) { if (!res?.end) log('error', res?.error || 'البحث في جدارات ما اشتغل'); break; }
+      const cards = res.cards.map((c) => ({ id: jadarat.jobKey(c), index: c.index, title: c.title, company: c.company, city: c.city }));
+      if (!cards.length) break;
+      const keep = await screen(await freshJobs('jadarat', cards, isExcluded, seen));
+
+      for (const job of keep) {
+        checkStop();
+        emit({ type: 'job', job });
+        stepper('analyze', 'active');
+        try {
+          // Open the job's details page (twice if the first click didn't take). Never analyze the list itself.
+          let details = null;
+          for (let attempt = 0; attempt < 2 && !details?.ok; attempt++) {
+            if (!(await openListing(query, page))?.ok) break;
+            if (!(await onPage(jadarat.openCard, [job.index]))?.ok) break;
+            await sleep(1200);
+            await waitForLoad(workTabId);
+            details = await onPage(jadarat.readDetails);
+          }
+          if (!details?.ok) {
+            stepper('analyze', 'skip', 'ما انفتحت');
+            log('skipped', `${job.title} — ما انفتحت صفحة تفاصيل الوظيفة، بجربها مرة ثانية في التشغيلة الجاية`);
+            continue; // technical: not remembered as unsuitable
+          }
+          // The listing can reorder between searches; make sure we opened the same job.
+          const firstWord = job.title.split(/\s+/)[0];
+          if (firstWord && !details.text.includes(firstWord)) { stepper('analyze', 'skip', 'تغيّرت القائمة'); continue; }
+          job.url = details.url;
+          const { analysis } = await send({ type: 'analyzeJob', job: { url: details.url, title: job.title, text: details.text } });
+          checkStop();
+          if (!verdictOk(job, analysis)) { stepper('analyze', 'skip', `${analysis.score}%`); continue; }
+          stepper('analyze', 'done', `${analysis.score}%`);
+          stepper('tailor', 'skip', 'جدارات تستخدم ملفك فيها');
+          stepper('open', 'done');
+          // Press "تقديم" in code — the generic agent once clicked "copy ad number" instead.
+          const pressed = await onPage(jadarat.clickApply);
+          if (pressed?.already) {
+            await recordApplication({ site: 'jadarat', id: job.id, url: job.url, title: job.title, company: job.company, status: 'applied' });
+            bump('skipped'); log('skipped', `${job.title} — مقدّم عليها من قبل`); continue;
+          }
+          if (pressed?.login) { delete loginCache.jadarat; if (!(await ensureLoggedIn('jadarat', details.url))) return applied; }
+          if (pressed?.ok) { await sleep(1500); await waitForLoad(workTabId); }
+          stepper('submit', 'active');
+          if ((await applyLoop(job, analysis, {
+            siteId: 'jadarat', startUrl: details.url, boardName: 'جدارات (بالنفاذ)',
+            firstStep: pressed?.ok ? `ضغطت زر "${pressed.text}" في صفحة الوظيفة` : '',
+          })) === 'applied') {
+            if (++applied >= quota) return applied;
+            await sleep(PAUSE_BETWEEN_APPLICATIONS_MS);
+          }
+        } catch (err) {
+          if (err instanceof Stopped) throw err;
+          bump('skipped');
+          log('error', `${job.title}: ${err.message}`);
+        }
+      }
+     }
+    }
+    return applied;
+  }
+
+  // ---------- site: LinkedIn (user presses the final Submit) ----------
+  async function runLinkedIn(searchProfile, quota) {
+    let applied = 0;
+    const isExcluded = makeExclude(searchProfile);
+    const seen = new Set();
+    if (!(await ensureLoggedIn('linkedin', 'https://www.linkedin.com/jobs/'))) return 0;
+    // Like a person: type several titles at once (LinkedIn understands OR), search all of Saudi Arabia
+    // once (the analysis checks the city), then page 1, page 2, ... before the next group of titles.
+    const titles = searchProfile.targetTitlesEn || [];
+    const groups = [];
+    for (let i = 0; i < titles.length; i += 3) groups.push(titles.slice(i, i + 3));
+
+    for (const group of groups) {
+      const query = linkedin.orQuery(group);
+      for (let pageNo = 1; pageNo <= MAX_PAGES; pageNo++) {
+        checkStop();
+        emit({ type: 'phase', text: `LinkedIn: ${group.join('، ')} — صفحة ${pageNo}` });
+        await openInWorkTab(linkedin.searchUrl(query, 'Saudi Arabia', pageNo));
+        if (linkedin.isLoginWall(await currentUrl())) {
+          const a = await needUser('سجّل دخولك في LinkedIn (أول مرة بس) وبعدها اضغط كمّلت.', { title: 'LinkedIn', company: '' });
+          if (a === 'skip') return applied;
+          await openInWorkTab(linkedin.searchUrl(query, 'Saudi Arabia', pageNo));
+        }
+        const cards = (await onPage(linkedin.readCards)) || [];
+        if (!cards.length) break; // past the last page
+        const jobs = cards.map((c) => ({ ...c, url: linkedin.jobUrl(c.id) }));
+        const keep = await screen(await freshJobs('linkedin', jobs, isExcluded, seen));
+
+        for (const job of keep) {
+          checkStop();
+          emit({ type: 'job', job });
+          stepper('analyze', 'active');
+          try {
+            await openInWorkTab(job.url);
+            const page = await onPage(readJobPage);
+            let analysis = await getCachedAnalysis(job.url);
+            if (!analysis) analysis = (await send({ type: 'analyzeJob', job: { url: job.url, title: job.title, text: page?.text || '' } })).analysis;
+            checkStop();
+            if (!verdictOk(job, analysis)) { stepper('analyze', 'skip', `${analysis.score}%`); continue; }
+            stepper('analyze', 'done', `${analysis.score}%`);
+
+            // Mandatory: the employer must be real.
+            if (!(await employerOk(job))) continue;
+
+            const info = await onPage(linkedin.applyInfo);
+            if (info?.kind === 'easy') {
+              const pdf = await tailoredPdf(job, page?.text || '');
+              stepper('open', 'done');
+              const r = await applyLoop(job, analysis, { siteId: 'linkedin', startUrl: job.url, pdf, userSubmits: true, boardName: 'LinkedIn' });
+              if (r === 'applied') { if (++applied >= quota) return applied; await sleep(PAUSE_BETWEEN_APPLICATIONS_MS); }
+              continue;
+            }
+            if (info?.kind !== 'external') { bump('skipped'); log('skipped', `${job.title} — ما لقيت زر التقديم`, { url: job.url }); continue; }
+            if (job.confidential) { bump('skipped'); log('skipped', `${job.title} — شركة سرية برابط خارجي، ما نقدّم (ما نقدر نتحقق من الموقع)`, { url: job.url }); continue; }
+
+            // External apply: follow LinkedIn's link to the company's site, then verify that site.
+            stepper('open', 'active');
+            const externalUrl = await followExternalApply();
+            if (!externalUrl) { bump('skipped'); log('skipped', `${job.title} — ما قدرت أوصل لرابط التقديم الخارجي`, { url: job.url }); continue; }
+            const siteOk = await externalSiteOk(job, externalUrl);
+            if (!siteOk) continue;
+            const pdf = await tailoredPdf(job, page?.text || '');
+            await openInWorkTab(externalUrl);
+            stepper('open', 'done');
+            const r = await applyLoop({ ...job, url: externalUrl }, analysis, { siteId: 'linkedin', startUrl: externalUrl, pdf, allowSignup: true });
+            if (r === 'applied') {
+              if (++applied >= quota) return applied;
+              await sleep(PAUSE_BETWEEN_APPLICATIONS_MS);
+            }
+          } catch (err) {
+            if (err instanceof Stopped) throw err;
+            bump('skipped');
+            log('error', `${job.title}: ${err.message}`, { url: job.url });
+          }
+        }
+      }
+    }
+    return applied;
+  }
+
+  // ---------- a job site the user added (results page -> postings -> apply) ----------
+  // The user chose the board; each EMPLOYER must still pass the mandatory trust check.
+  async function runCustom(site, searchProfile, quota) {
+    let applied = 0;
+    const isExcluded = makeExclude(searchProfile);
+    const seen = new Set();
+    const queries = site.searchUrl.includes('{q}')
+      ? [...(searchProfile.targetTitlesEn || []), ...(searchProfile.targetTitlesAr || [])]
+      : [null];
+    // Like a person: one title, page 1, page 2 (the site's own "next" link), ... then the next title.
+    for (const q of queries) {
+     let url = q == null ? site.searchUrl : fillQuery(site.searchUrl, q);
+     for (let pageNo = 1; pageNo <= MAX_PAGES && url; pageNo++) {
+      checkStop();
+      emit({ type: 'phase', text: `${site.name}: ${q ? `"${q}" — ` : ''}صفحة ${pageNo}` });
+      await openInWorkTab(url);
+      const jobs = (await onPage(collectJobLinks)) || [];
+      const nextUrl = (await onPage(findNextPage)) || '';
+      if (!jobs.length) { if (pageNo === 1) log('skipped', `${site.name}: ما لقيت روابط وظايف في صفحة النتائج${q ? ` ("${q}")` : ''}`, { url }); break; }
+      const keep = await screen(await freshJobs(site.id, jobs, isExcluded, seen));
+
+      for (const job of keep) {
+        checkStop();
+        emit({ type: 'phase', text: `${site.name}: ${applied} من ${quota}` });
+        emit({ type: 'job', job });
+        stepper('analyze', 'active');
+        try {
+          await openInWorkTab(job.url);
+          const page = await onPage(readJobPage);
+          const { analysis } = await send({ type: 'analyzeJob', job: { url: job.url, title: job.title, text: page?.text || '' } });
+          checkStop();
+          if (!verdictOk(job, analysis)) { stepper('analyze', 'skip', `${analysis.score}%`); continue; }
+          job.title = analysis.job?.title || job.title;
+          job.company = analysis.job?.company || '';
+          if (!job.company || /confidential|سري|غير معلن|undisclosed/i.test(job.company)) job.confidential = true;
+          showJob(job, analysis);
+          if (!(await employerOk(job))) continue; // mandatory: real company only
+          const pdf = await tailoredPdf(job, page?.text || '');
+          await openInWorkTab(job.url);
+          stepper('open', 'done');
+          if ((await applyLoop(job, analysis, { siteId: site.id, startUrl: job.url, pdf, boardName: site.name, stayOnSite: true })) === 'applied') {
+            if (++applied >= quota) return applied;
+            await sleep(PAUSE_BETWEEN_APPLICATIONS_MS);
+          }
+        } catch (err) {
+          if (err instanceof Stopped) throw err;
+          bump('skipped');
+          log('error', `${job.title}: ${err.message}`, { url: job.url });
+        }
+      }
+      url = nextUrl && nextUrl !== url ? nextUrl : ''; // the site's own next page, if any
+     }
+    }
+    return applied;
+  }
+
+  // ---------- official company career sites (web search, trust is mandatory) ----------
+  async function runCompanies(searchProfile, quota) {
+    let applied = 0;
+    const isExcluded = makeExclude(searchProfile);
+    const tried = new Set((await getApplications()).filter((a) => a.site === 'company').map((a) => a.url));
+
+    for (let round = 0; round < 4 && applied < quota; round++) {
+      checkStop();
+      emit({ type: 'phase', text: 'أدوّر في النت على مواقع توظيف رسمية للشركات…' });
+      let found = [];
+      try {
+        found = (await send({ type: 'findCompanyJobs', want: Math.min(10, (quota - applied) * 3), excludeUrls: [...tried] })).jobs;
+      } catch (err) {
+        if (err instanceof Stopped) throw err;
+        log('error', `البحث في النت: ${err.message}`);
+        break;
+      }
+      const fresh = found.filter((j) => !tried.has(j.applyUrl));
+      if (!fresh.length) { log('step', 'ما لقيت وظايف جديدة في مواقع الشركات'); break; }
+
+      for (const item of fresh) {
+        checkStop();
+        tried.add(item.applyUrl);
+        const job = { id: item.applyUrl, url: item.applyUrl, title: item.title, company: item.company, site: 'company' };
+        if (await alreadyApplied('company', job) || await recentlySkipped('company', job)) continue; // handled before
+        const problem = companies.trustProblem(item);
+        if (problem) { bump('skipped'); log('skipped', `${item.company}: رفضتها — ${problem}`); continue; }
+        if (isExcluded(job)) { bump('skipped'); continue; }
+
+        emit({ type: 'job', job });
+        stepper('analyze', 'active');
+        try {
+          await openInWorkTab(item.applyUrl);
+          const page = await onPage(readJobPage);
+          const { analysis } = await send({ type: 'analyzeJob', job: { url: item.applyUrl, title: item.title, text: page?.text || '' } });
+          checkStop();
+          if (!verdictOk(job, analysis)) { stepper('analyze', 'skip', `${analysis.score}%`); continue; }
+          stepper('analyze', 'done', `${analysis.score}%`);
+          log('step', `${item.company}: موقع رسمي ✓ — ${item.trust.evidence}`);
+          const pdf = await tailoredPdf(job, page?.text || '');
+          stepper('open', 'done');
+          if ((await applyLoop(job, analysis, { siteId: 'company', startUrl: item.applyUrl, pdf, allowSignup: true })) === 'applied') {
+            if (++applied >= quota) return applied;
+            await sleep(PAUSE_BETWEEN_APPLICATIONS_MS);
+          }
+        } catch (err) {
+          if (err instanceof Stopped) throw err;
+          bump('skipped');
+          log('error', `${item.company}: ${err.message}`, { url: item.applyUrl });
+        }
+      }
+    }
+    return applied;
+  }
+
+  // What a site walks through, in order, like a person widening a search that came up short:
+  // 1) the exact target titles, 2) the profile's keywords, 3) the core word of each title
+  // ("مشرف سلامة" -> "سلامة", "HSE Supervisor" -> "HSE"). Exact titles on Jadarat often return only
+  // a handful of jobs; the core word finds the rest, and the analysis keeps only relevant ones.
+  // Split by language: English for Bayt/LinkedIn, Arabic for Jadarat.
+  const ROLE_WORDS = /^(أخصائي|اخصائي|اختصاصي|فني|مشرف|مدير|منسق|مساعد|موظف|مسؤول|مسئول|رئيس|كبير|أول|اول|مهندس|محلل|ممثل|مندوب|ضابط|عامل|خبير|قسم|إدارة|ادارة|مركز|عام|عامة|خدمات|management|general|services|center|centre|specialist|technician|supervisor|manager|coordinator|assistant|officer|senior|junior|lead|head|engineer|analyst|executive|associate|representative|of|and|the|in)$/i;
+  function coreWords(titles) {
+    const words = [];
+    for (const t of titles) {
+      for (const w of String(t).split(/[\s/،,()-]+/)) {
+        const clean = w.trim();
+        if (clean.length >= 3 && !ROLE_WORDS.test(clean)) words.push(clean);
+      }
+    }
+    return words;
+  }
+  function searchTerms(sp) {
+    const isArabic = (s) => /[؀-ۿ]/.test(s);
+    const uniq = (list) => [...new Set(list.map((s) => String(s || '').trim()).filter(Boolean))];
+    const en = uniq([...(sp.targetTitlesEn || []), ...(sp.keywords || []).filter((k) => !isArabic(k))]);
+    const ar = uniq([...(sp.targetTitlesAr || []), ...(sp.keywords || []).filter(isArabic)]);
+    return {
+      ...sp,
+      targetTitlesEn: uniq([...en, ...coreWords(sp.targetTitlesEn || [])]),
+      targetTitlesAr: uniq([...ar, ...coreWords(sp.targetTitlesAr || [])]),
+    };
+  }
+
+  const SITE_RUNNERS = { bayt: runBayt, jadarat: runJadarat, linkedin: runLinkedIn };
+  const SITE_START = { bayt: 'https://www.bayt.com/en/saudi-arabia/jobs/', jadarat: jadarat.LISTING_URL, linkedin: 'https://www.linkedin.com/jobs/' };
+
+  // ---------- the profile tool on its own: sign in, then review the CV / professional file ----------
+  async function runProfiles() {
+    plan = await getRunPlan();
+    const sites = plan.sites.filter((s) => !s.custom && ACCOUNT_SITES.has(s.id));
+    if (!sites.length) return 'ما فيه مواقع فيها ملف مهني في خطتك (جدارات أو Bayt).';
+    for (const k of Object.keys(loginCache)) delete loginCache[k];
+    let reviewed = 0;
+    for (const s of sites) {
+      checkStop();
+      if (!(await ensureLoggedIn(s.id, SITE_START[s.id]))) continue;
+      try { await reviewAccount(s.id, SITE_START[s.id]); reviewed++; } catch (err) {
+        if (err instanceof Stopped) throw err;
+        log('error', `${SITE_NAMES[s.id]}: ${err.message}`);
+      }
+    }
+    return reviewed ? `راجعت ملفك في ${reviewed} ${reviewed === 1 ? 'موقع' : 'مواقع'} ✓` : 'ما قدرت أراجع ولا ملف.';
+  }
+
+  // ---------- main ----------
+  async function run() {
+    const searchProfile = await getSearchProfile();
+    if (!searchProfile) throw new Error('ارفع سيرتك من الإعدادات أولاً.');
+    plan = await getRunPlan();
+    isTargetTitle = makeTargetMatcher(searchProfile);
+    const runnerFor = (s) => (s.custom ? (sp, quota) => runCustom(s, sp, quota) : SITE_RUNNERS[s.id]);
+    const sites = plan.sites.filter((s) => s.enabled && s.quota > 0 && (s.custom ? s.searchUrl : SITE_RUNNERS[s.id]));
+    for (const s of sites) if (s.custom) SITE_NAMES[s.id] = s.name;
+    const target = sites.reduce((a, s) => a + s.quota, 0); // total = sum of enabled sites' counts
+    if (!target) return 'ما فيه مواقع مفعّلة في خطة التشغيل.';
+
+    // 1) Sign in everywhere first, so the user does all logins at once and can then step away.
+    // (Added sites: we can't tell their login state; the apply steps ask for a login if a page needs one.)
+    for (const k of Object.keys(loginCache)) delete loginCache[k];
+    for (const s of sites) {
+      checkStop();
+      if (!s.custom) await ensureLoggedIn(s.id, SITE_START[s.id]);
+    }
+    // 2) First visit to a site with a CV / professional file: OFFER the profile tool once.
+    for (const s of sites) {
+      checkStop();
+      if (loginCache[s.id] && ACCOUNT_SITES.has(s.id)) {
+        try { await offerProfileReview(s.id, SITE_START[s.id]); } catch (err) {
+          if (err instanceof Stopped) throw err;
+          log('error', `${SITE_NAMES[s.id]}: ${err.message}`);
+        }
+      }
+    }
+
+    // 3) Search and apply, site by site, like a person: each site goes title by title (titles, then
+    // keywords) and page by page until ITS count is reached, and is left only when it has nothing
+    // more for this profile.
+    let total = 0;
+    const perSite = {};
+    const terms = searchTerms(searchProfile);
+    const runSite = async (id, quota, fn) => {
+      log('step', `بدأنا ${SITE_NAMES[id]}`);
+      emit({ type: 'phase', text: `${SITE_NAMES[id]}: الهدف ${quota}` });
+      let done = 0;
+      try {
+        done = await fn(terms, quota);
+      } catch (err) {
+        if (err instanceof Stopped) throw err;
+        log('error', `${SITE_NAMES[id]}: ${err.message}`);
+      }
+      if (done < quota) log('step', `${SITE_NAMES[id]}: خلصت كل المسميات والصفحات — قدّمت ${done} من ${quota}، أنتقل للي بعده`);
+      perSite[id] = (perSite[id] || 0) + done;
+      total += done;
+    };
+
+    for (const s of sites) {
+      checkStop();
+      await runSite(s.id, s.quota, runnerFor(s));
+    }
+    // Anything the sites couldn't fill comes from official company career sites.
+    if (plan.companySites !== false && total < target) {
+      await runSite('company', target - total, runCompanies);
+    }
+
+    const parts = Object.entries(perSite).map(([id, n]) => `${SITE_NAMES[id]} ${n}`);
+    return total >= target
+      ? `خلّصنا ✓ — ${total} تقديم (${parts.join('، ')})`
+      : `خلّصت النتائج المتاحة — ${total} من ${target} (${parts.join('، ') || 'ولا موقع'})`;
+  }
+
+  return {
+    get running() { return running; },
+    // mode: 'apply' (the full run) or 'profiles' (only the CV / professional-file tool).
+    async start({ mode = 'apply' } = {}) {
+      if (running) return;
+      running = true;
+      stopRequested = false;
+      Object.assign(counts, { applied: 0, skipped: 0, review: 0 });
+      results.length = 0;
+      emit({ type: 'started', mode });
+      emit({ type: 'counts', ...counts });
+      let reason;
+      try {
+        reason = mode === 'profiles' ? await runProfiles() : await run();
+      } catch (err) {
+        reason = err instanceof Stopped ? 'وقّفت التشغيل.' : `توقف بسبب خطأ: ${err.message}`;
+      } finally {
+        running = false;
+        emit({ type: 'finished', reason, counts: { ...counts }, results: [...results] });
+      }
+    },
+    stop() { stopRequested = true; if (waiter) waiter('stop'); },
+    resume() { if (waiter) waiter('resume'); },
+    skip() { if (waiter) waiter('skip'); },
+    approveAccount(ids) { if (waiter) waiter({ approved: ids }); },
+    rejectAccount() { if (waiter) waiter({ approved: [] }); },
+    choose(id) { if (waiter) waiter(id); },
+  };
+}

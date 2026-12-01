@@ -1,0 +1,253 @@
+// Page-side helpers for the autopilot apply loop. Each function is passed to
+// chrome.scripting.executeScript({ func }) and must be fully self-contained.
+
+// Snapshot of the page for Claude: buttons, file inputs, blockers, short text.
+// (Form fields come from collectFormFields in form-fill.js.)
+export function snapshotPage() {
+  const clean = (s) => (s || '').replace(/\s+/g, ' ').trim();
+  const visible = (el) => {
+    const r = el.getBoundingClientRect();
+    const st = getComputedStyle(el);
+    return el.getClientRects().length > 0 && (r.width > 0 || r.height > 0) && st.visibility !== 'hidden' && st.display !== 'none';
+  };
+
+  let b = 0;
+  const buttons = [];
+  for (const el of document.querySelectorAll('button, input[type="submit"], input[type="button"], a[role="button"], a.btn, a[class*="button"], [role="button"]')) {
+    if (!visible(el) || el.disabled) continue;
+    const text = clean(el.innerText || el.value || el.getAttribute('aria-label'));
+    if (!text || text.length > 60) continue;
+    if (/نسخ|مشاركة|طباعة|المفضلة|^copy|share|print|bookmark|favou?rite/i.test(text)) continue; // never part of applying
+    if (!el.getAttribute('data-sja-btn')) el.setAttribute('data-sja-btn', `b${++b}`);
+    buttons.push({ id: el.getAttribute('data-sja-btn'), text, type: el.getAttribute('type') || el.tagName.toLowerCase() });
+    if (buttons.length >= 25) break;
+  }
+  // Plain links that lead to the profile / CV (sites ask to complete it before applying).
+  for (const el of document.querySelectorAll('a[href]')) {
+    if (buttons.length >= 30) break;
+    if (el.getAttribute('data-sja-btn') || !visible(el)) continue;
+    const text = clean(el.innerText || el.getAttribute('aria-label'));
+    if (!text || text.length > 60 || !/(السيرة|الملف المهني|الملف الشخصي|ملفي|استكمال|أكمل|إكمال|complete|profile|resume|\bcv\b)/i.test(text)) continue;
+    if (/خروج|log ?out|sign ?out/i.test(text)) continue;
+    el.setAttribute('data-sja-btn', `b${++b}`);
+    buttons.push({ id: el.getAttribute('data-sja-btn'), text, type: 'link' });
+  }
+
+  let f = 0;
+  const fileInputs = [];
+  for (const el of document.querySelectorAll('input[type="file"]')) {
+    if (!el.getAttribute('data-sja-file')) el.setAttribute('data-sja-file', `u${++f}`);
+    const label = clean(el.closest('label')?.innerText || el.getAttribute('aria-label') || el.name || el.parentElement?.innerText);
+    fileInputs.push({ id: el.getAttribute('data-sja-file'), label: label.slice(0, 100), accept: el.accept || '', hasFile: el.files?.length > 0 });
+  }
+
+  const passwordFields = [...document.querySelectorAll('input[type="password"]')].filter(visible);
+  const hasPassword = passwordFields.length > 0;
+  // Sign-up vs. login, judged on the password's own form (login pages often link to "Register"):
+  // sign-up = two password boxes (password + confirm), or a register-type submit button,
+  // or several personal-detail fields next to the password.
+  let isSignup = false;
+  if (hasPassword) {
+    const form = passwordFields[0].closest('form') || passwordFields[0].closest('[role="dialog"], main') || document.body;
+    const submitText = [...form.querySelectorAll('button, input[type="submit"]')].filter(visible)
+      .map((b) => (b.innerText || b.value || '').trim()).join(' ');
+    const otherInputs = [...form.querySelectorAll('input:not([type="password"]):not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="submit"])')].filter(visible).length;
+    isSignup = passwordFields.length >= 2
+      || /create (an )?account|sign ?up|^register|إنشاء حساب|تسجيل جديد|حساب جديد/i.test(submitText)
+      || otherInputs >= 3;
+  }
+  const passwordsFilled = hasPassword && passwordFields.every((p) => p.value.length > 0);
+  // A CAPTCHA the user must actually solve: a VISIBLE checkbox/challenge widget. Invisible reCAPTCHA
+  // (v3 / size=invisible, used by many sites and ad scripts) and its corner badge don't count.
+  const hasCaptcha = [...document.querySelectorAll('iframe[src*="recaptcha"], iframe[src*="hcaptcha"], iframe[src*="turnstile"], iframe[src*="challenges.cloudflare"]')]
+    .some((f) => {
+      const src = f.getAttribute('src') || '';
+      if (/size=invisible/.test(src) || f.closest('.grecaptcha-badge')) return false;
+      if (/recaptcha/.test(src) && !/\/(anchor|bframe)/.test(src)) return false;
+      const r = f.getBoundingClientRect();
+      const st = getComputedStyle(f);
+      return r.width >= 100 && r.height >= 50 && st.visibility !== 'hidden' && st.display !== 'none' && Number(st.opacity) > 0.1;
+    });
+
+  return {
+    url: location.href,
+    title: document.title,
+    // Main content only, trimmed: enough to read the step/question, not the whole site chrome.
+    // Open dialogs first (confirmations, Easy Apply steps), then the main content.
+    text: clean([...document.querySelectorAll('[role="dialog"], [aria-modal="true"]')].filter(visible).map((d) => d.innerText).join('\n')
+      + '\n' + (document.querySelector('main, [role="main"]') || document.body)?.innerText).slice(0, 2500),
+    buttons,
+    fileInputs,
+    hasPassword,
+    isSignup,
+    passwordsFilled,
+    hasCaptcha,
+  };
+}
+
+// Is the user signed in on this job board? true / false (null = can't tell).
+export async function loginState() {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  await sleep(800); // let client-rendered headers appear
+  const host = location.hostname;
+  const visible = (el) => el.getClientRects().length > 0;
+  const texts = [...document.querySelectorAll('a, button')].filter(visible).map((e) => (e.innerText || '').trim());
+  const hrefs = [...document.querySelectorAll('a[href]')].filter(visible).map((a) => a.getAttribute('href'));
+  if (/jadarat\.sa$/.test(host)) {
+    // The header login is an icon; the reliable signal is the job cards' button ("سجل الدخول للتقديم"
+    // when logged out), and the cards render a few seconds late. Wait for them before deciding.
+    const LOGGED_OUT = /^(تسجيل دخول|تسجيل الدخول|سجل الدخول للتقديم|سجل الدخول)$/;
+    for (let waited = 0; waited < 14000; waited += 500) {
+      const now = [...document.querySelectorAll('a, button')].filter(visible).map((e) => (e.innerText || '').trim());
+      if (now.some((t) => LOGGED_OUT.test(t))) return false;
+      if (now.some((t) => t === 'التفاصيل')) return true; // cards are there and none asks to log in
+      await sleep(500);
+    }
+    return null; // couldn't tell (no cards loaded)
+  }
+  if (/bayt\.com$/.test(host)) {
+    const loggedOut = hrefs.some((h) => /\/en\/login\/?$|\/ar\/login\/?$|\/register-j\//.test(h || '')) || texts.some((t) => /^(log in|تسجيل الدخول)$/i.test(t));
+    return !loggedOut;
+  }
+  if (/linkedin\.com$/.test(host)) {
+    if (/\/(login|authwall|checkpoint|signup)/.test(location.pathname)) return false;
+    const loggedOut = texts.some((t) => /^(sign in|join now|تسجيل الدخول|انضم الآن)$/i.test(t));
+    return !loggedOut;
+  }
+  return null;
+}
+
+// Job postings linked from a search-results page on any job site: [{ id, url, title, company }].
+export async function collectJobLinks() {
+  // Client-rendered result lists: wait until the number of links stops growing (max ~3s).
+  let prev = -1;
+  for (let i = 0; i < 6; i++) {
+    const n = document.querySelectorAll('a[href]').length;
+    if (n === prev && n > 20) break;
+    prev = n;
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  const JOBISH = /(job|vacanc|career|position|opening|opportunit|posting|وظيف|وظائف|فرص)/i;
+  const BAD = /(login|signin|sign-in|register|signup|logout|privacy|terms|about|contact|faq|help|blog|news|compan|employer|salar|category|categor|\/tags?\/|page=|sort=|alert|cid-\d|browse|search-jobs|jobs-by|by-(location|industry|nationality|city))/i;
+  const visible = (el) => el.getClientRects().length > 0;
+  const seen = new Set();
+  const out = [];
+  for (const a of document.querySelectorAll('a[href]')) {
+    if (!visible(a) || !a.href.startsWith(location.origin)) continue;
+    if (a.closest('header, nav, footer, [role="navigation"]')) continue; // site menus, not results
+    const u = new URL(a.href);
+    u.hash = '';
+    const path = u.pathname + u.search;
+    const text = (a.innerText || a.textContent || '').trim().replace(/\s+/g, ' ');
+    if (text.length < 5 || text.length > 160) continue;
+    if (/^(وظائف|وظايف|jobs?)\s|\bjobs in\b|^(more|view all|see all|عرض الكل|المزيد)/i.test(text)) continue; // "related searches" links
+    if (!JOBISH.test(path) && !/\d{4,}/.test(u.pathname)) continue; // job pages usually carry an id
+    if (BAD.test(path) || u.href === location.href.split('#')[0] || seen.has(u.href)) continue;
+    seen.add(u.href);
+    out.push({ id: u.href, url: u.href, title: text.split(/ [|•·] /)[0].slice(0, 120), company: '' });
+    if (out.length >= 30) break;
+  }
+  return out;
+}
+
+// Link to the next page of search results on any site ('' if there is none).
+export function findNextPage() {
+  const visible = (el) => el.getClientRects().length > 0;
+  const rel = document.querySelector('a[rel="next"][href], link[rel="next"][href]');
+  if (rel) return rel.href;
+  const NEXT = /^(next|next page|التالي|الصفحة التالية|›|»|>|→|←)$/i;
+  for (const a of document.querySelectorAll('a[href]')) {
+    if (!visible(a) || !a.href.startsWith(location.origin) || a.href === location.href) continue;
+    const label = `${(a.innerText || '').trim()}|${a.getAttribute('aria-label') || ''}|${a.title || ''}`;
+    const [text, aria, title] = label.split('|');
+    if (NEXT.test(text) || /next page|الصفحة التالية|التالي/i.test(`${aria} ${title}`)) return a.href;
+  }
+  return '';
+}
+
+// Find the link to the signed-in user's own profile / CV page on this site ('' if none).
+export function findProfileLink() {
+  const TEXT = /(my ?profile|edit (my )?profile|my cv|my resume|view profile|الملف المهني|ملفي المهني|الملف الشخصي|ملفي الشخصي|ملفي|السيرة الذاتية|سيرتي الذاتية|سيرتي|بياناتي|حسابي)/i;
+  const HREF = /(profile|\/cv\b|resume|myworkspace|personal|professional|career-?file|individual)/i;
+  const BAD = /(log ?out|sign ?out|خروج|company|employer|\/jobs?\/|search)/i;
+  const scored = [...document.querySelectorAll('a[href]')]
+    .filter((a) => a.href.startsWith(location.origin) && !BAD.test(`${a.pathname} ${a.textContent}`))
+    .map((a) => {
+      const words = `${a.textContent || ''} ${a.getAttribute('aria-label') || ''} ${a.title || ''}`;
+      return { href: a.href, score: (TEXT.test(words) ? 2 : 0) + (HREF.test(a.pathname) ? 1 : 0) };
+    })
+    .filter((x) => x.score > 0)
+    .sort((x, y) => y.score - x.score);
+  return scored[0]?.href || '';
+}
+
+// Sign-up: type the generated password into every visible password box (password + confirm).
+// Refuses unless the page is on the expected site.
+export function fillNewPassword(expectedSite, password) {
+  const host = location.hostname.toLowerCase();
+  if (!(host === expectedSite || host.endsWith(`.${expectedSite}`))) return { ok: false, error: 'wrong-site' };
+  const visible = (el) => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
+  const fields = [...document.querySelectorAll('input[type="password"]')].filter(visible);
+  for (const el of fields) {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, password);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+    el.dispatchEvent(new Event('blur', { bubbles: true }));
+  }
+  return { ok: fields.length > 0, count: fields.length };
+}
+
+export function clickButton(id) {
+  const el = document.querySelector(`[data-sja-btn="${id}"]`);
+  if (!el) return { ok: false, error: 'الزر اختفى' };
+  el.scrollIntoView({ block: 'center' });
+  el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+  el.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+  el.click();
+  return { ok: true };
+}
+
+// Types saved credentials (created earlier by fillNewPassword) into a login form and submits it.
+// Refuses to run unless the page is on the credential's own site.
+export function loginWithCredentials(expectedSite, username, password) {
+  const host = location.hostname.toLowerCase();
+  if (!(host === expectedSite || host.endsWith(`.${expectedSite}`))) return { ok: false, error: 'wrong-site' };
+  const visible = (el) => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
+  const pass = [...document.querySelectorAll('input[type="password"]')].find(visible);
+  if (!pass) return { ok: false, error: 'no-password-field' };
+  const scope = pass.form || pass.closest('form, [role="dialog"], main, body');
+  const user = [...scope.querySelectorAll('input[type="email"], input[type="text"], input:not([type])')]
+    .filter(visible)
+    .find((el) => /mail|user|login|account|بريد|مستخدم/i.test(`${el.name} ${el.id} ${el.type} ${el.placeholder} ${el.autocomplete}`))
+    || [...scope.querySelectorAll('input[type="email"], input[type="text"]')].filter(visible)[0];
+
+  const set = (el, value) => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, value);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  if (user) { user.focus(); set(user, username); }
+  pass.focus();
+  set(pass, password);
+
+  const buttons = [...scope.querySelectorAll('button, input[type="submit"]')].filter(visible);
+  const submit = buttons.find((b) => b.type === 'submit')
+    || buttons.find((b) => /log ?in|sign ?in|continue|دخول|تسجيل/i.test(b.innerText || b.value));
+  if (submit) submit.click();
+  else if (pass.form) pass.form.requestSubmit();
+  else return { ok: false, error: 'no-submit' };
+  return { ok: true };
+}
+
+export function uploadFile(id, base64, fileName) {
+  const el = document.querySelector(`[data-sja-file="${id}"]`);
+  if (!el) return { ok: false, error: 'حقل الرفع اختفى' };
+  const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+  const file = new File([bytes], fileName, { type: 'application/pdf' });
+  const dt = new DataTransfer();
+  dt.items.add(file);
+  el.files = dt.files;
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+  el.dispatchEvent(new Event('change', { bubbles: true }));
+  return { ok: el.files.length > 0 };
+}

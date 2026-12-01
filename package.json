@@ -1,0 +1,22 @@
+{
+  "name": "saudi-job-assistant",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "Chrome extension (MV3) that helps job seekers in Saudi Arabia analyze jobs, tailor resumes and fill application forms. The user always reviews and submits.",
+  "scripts": {
+    "build": "node build.mjs",
+    "watch": "node build.mjs --watch",
+    "pack:colab": "node training/pack.mjs",
+    "build:release": "node build.mjs --release"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.14.0",
+    "@mlc-ai/web-llm": "0.2.85",
+    "jspdf": "^4.2.1"
+  }
+}
