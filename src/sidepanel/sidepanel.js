@@ -48,6 +48,7 @@ async function refreshSetup() {
   list.hidden = ready;
   $('btn-start').disabled = !ready;
   $('btn-profiles').disabled = !ready;
+  $('btn-here').disabled = !ready;
   const canThink = settings.engine === 'gemini' ? !!settings.geminiKey : settings.engine === 'custom' ? !!settings.customModel : !!settings.apiKey || settings.engine === 'local';
   $('btn-analyze').disabled = !canThink || !profile;
   $('btn-fill').disabled = !canThink || !profile;
@@ -633,12 +634,19 @@ async function startAutopilot(mode = 'apply') {
   try { granted = await chrome.permissions.request(SITE_ACCESS); } catch { granted = false; }
   if (!granted) { $('today').textContent = 'لازم توافق على إذن قراءة الصفحات عشان نبدأ.'; return; }
   audioCtx = audioCtx || new AudioContext();
-  autopilot.start({ mode });
+  // "Continue here": the tab the user is looking at right now (asked after the permission, which needs the click).
+  let tabId;
+  if (mode === 'here') {
+    [{ id: tabId } = {}] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (!tabId) return;
+  }
+  autopilot.start({ mode, tabId });
 }
 
 $('btn-start').addEventListener('click', () => startAutopilot('apply'));
 $('btn-again').addEventListener('click', () => startAutopilot('apply'));
 $('btn-profiles').addEventListener('click', () => startAutopilot('profiles'));
+$('btn-here').addEventListener('click', () => startAutopilot('here'));
 $('btn-stop').addEventListener('click', () => { $('btn-stop').disabled = true; autopilot.stop(); });
 $('btn-resume').addEventListener('click', () => autopilot.resume());
 $('btn-skip').addEventListener('click', () => autopilot.skip());

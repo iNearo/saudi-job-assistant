@@ -1217,6 +1217,58 @@ export function createAutopilot(emitToPanel) {
     return applied;
   }
 
+  // ---------- "continue here": the user is on an application page and hands it over ----------
+  // No search, no list: read this page, check it's safe (mandatory: real company, official or known
+  // site), then fill and continue from where it is.
+  const BOARD_HOSTS = { 'jadarat.sa': 'jadarat', 'bayt.com': 'bayt', 'linkedin.com': 'linkedin' };
+  async function runHere(tabId) {
+    const tab = await chrome.tabs.get(tabId).catch(() => null);
+    const url = tab?.url || '';
+    const isSandbox = url.startsWith(chrome.runtime.getURL('sandbox/'));
+    if (!isSandbox && !/^https:\/\//.test(url)) return 'افتح صفحة التقديم (رابط يبدأ بـ https) وبعدها اضغط الزر.';
+    workTabId = tabId;
+    plan = await getRunPlan();
+    const host = isSandbox ? '' : new URL(url).hostname.replace(/^www\./, '');
+    const custom = plan.sites.find((s) => s.custom && s.searchUrl && siteKey(new URL(s.searchUrl).hostname) === siteKey(host));
+    const board = isSandbox ? 'sandbox' : Object.entries(BOARD_HOSTS).find(([d]) => host === d || host.endsWith(`.${d}`))?.[1] || custom?.id || '';
+    const siteId = board || 'company';
+    if (custom) SITE_NAMES[custom.id] = custom.name;
+    SITE_NAMES.here = 'هذي الصفحة';
+
+    emit({ type: 'phase', text: 'أقرأ الصفحة اللي قدامك…' });
+    await onPage(scrollToMain).catch(() => {});
+    const page = await onPage(readJobPage).catch(() => null);
+    const text = page?.text || '';
+    const job = { id: url, url, title: page?.title || tab.title || '', company: '', site: siteId };
+    emit({ type: 'job', job });
+    stepper('analyze', 'active');
+    const { analysis } = await send({ type: 'analyzeJob', job: { url, title: job.title, text } });
+    checkStop();
+    job.title = analysis.job?.title || job.title;
+    job.company = analysis.job?.company || '';
+    if (isSandbox && !job.company) job.company = 'المحاكي';
+    showJob(job, analysis); // the user chose this job: the score is shown, not used to skip
+
+    // Mandatory trust check, same rules as the full run.
+    if (!isSandbox) {
+      if (board) {
+        if (!job.company || /confidential|سري|غير معلن|undisclosed/i.test(job.company)) job.confidential = true;
+        if (!(await employerOk(job, text))) return 'ما كمّلت: ما قدرنا نثبت إن الشركة حقيقية — للأمان ما نقدّم.';
+      } else {
+        if (!job.company) return 'ما عرفت اسم الشركة من الصفحة — ما أقدر أتأكد إنها موثوقة، فما كمّلت. افتح صفحة الوظيفة نفسها وجرّب.';
+        if (!(await externalSiteOk(job, url))) return `ما كمّلت: ${host} مو الموقع الرسمي لـ ${job.company} — للأمان ما نقدّم فيه.`;
+      }
+    }
+
+    const pdf = await tailoredPdf(job, text);
+    stepper('open', 'done', 'الصفحة الحالية');
+    const result = await applyLoop(job, analysis, {
+      siteId, startUrl: url, pdf, boardName: isSandbox ? 'المحاكي' : (custom?.name || job.company),
+      stayOnSite: !isSandbox, allowSignup: siteId === 'company', userSubmits: siteId === 'linkedin',
+    });
+    return result === 'applied' ? `قدّمت ✓ — ${job.title}${job.company ? ` (${job.company})` : ''}` : 'ما اكتمل التقديم في هذي الصفحة — شوف النشاط تحت.';
+  }
+
   // ---------- official company career sites (web search, trust is mandatory) ----------
   async function runCompanies(searchProfile, quota) {
     let applied = 0;
@@ -1400,7 +1452,7 @@ export function createAutopilot(emitToPanel) {
   return {
     get running() { return running; },
     // mode: 'apply' (the full run) or 'profiles' (only the CV / professional-file tool).
-    async start({ mode = 'apply' } = {}) {
+    async start({ mode = 'apply', tabId } = {}) {
       if (running) return;
       running = true;
       stopRequested = false;
@@ -1410,7 +1462,7 @@ export function createAutopilot(emitToPanel) {
       emit({ type: 'counts', ...counts });
       let reason;
       try {
-        reason = mode === 'profiles' ? await runProfiles() : await run();
+        reason = mode === 'profiles' ? await runProfiles() : mode === 'here' ? await runHere(tabId) : await run();
       } catch (err) {
         reason = err instanceof Stopped ? 'وقّفت التشغيل.' : `توقف بسبب خطأ: ${err.message}`;
       } finally {
