@@ -36,6 +36,9 @@ class TestDone extends Stopped {} // a no-submit test reached its job count (pas
 
 // No-submit test on a real site (self-debugging loop): everything runs — search, analysis, opening,
 // filling — but nothing that sends or saves is pressed.
+// A bare "yes / OK" in a dialog about applying sends it too (Jadarat: تقديم → "هل تريد التقديم؟" نعم).
+const CONFIRMS = /^s*(نعم|yes|ok|okay|موافق|متأكد|أنا متأكد|continue|متابعة)s*$/i;
+const ABOUT_SENDING = /تقديم|التقديم|تقدم|apply|application|submit|إرسال|ارسال|تأكيد|confirm/i;
 const SENDS_OR_SAVES = /submit|send|apply|confirm|finish|done|save|register|sign ?up|create account|تقديم|تقدم|قدّم|إرسال|ارسال|أرسل|تأكيد|أكد|حفظ|احفظ|إنهاء|تسجيل|إنشاء حساب/i;
 const TEST_JOBS = 2;
 
@@ -621,7 +624,9 @@ export function createAutopilot(emitToPanel) {
         const text = btn?.text || '';
         // LinkedIn's "Easy Apply" only opens the form (sending is "Submit application"): allowed in a test.
         const opensForm = /linkedin\.com$/.test(host) && /^\s*(easy apply|التقديم السهل|تقديم سهل)\s*$/i.test(text);
-        if (dryRun && SENDS_OR_SAVES.test(text) && !opensForm) {
+        const confirmsSending = CONFIRMS.test(text) && ABOUT_SENDING.test(`${s.message || ''}
+${(snapshot.text || '').slice(0, 600)}`);
+        if (dryRun && ((SENDS_OR_SAVES.test(text) && !opensForm) || confirmsSending)) {
           await onPage(markStopButton, [`[data-sja-btn="${s.clickButton}"]`]).catch(() => {}); // show which button it would press
           return dryStop(job, `زر "${text}"`, history, snapshot.url);
         }

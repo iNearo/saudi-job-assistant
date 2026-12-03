@@ -71,7 +71,9 @@ export function openCard(index) {
 export async function readDetails() {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   // Only a real details page counts — otherwise we'd analyze the results list as if it were an ad.
-  const onDetails = () => /JobDetails/i.test(location.pathname) && /الوصف الوظيفي|تفاصيل الوظيفة/.test(document.body.innerText);
+  // The URL and breadcrumb ("تفاصيل الوظيفة") change before the content: wait for the ad's own
+  // description and for the results cards to be gone, or the list gets judged as the ad.
+  const onDetails = () => /JobDetails/i.test(location.pathname) && /الوصف الوظيفي/.test(document.body.innerText) && !document.querySelector('.job-card');
   for (let i = 0; i < 30 && !onDetails(); i++) await sleep(500);
   if (!onDetails()) return { ok: false, url: location.href };
   const text = document.body.innerText.replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n');
