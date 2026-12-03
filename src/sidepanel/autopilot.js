@@ -461,6 +461,7 @@ export function createAutopilot(emitToPanel) {
     let recoveries = 0;
     jobLessons = [];
     let sameCount = 0;
+    let testPushed = false; // dev test: told the agent once that the degree doesn't matter
     let sentThisJob = false; // we pressed a send / confirm button for this job
     let blank = 0;
     // Like a person: when something goes wrong, look at the page and sort it out (live, on screen).
@@ -602,8 +603,16 @@ export function createAutopilot(emitToPanel) {
         log('skipped', `${job.title} — مقدّم عليها من قبل`, { url: job.url });
         return;
       }
+      // Dev test: a refusal over the candidate's degree / experience isn't a test result — say so once and go on.
+      if (s.status === 'cannot_apply' && dryRun && !testPushed && /تخصص|مؤهل|شهادة|بكالوريوس|ماجستير|خبرة|سنوات|رخصة|degree|major|qualif|experience|license/i.test(s.message || '')) {
+        testPushed = true;
+        log('step', `[DRY-RUN] ${job.title}: النموذج رفض بسبب المؤهل — تجربة، أكمّل التعبئة`);
+        history.push({ step: i + 1, did: 'تجربة (job.test): شرط المؤهل أو الخبرة مو سبب للتخطي هنا — كمّل تعبئة النموذج ببيانات المرشح لين زر الإرسال' });
+        lastSig = '';
+        continue;
+      }
       if (s.status === 'cannot_apply') {
-        remember(job, s.message, policy.siteId);
+        if (!dryRun) remember(job, s.message, policy.siteId);
         stepper('submit', 'skip');
         bump('skipped');
         log('skipped', `${job.title}: ${s.message}`, { url: job.url });
