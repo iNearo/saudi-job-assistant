@@ -427,6 +427,7 @@ function addActivity(kind, text, url) {
 
 // Built-in model download/load progress (first run downloads it once): shown on the running step.
 chrome.runtime.onMessage.addListener((msg) => {
+  if (msg?.target === 'ui' && msg.type === 'engineStatus') { $('phase').textContent = msg.text; return; }
   if (msg?.target !== 'ui' || msg.type !== 'localProgress') return;
   const note = document.querySelector('.steps li.active .note');
   if (!note) return;

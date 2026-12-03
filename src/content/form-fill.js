@@ -154,6 +154,9 @@ export async function applyFormFill(changes) {
   for (const c of changes) {
     const el = document.querySelector(`[${ATTR}="${c.id}"]`);
     if (!el) { results.push({ id: c.id, ok: false, error: 'الحقل اختفى من الصفحة' }); continue; }
+    // Let the user follow along: bring each field into view before filling it.
+    el.scrollIntoView({ block: 'center' });
+    await sleep(150);
     try {
       if (c.kind === 'checkbox' || c.kind === 'radio') {
         const want = c.value === 'true';

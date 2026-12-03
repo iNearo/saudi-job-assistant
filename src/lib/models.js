@@ -42,7 +42,8 @@ export function modelFor(settings, task, { strong = false } = {}) {
   if (settings.engine === 'gemini') {
     if (NEEDS_CLAUDE.has(task)) return settings.apiKey ? top : null;
     if (strong) return GEMINI_STRONG;
-    return TASK_TIER[task] === 'light' ? GEMINI_LIGHT : GEMINI_STRONG;
+    // Title screening is a quick yes/no per title: Flash-Lite is fast and has its own quota.
+    return TASK_TIER[task] === 'light' || task === 'screenTitles' ? GEMINI_LIGHT : GEMINI_STRONG;
   }
   if (LOCAL_ENABLED && settings.engine === 'local') {
     const hasClaude = !!settings.apiKey;

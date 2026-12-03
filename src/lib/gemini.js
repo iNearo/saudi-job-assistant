@@ -26,6 +26,9 @@ function toParts(content) {
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const REQUEST_TIMEOUT_MS = 120000;
+// Tell the open panel what we're waiting for (it shows it as the current phase).
+const status = (text) => chrome.runtime.sendMessage({ target: 'ui', type: 'engineStatus', text }).catch(() => {});
 
 // "retryDelay": "17s" in the 429 details, if Google sent one.
 function retryDelayMs(body) {
@@ -37,22 +40,31 @@ function retryDelayMs(body) {
 async function post(apiKey, model, body) {
   for (let attempt = 0; ; attempt++) {
     let res;
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(), REQUEST_TIMEOUT_MS);
     try {
       res = await fetch(ENDPOINT(model), {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
         body: JSON.stringify(body),
+        signal: abort.signal,
       });
-    } catch {
+    } catch (err) {
+      if (err?.name === 'AbortError') throw new UserFacingError('Gemini ما رد خلال دقيقتين. جرّب مرة ثانية.');
       throw new UserFacingError('ما قدرنا نتصل بـ Gemini. تأكد من الإنترنت.');
-    }
+    } finally { clearTimeout(timer); }
     const json = await res.json().catch(() => ({}));
     if (res.ok) return json;
     const msg = String(json?.error?.message || res.statusText || '');
     if (res.status === 429 || res.status === 503) {
       // Per-minute limit (or a busy moment): wait and retry. A used-up DAILY quota doesn't recover by waiting.
       const daily = /per ?day|daily|PerDay/i.test(msg);
-      if (!daily && attempt < 4) { await sleep(retryDelayMs(json) || 8000 * (attempt + 1)); continue; }
+      if (!daily && attempt < 4) {
+        const wait = retryDelayMs(json) || 8000 * (attempt + 1);
+        status(`وصلنا حد Gemini المجاني للدقيقة — ننتظر ${Math.ceil(wait / 1000)} ثانية ونكمل…`);
+        await sleep(wait);
+        continue;
+      }
       throw Object.assign(new UserFacingError(daily
         ? 'خلصت حصة Gemini المجانية لليوم. تتجدد بكرة — أو أضف مفتاح Claude من الإعدادات.'
         : 'Gemini مشغول أو وصلت حد الدقيقة. انتظر شوي وجرّب.'), { quota: daily });

@@ -16,6 +16,7 @@ import { collectFormFields, applyFormFill } from '../content/form-fill.js';
 import { snapshotPage, clickButton, uploadFile, loginWithCredentials, fillNewPassword, loginState, findProfileLink, collectJobLinks, findNextPage } from '../content/page-agent.js';
 import { getCredential, saveCredential, generatePassword, siteKey } from '../lib/vault.js';
 import { MIN_APPLY_SCORE } from '../lib/fit.js';
+import { showActivity, highlightTarget } from '../content/activity-overlay.js';
 
 const MAX_STEPS_PER_JOB = 12;
 const ANALYZE_CONCURRENCY = 4;
@@ -28,11 +29,25 @@ const FINAL_SUBMIT = /submit application|^submit$|send application|إرسال ا
 
 class Stopped extends Error {}
 
-export function createAutopilot(emit) {
+export function createAutopilot(emitToPanel) {
   let stopRequested = false;
   let running = false;
   let waiter = null;
   let workTabId = null;
+
+  // Everything the panel shows is mirrored on the work tab as a live bar (best effort — the page
+  // may be navigating). Pauses that need the user are shown there too.
+  const pageBar = (text, kind) => {
+    if (workTabId == null) return;
+    chrome.scripting.executeScript({ target: { tabId: workTabId }, func: showActivity, args: [text, kind] }).catch(() => {});
+  };
+  const emit = (e) => {
+    emitToPanel(e);
+    if (e.type === 'phase') pageBar(e.text);
+    else if (e.type === 'log' && e.kind !== 'error') pageBar(e.text, e.kind);
+    else if (e.type === 'needs_user') pageBar(`محتاجك: ${e.message}`, 'skipped');
+    else if (e.type === 'finished') pageBar('');
+  };
   const counts = { applied: 0, skipped: 0, review: 0 };
   const results = [];
   let plan = null; // run plan for the current run
@@ -161,6 +176,16 @@ export function createAutopilot(emit) {
 
   // Title matches one of the user's own target titles or keywords (word-level, Arabic or English).
   let isTargetTitle = () => false;
+  // Looser: the title shares a core word with the user's titles/keywords ("مختبر", "Lab", "سلامة").
+  // Used to screen titles without a model call (built-in model, or when screening fails).
+  let isRelatedTitle = () => true;
+  function makeRelatedMatcher(searchProfile) {
+    const stem = (w) => w.toLowerCase().replace(/^(ال|وال|بال)/, '').replace(/(ات|ية|ي|ه|ة)$/, '');
+    const words = (t) => String(t || '').split(/[^p{L}p{N}]+/u).filter((w) => w.length >= 3 && !ROLE_WORDS.test(w)).map(stem).filter((w) => w.length >= 3);
+    const core = new Set(words([...(searchProfile.targetTitlesEn || []), ...(searchProfile.targetTitlesAr || []), ...(searchProfile.keywords || [])].join(' ')));
+    if (!core.size) return () => true;
+    return (job) => words(job.title).some((w) => core.has(w) || [...core].some((c) => c.length >= 4 && (w.startsWith(c) || c.startsWith(w))));
+  }
   function makeTargetMatcher(searchProfile) {
     const norm = (s) => ` ${String(s || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `;
     const wanted = [...(searchProfile.targetTitlesEn || []), ...(searchProfile.targetTitlesAr || []), ...(searchProfile.keywords || [])]
@@ -178,8 +203,23 @@ export function createAutopilot(emit) {
     const rest = jobs.filter((j) => !isTargetTitle(j));
     if (!rest.length) return sure;
     emit({ type: 'phase', text: `أفرز ${rest.length} وظيفة بالعناوين…` });
+    const byWords = () => {
+      const keep = [...sure, ...rest.filter((j) => isRelatedTitle(j))];
+      if (jobs.length - keep.length) {
+        bump('skipped', jobs.length - keep.length);
+        log('skipped', `تخطيت ${jobs.length - keep.length} وظايف عناوينها بعيدة عن تخصصك`);
+      }
+      return keep;
+    };
+    // The built-in model is too slow for this on most devices: screen by words instantly.
+    if ((await getSettings()).engine === 'local') return byWords();
     try {
-      const { keep: ids } = await send({ type: 'screenTitles', jobs: rest });
+      // Never let screening hold up the run: after 90s fall back to word matching.
+      let timer;
+      const { keep: ids } = await Promise.race([
+        send({ type: 'screenTitles', jobs: rest }),
+        new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('الفرز أخذ وقت طويل')), 90000); }),
+      ]).finally(() => clearTimeout(timer));
       const set = new Set(ids);
       const keep = [...sure, ...rest.filter((j) => set.has(j.id))];
       if (jobs.length - keep.length) {
@@ -189,8 +229,8 @@ export function createAutopilot(emit) {
       return keep;
     } catch (err) {
       if (err instanceof Stopped) throw err;
-      log('error', `الفرز السريع ما اشتغل، بحلل الكل: ${err.message}`);
-      return jobs;
+      log('step', `الفرز بالنموذج ما اشتغل (${err.message}) — فرزت بالكلمات`);
+      return byWords();
     }
   }
 
@@ -389,6 +429,7 @@ export function createAutopilot(emit) {
       if (s.fills.length) {
         const byId = new Map((form?.fields || []).map((f) => [f.id, f]));
         const changes = s.fills.map((f) => ({ id: f.id, kind: byId.get(f.id)?.kind || 'text', value: f.value }));
+        pageBar(`أعبّي ${changes.length} حقول…`);
         const res = await onPage(applyFormFill, [changes]);
         did.push(`عبّيت ${(res || []).filter((r) => r.ok).length}/${changes.length} حقول`);
       }
@@ -409,6 +450,8 @@ export function createAutopilot(emit) {
           return 'applied';
         }
         if (/submit|send|apply|تقديم|إرسال|ارسال/i.test(text)) stepper('submit', 'active');
+        pageBar(`أضغط "${text}"`);
+        await onPage(highlightTarget, [`[data-sja-btn="${s.clickButton}"]`]).catch(() => {});
         await onPage(clickButton, [s.clickButton]);
         lastClicked = true;
         did.push(`ضغطت "${text}"`);
@@ -1107,6 +1150,7 @@ export function createAutopilot(emit) {
     if (!searchProfile) throw new Error('ارفع سيرتك من الإعدادات أولاً.');
     plan = await getRunPlan();
     isTargetTitle = makeTargetMatcher(searchProfile);
+    isRelatedTitle = makeRelatedMatcher(searchProfile);
     const runnerFor = (s) => (s.custom ? (sp, quota) => runCustom(s, sp, quota) : SITE_RUNNERS[s.id]);
     const sites = plan.sites.filter((s) => s.enabled && s.quota > 0 && (s.custom ? s.searchUrl : SITE_RUNNERS[s.id]));
     for (const s of sites) if (s.custom) SITE_NAMES[s.id] = s.name;
