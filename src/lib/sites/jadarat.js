@@ -82,12 +82,14 @@ export function openCard(index) {
 export async function readDetails() {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   // Only a real details page counts — otherwise we'd analyze the results list as if it were an ad.
-  // The URL and breadcrumb ("تفاصيل الوظيفة") change before the content: wait for the ad's own
-  // description and for the results cards to be gone, or the list gets judged as the ad.
-  const onDetails = () => /JobDetails/i.test(location.pathname) && /الوصف الوظيفي/.test(document.body.innerText) && !document.querySelector('.job-card');
+  // The URL and breadcrumb ("تفاصيل الوظيفة") change before the content: wait for the ad's own description.
+  const onDetails = () => /JobDetails/i.test(location.pathname) && /الوصف الوظيفي/.test(document.body.innerText);
   for (let i = 0; i < 30 && !onDetails(); i++) await sleep(500);
   if (!onDetails()) return { ok: false, url: location.href };
-  const text = document.body.innerText.replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n');
+  // The page also lists the employer's other jobs as cards: leave them out, or the ad reads like a list.
+  let raw = document.body.innerText;
+  for (const card of document.querySelectorAll('.job-card')) raw = raw.replace(card.innerText, '');
+  const text = raw.replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n');
   const start = text.indexOf('تفاصيل الوظيفة');
   return { ok: true, url: location.href, title: document.title, text: (start > 0 ? text.slice(start) : text).slice(0, 20000) };
 }
