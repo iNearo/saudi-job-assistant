@@ -18,6 +18,7 @@ import { getCredential, saveCredential, generatePassword, siteKey } from '../lib
 import { MIN_APPLY_SCORE } from '../lib/fit.js';
 import { showActivity, highlightTarget, scrollToMain } from '../content/activity-overlay.js';
 import { pageFuncName, sandboxJobs, sandboxOpenApply } from '../content/page-funcs.js';
+import { searchUrl, verifyQueries, companyJobQueries, readSearchResults, formatNotes, JOB_BOARDS } from '../lib/web-search.js';
 
 const MAX_STEPS_PER_JOB = 12;
 const ANALYZE_CONCURRENCY = 4;
@@ -692,7 +693,7 @@ export function createAutopilot(emitToPanel) {
     let verdict;
     let failed = false;
     try {
-      ({ verdict } = await send({ type: 'verifyEmployer', company: job.company, jobTitle: job.title, sourceUrl: job.url, adText }));
+      verdict = await verifyCompany({ company: job.company, jobTitle: job.title, sourceUrl: job.url, adText });
     } catch (err) {
       if (err instanceof Stopped) throw err;
       failed = true; // a temporary error — try this job again next run
@@ -717,11 +718,49 @@ export function createAutopilot(emitToPanel) {
     return true;
   }
 
+  // ---------- web search for engines that can't search themselves ----------
+  // Bing, in a background tab of the user's own browser, like a person searching. A CAPTCHA ends
+  // the search (never solved); whatever was found so far is used.
+  async function googleNotes(queries, exclude = []) {
+    if ((await getSettings()).engine === 'claude') return ''; // Claude searches on its own
+    const searches = [];
+    let tab;
+    try {
+      tab = await chrome.tabs.create({ url: 'about:blank', active: false });
+      for (const [i, q] of queries.entries()) {
+        checkStop();
+        if (i) await sleep(2500 + Math.random() * 2000); // a person's pace — rapid searches trigger checks
+        await chrome.tabs.update(tab.id, { url: searchUrl(q) });
+        await sleep(300);
+        await raceStop(waitForLoad(tab.id));
+        await sleep(400);
+        const [res] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: readSearchResults });
+        const r = res?.result;
+        if (!r || r.captcha) { log('step', 'محرك البحث طلب تحقق — كمّلت بدون بحث'); break; }
+        searches.push({ query: q, results: r.results || [] });
+      }
+    } catch (err) {
+      if (err instanceof Stopped) throw err;
+    } finally {
+      if (tab) chrome.tabs.remove(tab.id).catch(() => {});
+    }
+    return formatNotes(searches, exclude);
+  }
+
+  // Company check: cached / free verdicts come straight back; otherwise search first, then judge.
+  async function verifyCompany(msg) {
+    const r = await send({ type: 'verifyEmployer', ...msg });
+    if (!r.needsSearch) return r.verdict;
+    emit({ type: 'phase', text: `أبحث في النت عن ${msg.company}…` });
+    const searchNotes = await googleNotes(verifyQueries(msg.company, msg.applyUrl));
+    return (await send({ type: 'verifyEmployer', ...msg, searchNotes })).verdict;
+  }
+
   // An external apply link must be the company's official site (Claude's research + code checks).
   async function externalSiteOk(job, url) {
     let verdict;
     try {
-      ({ verdict } = await send({ type: 'verifyEmployer', company: job.company, jobTitle: job.title, applyUrl: url, sourceUrl: job.url }));
+      verdict = await verifyCompany({ company: job.company, jobTitle: job.title, applyUrl: url, sourceUrl: job.url });
     } catch (err) {
       if (err instanceof Stopped) throw err;
       verdict = { legitimate: false, applyUrlIsOfficial: false };
@@ -1108,12 +1147,18 @@ export function createAutopilot(emitToPanel) {
     const isExcluded = makeExclude(searchProfile);
     const tried = new Set((await getApplications()).filter((a) => a.site === 'company').map((a) => a.url));
 
+    // Engines without their own web search get search results gathered in the browser (once per run).
+    let notes;
     for (let round = 0; round < 4 && applied < quota; round++) {
       checkStop();
       emit({ type: 'phase', text: 'أدوّر في النت على مواقع توظيف رسمية للشركات…' });
       let found = [];
       try {
-        found = (await send({ type: 'findCompanyJobs', want: Math.min(10, (quota - applied) * 3), excludeUrls: [...tried] })).jobs;
+        if (notes === undefined && (await getSettings()).engine !== 'claude') {
+          notes = await googleNotes(companyJobQueries(searchProfile), JOB_BOARDS);
+          if (!notes) { log('step', 'البحث في النت ما جاب نتائج — تخطيت مواقع الشركات'); break; }
+        }
+        found = (await send({ type: 'findCompanyJobs', want: Math.min(10, (quota - applied) * 3), excludeUrls: [...tried], searchNotes: notes })).jobs;
       } catch (err) {
         if (err instanceof Stopped) throw err;
         log('error', `البحث في النت: ${err.message}`);
@@ -1267,8 +1312,7 @@ export function createAutopilot(emitToPanel) {
     if (plan.companySites !== false && total < target && sites.some((x) => x.id !== 'sandbox')) {
       // Finding company career sites needs live web search (a Claude feature); free mode skips it.
       const s = await getSettings();
-      if (s.engine !== 'claude' && !s.apiKey) log('step', 'مواقع الشركات الرسمية تحتاج بحث في النت (Claude) — تخطيناها في الوضع المجاني');
-      else await runSite('company', target - total, runCompanies);
+      await runSite('company', target - total, runCompanies);
     }
 
     const parts = Object.entries(perSite).map(([id, n]) => `${SITE_NAMES[id]} ${n}`);

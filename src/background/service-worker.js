@@ -231,31 +231,47 @@ const handlers = {
   },
 
   // Autopilot: web search for postings on official company career sites.
-  findCompanyJobs: async ({ want, excludeUrls }) => {
+  findCompanyJobs: async ({ want, excludeUrls, searchNotes }) => {
     const { apiKey, model, fast } = await cfg('findCompanyJobs');
     const searchProfile = await getSearchProfile();
-    const { data } = await findCompanyJobs({ apiKey, model, fast, searchProfile, want, excludeUrls: excludeUrls || [] });
+    const { data } = await findCompanyJobs({ apiKey, model, fast, searchProfile, want, excludeUrls: excludeUrls || [], notes: searchNotes });
     return { ok: true, jobs: data.jobs };
   },
 
   // Autopilot: is this employer real (and the apply link official)? Cached per company for 30 days
   // when no specific apply URL is being checked.
-  verifyEmployer: async ({ company, jobTitle, applyUrl, sourceUrl, adText }) => {
+  verifyEmployer: async ({ company, jobTitle, applyUrl, sourceUrl, adText, searchNotes }) => {
     const key = (company || '').toLowerCase().replace(/\s+/g, ' ').trim();
     if (!key || /confidential|سري|غير معلن|undisclosed/i.test(key)) {
       return { ok: true, verdict: { legitimate: false, scam: true, officialDomain: '', applyUrlIsOfficial: false, evidence: '', redFlags: ['اسم الشركة غير معلن'] } };
     }
-    // Free mode (built-in model, no web search): judge the ad itself + domain rules in code.
-    // Never "legitimate" — at best "no scam signs", so applying happens without sensitive details.
-    if (/^(local:|gemini-|custom:)/.test((await cfg('verifyEmployer')).model)) return { ok: true, verdict: await freeVerify({ company, jobTitle, applyUrl, adText }) };
+    // Engines without their own web search (Gemini free, built-in, other APIs): the ad + domain rules
+    // first (a scam sign ends it), then a web search we run for them. Without search results the
+    // verdict stays "no scam signs" only, so applying happens without sensitive details.
+    const freeEngine = /^(local:|gemini-|custom:)/.test((await cfg('verifyEmployer')).model);
+    let free = null;
+    if (freeEngine) {
+      free = await freeVerify({ company, jobTitle, applyUrl, adText });
+      if (free.scam) return { ok: true, verdict: free };
+    }
     const { employers = {} } = await chrome.storage.local.get('employers');
     const cached = employers[key];
     const fresh = cached && Date.now() - cached.at < 30 * 24 * 3600 * 1000;
     // Verdicts saved before the scam check existed are redone (an unknown-but-real company may now pass).
     if (fresh && !applyUrl && typeof cached.verdict.scam === 'boolean') return { ok: true, verdict: cached.verdict, cached: true };
 
+    // Engines that can't search: the side panel searches Google and calls again with the results.
+    if (free && searchNotes === undefined) return { ok: true, needsSearch: true };
     const { apiKey, model, fast } = await cfg('verifyEmployer');
-    const { data } = await verifyEmployer({ apiKey, model, fast, company, jobTitle, applyUrl, sourceUrl });
+    let { data } = await verifyEmployer({ apiKey, model, fast, company, jobTitle, applyUrl, sourceUrl, notes: searchNotes }).catch(() => ({ data: { evidence: '' } }));
+    if (free) {
+      if (!data.evidence?.trim()) return { ok: true, verdict: free }; // search gave nothing: free verdict
+      // An apply link is official only by the code's domain rules, or when it sits on the official
+      // domain the search found — never on the model's word alone.
+      let onOfficial = false;
+      try { onOfficial = !!data.officialDomain && registrableDomain(new URL(applyUrl).hostname) === registrableDomain(data.officialDomain); } catch { /* no link */ }
+      data = { ...data, applyUrlIsOfficial: free.applyUrlIsOfficial || onOfficial, redFlags: [...(data.redFlags || []), ...free.redFlags] };
+    }
     // Cache real conclusions only — a failed/empty research shouldn't block the company for 30 days.
     if (data.evidence?.trim()) {
       employers[key] = { at: Date.now(), verdict: { ...data, applyUrlIsOfficial: false } }; // URL verdicts aren't reused

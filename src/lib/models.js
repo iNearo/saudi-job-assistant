@@ -30,7 +30,8 @@ const LOCAL_ENABLED = true;
 // Free mode covers everything except searching the web for company career sites.
 // (PDFs are read as text in the browser; images/scans still need Claude — see local-model.js.
 // Company checks use a free route: red flags in the ad + domain rules — see service-worker.js.)
-const NEEDS_CLAUDE = new Set(['findCompanyJobs']);
+// Web search now works for every engine (we search for the ones that can't), so nothing needs Claude.
+const NEEDS_CLAUDE = new Set();
 
 /**
  * Model for a task. `strong` = escalation (a step got stuck or a score is borderline).

@@ -9,6 +9,11 @@ import { UserFacingError } from './errors.js';
 import { localStructured, isLocal } from './local-model.js';
 import { geminiStructured, isGemini } from './gemini.js';
 import { customStructured, isCustom, CUSTOM_PREFIX } from './openai-compat.js';
+
+
+// Engines without their own web search: we search for them (web-search.js) and they read the results.
+const searchesItself = (model) => !isLocal(model) && !isGemini(model) && !isCustom(model);
+// (The side panel runs those searches in the user's browser and passes them in as `notes`.)
 import { captureInput } from './training-store.js';
 import {
   searchProfileRequest, analyzeRequest, screenRequest, tailorRequest, fillRequest, applyStepRequest, TRAINABLE_SYSTEMS,
@@ -357,7 +362,17 @@ function lastJsonBlock(text, check) {
   }
 }
 
-export async function findCompanyJobs({ apiKey, model, fast, searchProfile, want, excludeUrls }) {
+export async function findCompanyJobs({ apiKey, model, fast, searchProfile, want, excludeUrls, notes }) {
+  if (!searchesItself(model)) {
+    // Search results gathered in the browser (titles on Google); the model picks real postings.
+    if (!notes) return { data: { jobs: [] } };
+    return structuredCall({
+      apiKey, model, fast,
+      system: `${COMPANY_SEARCH_SYSTEM}\n\nYou cannot browse: use ONLY the search results given. Include a result only if its link is a specific open posting (or the apply page) on the company's own domain or its applicant-tracking system. applyUrl must be copied exactly from the results. When unsure, leave it out.`,
+      schema: COMPANY_JOBS_SCHEMA,
+      content: `Candidate: ${JSON.stringify({ titles: searchProfile.targetTitlesEn, titlesAr: searchProfile.targetTitlesAr, cities: searchProfile.cities })}\nUp to ${want} postings. Already seen (skip): ${JSON.stringify(excludeUrls.slice(-40))}\n\n<search_results>\n${notes}\n</search_results>`,
+    });
+  }
   const text = await research({
     apiKey, model, fast,
     system: `${COMPANY_SEARCH_SYSTEM}\n\nEnd with ONE \`\`\`json block: {"jobs":[{"company","companyDomain","title","applyUrl","city","trust":{"officialDomain":true|false,"evidence"}}]}. Keep prose before it to a minimum.`,
@@ -406,7 +421,18 @@ const VERIFY_SCHEMA = {
 // Missing "scam" (older cached verdicts, terse replies): treat red flags as scam signs.
 const withScam = (d) => ({ ...d, scam: typeof d.scam === 'boolean' ? d.scam : !d.legitimate && (d.redFlags || []).length > 0 });
 
-export async function verifyEmployer({ apiKey, model, fast, company, jobTitle, applyUrl, sourceUrl }) {
+export async function verifyEmployer({ apiKey, model, fast, company, jobTitle, applyUrl, sourceUrl, notes }) {
+  if (!searchesItself(model)) {
+    // Search results gathered in the browser (see web-search.js).
+    if (!notes) return { data: { legitimate: false, scam: false, officialDomain: '', applyUrlIsOfficial: false, evidence: '', redFlags: [] } }; // no results: caller falls back
+    const { data, usage } = await structuredCall({
+      apiKey, model, fast,
+      system: `${VERIFY_SYSTEM}\n\nYou cannot browse: judge ONLY from the search results given. evidence must cite what the results show (e.g. the official site's link).`,
+      schema: VERIFY_SCHEMA,
+      content: `Company: ${company}\nJob title: ${jobTitle}\nJob listed at: ${sourceUrl || '-'}\nApply URL to check: ${applyUrl || '(none)'}\n\n<search_results>\n${notes}\n</search_results>`,
+    });
+    return { data: withScam(data), usage };
+  }
   const text = await research({
     apiKey, model, fast,
     system: `${VERIFY_SYSTEM}\n\nBe brief. End with ONE \`\`\`json block: {"legitimate":bool,"scam":bool,"officialDomain":"","applyUrlIsOfficial":bool,"evidence":"","redFlags":[]}.`,
