@@ -22,7 +22,7 @@ export async function searchListing(query) {
   const input = findInput();
   if (!input) {
     const inputs = [...document.querySelectorAll('input')].filter(shown).map((i) => `${i.type}:${i.placeholder || ''}`).slice(0, 6);
-    return { ok: false, error: `ما لقينا خانة البحث في جدارات (${location.pathname}، ${document.querySelectorAll('.job-card').length} بطاقة، الحقول: ${inputs.join(' | ') || 'ولا حقل'})` };
+    return { ok: false, error: `ما لقينا خانة البحث في جدارات (${location.pathname}، ${document.querySelectorAll('.job-card').length} بطاقة، الحقول: ${inputs.join(' | ') || 'ولا حقل'}) — في الصفحة: ${document.body.innerText.replace(/\s+/g, ' ').slice(0, 160)}` };
   }
   const before = firstTitle();
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, query);

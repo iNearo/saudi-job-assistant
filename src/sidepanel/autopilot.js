@@ -1146,6 +1146,11 @@ ${(snapshot.text || '').slice(0, 600)}`);
         await raceStop(waitForLoad(workTabId));
         res = await onPage(jadarat.searchListing, [query]);
       }
+      // Still no box (seen live: a filters panel with date fields instead of the list): look at the
+      // page and sort it out like a person (close the panel, scroll...), then try once more.
+      if (!res?.ok && !res?.end && await recover({ title: 'البحث في جدارات', company: 'جدارات' }, `خانة البحث وقائمة الوظائف مو ظاهرة (${res?.error || ''})`, [])) {
+        res = await onPage(jadarat.searchListing, [query]);
+      }
       if (!res?.ok) return res;
       return page > 1 ? onPage(jadarat.goToPage, [page]) : res;
     };
