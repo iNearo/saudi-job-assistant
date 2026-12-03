@@ -34,6 +34,8 @@ async function copyStatic() {
       if (e.code !== 'ENOENT') throw e;
     });
   }
+  // pdf.js worker (reads PDFs in the browser for the free built-in model)
+  await cp('node_modules/pdfjs-dist/build/pdf.worker.min.mjs', 'dist/pdf.worker.min.mjs', { force: true });
 }
 
 await rm('dist', { recursive: true, force: true });

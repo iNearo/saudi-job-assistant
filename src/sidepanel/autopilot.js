@@ -8,7 +8,7 @@ import * as bayt from '../lib/sites/bayt.js';
 import * as jadarat from '../lib/sites/jadarat.js';
 import * as linkedin from '../lib/sites/linkedin.js';
 import * as companies from '../lib/sites/companies.js';
-import { getSearchProfile, getProfile, getCachedAnalysis, getRunPlan, addAnswers, fillQuery } from '../lib/storage.js';
+import { getSearchProfile, getProfile, getCachedAnalysis, getRunPlan, addAnswers, fillQuery, getSettings } from '../lib/storage.js';
 import { recordApplication, getApplications, alreadyApplied, rememberSkip, recentlySkipped } from '../lib/applications.js';
 import { buildResumePdf, resumeFileName } from '../lib/resume-pdf.js';
 import { readJobPage } from '../content/adapters/generic.js';
@@ -621,7 +621,7 @@ export function createAutopilot(emit) {
 
   // ---------- trust gates (mandatory) ----------
   // The employer must be a real, verifiable company — otherwise we don't apply.
-  async function employerOk(job) {
+  async function employerOk(job, adText = '') {
     if (job.confidential) {
       // Only reachable when the user enabled confidential companies; applying stays on the job board.
       stepper('analyze', 'done', 'شركة سرية');
@@ -631,7 +631,7 @@ export function createAutopilot(emit) {
     let verdict;
     let failed = false;
     try {
-      ({ verdict } = await send({ type: 'verifyEmployer', company: job.company, jobTitle: job.title, sourceUrl: job.url }));
+      ({ verdict } = await send({ type: 'verifyEmployer', company: job.company, jobTitle: job.title, sourceUrl: job.url, adText }));
     } catch (err) {
       if (err instanceof Stopped) throw err;
       failed = true; // a temporary error — try this job again next run
@@ -665,11 +665,17 @@ export function createAutopilot(emit) {
       if (err instanceof Stopped) throw err;
       verdict = { legitimate: false, applyUrlIsOfficial: false };
     }
+    // Free mode can't research the company: a link whose domain matches the company name and an ad
+    // with no scam signs is accepted, and the application then goes without sensitive details.
+    const freeOk = verdict.free && !verdict.scam && verdict.applyUrlIsOfficial;
     const problem = companies.trustProblem({
       company: job.company,
       companyDomain: verdict.officialDomain,
       applyUrl: url,
-      trust: { officialDomain: !!(verdict.legitimate && verdict.applyUrlIsOfficial), evidence: verdict.evidence || '' },
+      trust: {
+        officialDomain: !!((verdict.legitimate || freeOk) && verdict.applyUrlIsOfficial),
+        evidence: verdict.evidence || (freeOk ? 'النطاق يطابق اسم الشركة' : ''),
+      },
     });
     if (problem) {
       bump('skipped');
@@ -677,7 +683,8 @@ export function createAutopilot(emit) {
       stepper('open', 'skip', 'موقع غير موثوق');
       return false;
     }
-    log('step', `${job.company}: موقع التقديم رسمي ✓ — ${verdict.evidence}`);
+    if (!verdict.legitimate) job.limited = true; // not researched: no sensitive details
+    log('step', `${job.company}: موقع التقديم يطابق الشركة ✓${job.limited ? ' — بدون معلومات حساسة' : ''}`);
     return true;
   }
 
@@ -747,8 +754,9 @@ export function createAutopilot(emit) {
         emit({ type: 'phase', text: `Bayt: ${applied} من ${quota}` });
         try {
           showJob(job, analysis);
-          if (!(await employerOk(job))) continue; // mandatory: real company only
-          const pdf = await tailoredPdf(job, text || bayt.parseJobText(await fetchHtml(job.url)));
+          const adText = text || bayt.parseJobText(await fetchHtml(job.url)); // cached analyses carry no text
+          if (!(await employerOk(job, adText))) continue; // mandatory: real company only
+          const pdf = await tailoredPdf(job, adText);
           stepper('open', 'active');
           const startUrl = bayt.applyUrl(job);
           await openInWorkTab(startUrl);
@@ -895,7 +903,7 @@ export function createAutopilot(emit) {
             stepper('analyze', 'done', `${analysis.score}%`);
 
             // Mandatory: the employer must be real.
-            if (!(await employerOk(job))) continue;
+            if (!(await employerOk(job, page?.text || ''))) continue;
 
             const info = await onPage(linkedin.applyInfo);
             if (info?.kind === 'easy') {
@@ -969,7 +977,7 @@ export function createAutopilot(emit) {
           job.company = analysis.job?.company || '';
           if (!job.company || /confidential|سري|غير معلن|undisclosed/i.test(job.company)) job.confidential = true;
           showJob(job, analysis);
-          if (!(await employerOk(job))) continue; // mandatory: real company only
+          if (!(await employerOk(job, page?.text || ''))) continue; // mandatory: real company only
           const pdf = await tailoredPdf(job, page?.text || '');
           await openInWorkTab(job.url);
           stepper('open', 'done');
@@ -1150,7 +1158,10 @@ export function createAutopilot(emit) {
     }
     // Anything the sites couldn't fill comes from official company career sites.
     if (plan.companySites !== false && total < target) {
-      await runSite('company', target - total, runCompanies);
+      // Finding company career sites needs live web search (a Claude feature); free mode skips it.
+      const s = await getSettings();
+      if (s.engine === 'local' && !s.apiKey) log('step', 'مواقع الشركات الرسمية تحتاج بحث في النت (Claude) — تخطيناها في الوضع المجاني');
+      else await runSite('company', target - total, runCompanies);
     }
 
     const parts = Object.entries(perSite).map(([id, n]) => `${SITE_NAMES[id]} ${n}`);

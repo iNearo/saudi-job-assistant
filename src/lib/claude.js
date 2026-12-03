@@ -137,20 +137,21 @@ Rules:
 - noticePeriodDays: number of days as digits, only if stated (e.g. "1 month" -> "30").
 - linkedinUrl: full URL if present.`;
 
-export async function extractProfile({ apiKey, model, fast, pdfBase64 }) {
+// A file for Claude, or — for the free built-in model — the text pulled out of the PDF in the browser.
+function docContent(fileBlock, instruction, text) {
+  if (text) return `${instruction}\n\nThe document's text (extracted from the PDF; Arabic word order may be imperfect):\n\n${text.slice(0, 20000)}`;
+  return [fileBlock(), { type: 'text', text: instruction }];
+}
+
+export async function extractProfile({ apiKey, model, fast, pdfBase64, pdfText }) {
   return structuredCall({
     apiKey,
     model,
     fast,
     system: EXTRACT_SYSTEM,
     schema: PROFILE_SCHEMA,
-    content: [
-      {
-        type: 'document',
-        source: { type: 'base64', media_type: 'application/pdf', data: pdfBase64 },
-      },
-      { type: 'text', text: 'Extract the profile from this resume.' },
-    ],
+    content: docContent(() => ({ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: pdfBase64 } }),
+      'Extract the profile from this resume.', pdfText),
   });
 }
 
@@ -173,8 +174,7 @@ function fileBlockFor(mediaType, data) {
   throw new UserFacingError('الملف لازم يكون PDF أو صورة (PNG / JPG).');
 }
 
-export async function extractAddress({ apiKey, model, fast, fileBase64, mediaType }) {
-  const fileBlock = fileBlockFor(mediaType, fileBase64);
+export async function extractAddress({ apiKey, model, fast, fileBase64, mediaType, text }) {
   return structuredCall({
     apiKey,
     model,
@@ -182,7 +182,7 @@ export async function extractAddress({ apiKey, model, fast, fileBase64, mediaTyp
     system: ADDRESS_SYSTEM,
     schema: ADDRESS_SCHEMA,
     effort: 'low',
-    content: [fileBlock, { type: 'text', text: 'Extract the national address fields.' }],
+    content: docContent(() => fileBlockFor(mediaType, fileBase64), 'Extract the national address fields.', text),
   });
 }
 
@@ -197,7 +197,7 @@ Rules:
 - Prefer English values when the document shows both languages.
 - Western digits (0-9). Empty string for anything not printed.`;
 
-export async function extractEducationDoc({ apiKey, model, fast, fileBase64, mediaType }) {
+export async function extractEducationDoc({ apiKey, model, fast, fileBase64, mediaType, text }) {
   return structuredCall({
     apiKey,
     model,
@@ -205,7 +205,7 @@ export async function extractEducationDoc({ apiKey, model, fast, fileBase64, med
     system: EDUCATION_DOC_SYSTEM,
     schema: EDUCATION_DOC_SCHEMA,
     effort: 'low',
-    content: [fileBlockFor(mediaType, fileBase64), { type: 'text', text: 'Extract the education and certifications.' }],
+    content: docContent(() => fileBlockFor(mediaType, fileBase64), 'Extract the education and certifications.', text),
   });
 }
 
@@ -417,6 +417,28 @@ export async function verifyEmployer({ apiKey, model, fast, company, jobTitle, a
     content: text,
   });
   return { data: withScam(data), usage };
+}
+
+// ---------- Free mode: scam signs in the job ad itself (no web search) ----------
+const AD_FLAGS_SYSTEM = `You check ONE job advertisement from Saudi Arabia for signs that it is a scam or a fake employer. You only see the ad's text (no web search).
+scam = true only for CLEAR warning signs in the text: the applicant must pay anything (fees, "رسوم", training or visa costs), contact only by WhatsApp/Telegram or a personal number, a free-email address (gmail, hotmail, yahoo, outlook) as the company's contact, pay far above the market for little or no work, ID/passport/bank details requested up front, or vague "work from home, earn daily" style offers.
+A short or plain ad, an unknown company, or missing details are NOT scam signs.
+redFlags: the signs you found, in Arabic, short (empty if none).`;
+
+const AD_FLAGS_SCHEMA = {
+  type: 'object',
+  properties: { scam: { type: 'boolean' }, redFlags: { type: 'array', items: { type: 'string' } } },
+  required: ['scam', 'redFlags'],
+  additionalProperties: false,
+};
+
+export async function checkAdRedFlags({ apiKey, model, fast, company, jobTitle, adText }) {
+  return structuredCall({
+    apiKey, model, fast, effort: 'low',
+    system: AD_FLAGS_SYSTEM,
+    schema: AD_FLAGS_SCHEMA,
+    content: `Company: ${company || '-'}\nJob title: ${jobTitle || '-'}\n\n<ad>\n${String(adText || '').slice(0, 6000)}\n</ad>`,
+  });
 }
 
 // Cheap call to confirm the key and model work.

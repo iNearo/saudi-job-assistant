@@ -20,6 +20,7 @@
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",
     "@mlc-ai/web-llm": "0.2.85",
-    "jspdf": "^4.2.1"
+    "jspdf": "^4.2.1",
+    "pdfjs-dist": "5.7.284"
   }
 }

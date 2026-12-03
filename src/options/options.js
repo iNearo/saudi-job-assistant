@@ -9,6 +9,7 @@ import {
   DEFAULT_DAILY_LIMIT,
 } from '../lib/profile-schema.js';
 import { LOCAL_MODELS, DEFAULT_LOCAL_MODEL } from '../lib/local-model.js';
+import { pdfToText } from '../lib/pdf-text.js';
 import { countInputs, allInputs, clearInputs } from '../lib/training-store.js';
 import { getCosts, resetCosts, formatCost } from '../lib/pricing.js';
 
@@ -166,6 +167,21 @@ async function initSettings() {
 }
 
 // ---------- 2. resume extraction ----------
+// Free mode (built-in model): read the PDF's text right here and send that along with the file.
+async function fileMessage(file) {
+  const s = await getSettings();
+  const fileBase64 = await fileToBase64(file);
+  if (s.engine !== 'local') return { fileBase64, mediaType: file.type };
+  if (file.type !== 'application/pdf') {
+    throw new Error('في الوضع المجاني نقرأ ملفات PDF بس — ارفعها PDF (الصور تحتاج مفتاح Claude).');
+  }
+  const text = await pdfToText(await file.arrayBuffer());
+  if (text.replace(/s/g, '').length < 80) {
+    throw new Error('الملف صورة ممسوحة بدون نص — ارفع نسخة PDF نصية (صدّرها من Word أو Google Docs).');
+  }
+  return { fileBase64, mediaType: file.type, text };
+}
+
 function fileToBase64(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -235,8 +251,8 @@ async function processResume() {
   btn.disabled = true;
   try {
     setStatus(status, '١/٢ جاري قراءة سيرتك… (ممكن تاخذ دقيقة)');
-    const pdfBase64 = await fileToBase64(file);
-    const res = await send({ type: 'extractProfile', pdfBase64 });
+    const doc = await fileMessage(file);
+    const res = await send({ type: 'extractProfile', pdfBase64: doc.fileBase64, pdfText: doc.text });
     profile = mergeProfile(await getProfile(), res.profile);
     await saveProfile(profile);
     renderForm();
@@ -277,8 +293,7 @@ function initAddress() {
     btn.disabled = true;
     setStatus(status, 'جاري قراءة العنوان…');
     try {
-      const fileBase64 = await fileToBase64(file);
-      const res = await send({ type: 'extractAddress', fileBase64, mediaType: file.type });
+      const res = await send({ type: 'extractAddress', ...(await fileMessage(file)) });
       // Only overwrite fields the certificate actually had; keep the rest.
       const found = Object.entries(res.address).filter(([, v]) => v);
       if (!found.length) return setStatus(status, 'ما لقينا بيانات عنوان في الملف. تأكد إنه شهادة العنوان الوطني.', 'err');
@@ -330,7 +345,7 @@ function initEducation() {
     input.disabled = true;
     setStatus(status, 'جاري قراءة الشهادة…');
     try {
-      const res = await send({ type: 'extractEducationDoc', fileBase64: await fileToBase64(file), mediaType: file.type });
+      const res = await send({ type: 'extractEducationDoc', ...(await fileMessage(file)) });
       const edu = res.education.filter((x) => x.degree || x.institution);
       const certs = res.certifications.filter((x) => x.name);
       if (!edu.length && !certs.length) return setStatus(status, 'ما لقينا بيانات تعليم في الملف.', 'err');
@@ -710,8 +725,10 @@ function showStep(n) {
 // Each step's "Next" checks that its part is done.
 async function canLeaveStep(n) {
   if (n === 1) {
+    // Free mode needs no key at all.
+    if ($('engine').value === 'local' && !$('api-key').value.trim()) { await saveSettings({ engine: 'local' }); return true; }
     const key = $('api-key').value.trim();
-    if (!key) { setStatus($('wiz-hint'), 'الصق المفتاح أولاً.', 'err'); return false; }
+    if (!key) { setStatus($('wiz-hint'), 'الصق المفتاح، أو اختر "النموذج المدمج" المجاني.', 'err'); return false; }
     await saveSettings({ apiKey: key, ...modelChoice(), fastMode: $('fast-mode').checked });
     setStatus($('wiz-hint'), 'نتأكد من المفتاح…');
     try { await send({ type: 'testConnection' }); } catch (err) { setStatus($('wiz-hint'), err.message, 'err'); return false; }
@@ -777,7 +794,7 @@ function initWizard() {
   initTabs();
   initWizard();
   const s = await getSettings();
-  const complete = s.apiKey && (await getProfile()) && (await getSearchProfile());
+  const complete = (s.apiKey || s.engine === 'local') && (await getProfile()) && (await getSearchProfile());
   if (s.setupDone || complete) enterSettings();
   else enterWizard();
   const savedSearch = await getSearchProfile();

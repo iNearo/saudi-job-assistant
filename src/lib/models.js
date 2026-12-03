@@ -26,8 +26,10 @@ export const TASK_TIER = {
 // Built-in model on/off (the ready Qwen 3.5 models from WebLLM / Hugging Face).
 const LOCAL_ENABLED = true;
 
-// Tasks the built-in model can't do yet: reading files (PDF/images) and live web research.
-const NEEDS_CLAUDE = new Set(['extractProfile', 'extractAddress', 'extractEducationDoc', 'findCompanyJobs', 'verifyEmployer']);
+// Free mode covers everything except searching the web for company career sites.
+// (PDFs are read as text in the browser; images/scans still need Claude — see local-model.js.
+// Company checks use a free route: red flags in the ad + domain rules — see service-worker.js.)
+const NEEDS_CLAUDE = new Set(['findCompanyJobs']);
 
 /**
  * Model for a task. `strong` = escalation (a step got stuck or a score is borderline).

@@ -25,7 +25,7 @@ function setStatus(text, isError = false) {
 async function refreshSetup() {
   const [settings, profile, search] = await Promise.all([getSettings(), getProfile(), getSearchProfile()]);
   const items = [
-    { ok: !!settings.apiKey, text: 'مفتاح Claude API' },
+    { ok: !!settings.apiKey || settings.engine === 'local', text: settings.engine === 'local' ? 'النموذج المدمج (مجاني)' : 'مفتاح Claude API' },
     { ok: !!profile, text: 'سيرتك وبياناتك' },
     { ok: !!search, text: 'ملف البحث' },
   ];
@@ -48,8 +48,9 @@ async function refreshSetup() {
   list.hidden = ready;
   $('btn-start').disabled = !ready;
   $('btn-profiles').disabled = !ready;
-  $('btn-analyze').disabled = !settings.apiKey || !profile;
-  $('btn-fill').disabled = !settings.apiKey || !profile;
+  const canThink = !!settings.apiKey || settings.engine === 'local';
+  $('btn-analyze').disabled = !canThink || !profile;
+  $('btn-fill').disabled = !canThink || !profile;
   const plan = await getRunPlan();
   const on = plan.sites.filter((s) => s.enabled && s.quota > 0);
   $('plan-line').textContent = on.map((s) => `${s.name || SITE_LABELS[s.id] || s.id} ${s.quota}`).join(' · ')

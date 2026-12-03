@@ -2,7 +2,7 @@
 // The API key never leaves this context (content scripts never see it).
 import {
   extractProfile, extractAddress, generateSearchProfile, analyzeJob, tailorResume, planFormFill,
-  decideApplyStep, screenTitles, extractEducationDoc, findCompanyJobs, verifyEmployer, testConnection,
+  decideApplyStep, screenTitles, extractEducationDoc, findCompanyJobs, verifyEmployer, testConnection, checkAdRedFlags,
   UserFacingError,
 } from '../lib/claude.js';
 import { buildResume } from '../lib/resume-guard.js';
@@ -11,7 +11,8 @@ import {
 } from '../lib/storage.js';
 import { modelFor } from '../lib/models.js';
 import { MIN_APPLY_SCORE } from '../lib/fit.js';
-import { testLocal, DEFAULT_LOCAL_MODEL } from '../lib/local-model.js';
+import { testLocal, DEFAULT_LOCAL_MODEL, isLocal } from '../lib/local-model.js';
+import { trustProblem } from '../lib/sites/companies.js';
 
 // Smart mix: each task runs on the model it needs (see lib/models.js).
 async function cfg(task, opts) {
@@ -27,6 +28,53 @@ async function cfg(task, opts) {
 
 // Details not shared with little-known employers (applying in "limited" privacy mode).
 const SENSITIVE_FIELD = /هوية|إقامة|اقامة|سجل مدني|national ?id|iqama|passport|جواز|iban|آيبان|ايبان|bank|بنك|بنكي|تاريخ الميلاد|date of birth|birth ?date|\bdob\b|العنوان الوطني|رقم المبنى|الرقم الإضافي|الرقم الاضافي|building (no|number)|additional (no|number)|postal|الرمز البريدي|الراتب الحالي|current salary|marital|الحالة الاجتماعية|الحالة الإجتماعية/i;
+
+// ---------- free company check (no paid model, no web search) ----------
+// Registrable domain: careers.almarai.com -> almarai.com, jobs.stc.com.sa -> stc.com.sa
+function registrableDomain(host) {
+  const parts = host.toLowerCase().replace(/^www\./, '').split('.');
+  const second = parts[parts.length - 2] || '';
+  const n = /^(com|net|org|gov|edu|med|sch)$/.test(second) && parts.length > 2 ? 3 : 2;
+  return parts.slice(-n).join('.');
+}
+
+async function freeVerify({ company, jobTitle, applyUrl, adText }) {
+  const text = String(adText || '');
+  const flags = [];
+  if (/[\w.+-]+@(gmail|hotmail|yahoo|outlook|live|icloud)\.[a-z.]+/i.test(text)) flags.push('إيميل مجاني بدل إيميل الشركة');
+  if (/(wa\.me|whatsapp|واتس|واتساب|telegram|تلقرام|تليجرام|تيليجرام)/i.test(text)) flags.push('التواصل واتساب أو تيليجرام');
+  if (/(رسوم|دفع مبلغ|تحويل مبلغ|application fee|registration fee|processing fee|training fee)/i.test(text)) flags.push('يطلب رسوم أو مبلغ');
+  if (text.trim().length > 80) {
+    try {
+      const { apiKey, model, fast } = await cfg('verifyEmployer');
+      const { data } = await checkAdRedFlags({ apiKey, model, fast, company, jobTitle, adText: text });
+      if (data.scam) flags.push(...(data.redFlags.length ? data.redFlags : ['علامات احتيال في الإعلان']));
+    } catch { /* the code checks above still stand */ }
+  }
+  // An external apply link counts as official only when its domain matches the company name
+  // (lookalike domains, link shorteners and Arabic-only names fail; ATS pages must name the company).
+  let officialDomain = '';
+  let applyUrlIsOfficial = false;
+  if (applyUrl) {
+    try {
+      const domain = registrableDomain(new URL(applyUrl).hostname);
+      const hasLatinName = /[a-z]{3,}/i.test(company || '');
+      const problem = hasLatinName
+        ? trustProblem({ company, companyDomain: domain, applyUrl, trust: { officialDomain: true, evidence: 'free check: domain matches the company name' } })
+        : 'اسم الشركة بالعربي فقط — ما نقدر نطابقه مع النطاق';
+      if (!problem) { applyUrlIsOfficial = true; officialDomain = domain; }
+    } catch { /* invalid URL -> not official */ }
+  }
+  return {
+    legitimate: false,
+    scam: flags.length > 0,
+    officialDomain,
+    applyUrlIsOfficial,
+    evidence: '', // not cached: the verdict depends on this ad's text
+    redFlags: flags,
+    free: true,
+  };
+}
 
 // Fit scores this close to the apply threshold are re-checked on the top model.
 const BORDERLINE = (score) => Math.abs(score - MIN_APPLY_SCORE) <= 10;
@@ -53,23 +101,24 @@ const handlers = {
   },
 
   // Stage 1: resume PDF -> structured profile (returned for review, not saved here).
-  extractProfile: async ({ pdfBase64 }) => {
+  // pdfText: the PDF's text read in the browser — what the free built-in model works from.
+  extractProfile: async ({ pdfBase64, pdfText }) => {
     const { apiKey, model, fast } = await cfg('extractProfile');
-    const { data, usage } = await extractProfile({ apiKey, model, fast, pdfBase64 });
+    const { data, usage } = await extractProfile({ apiKey, model, fast, pdfBase64, pdfText: isLocal(model) ? pdfText : '' });
     return { ok: true, profile: data, usage };
   },
 
   // Stage 1b: National Address certificate (PDF or image) -> address fields.
-  extractAddress: async ({ fileBase64, mediaType }) => {
+  extractAddress: async ({ fileBase64, mediaType, text }) => {
     const { apiKey, model, fast } = await cfg('extractAddress');
-    const { data, usage } = await extractAddress({ apiKey, model, fast, fileBase64, mediaType });
+    const { data, usage } = await extractAddress({ apiKey, model, fast, fileBase64, mediaType, text: isLocal(model) ? text : '' });
     return { ok: true, address: data, usage };
   },
 
   // Education certificate (PDF or image) -> education + certifications entries.
-  extractEducationDoc: async ({ fileBase64, mediaType }) => {
+  extractEducationDoc: async ({ fileBase64, mediaType, text }) => {
     const { apiKey, model, fast } = await cfg('extractEducationDoc');
-    const { data, usage } = await extractEducationDoc({ apiKey, model, fast, fileBase64, mediaType });
+    const { data, usage } = await extractEducationDoc({ apiKey, model, fast, fileBase64, mediaType, text: isLocal(model) ? text : '' });
     return { ok: true, ...data, usage };
   },
 
@@ -159,11 +208,14 @@ const handlers = {
 
   // Autopilot: is this employer real (and the apply link official)? Cached per company for 30 days
   // when no specific apply URL is being checked.
-  verifyEmployer: async ({ company, jobTitle, applyUrl, sourceUrl }) => {
+  verifyEmployer: async ({ company, jobTitle, applyUrl, sourceUrl, adText }) => {
     const key = (company || '').toLowerCase().replace(/\s+/g, ' ').trim();
     if (!key || /confidential|سري|غير معلن|undisclosed/i.test(key)) {
       return { ok: true, verdict: { legitimate: false, scam: true, officialDomain: '', applyUrlIsOfficial: false, evidence: '', redFlags: ['اسم الشركة غير معلن'] } };
     }
+    // Free mode (built-in model, no web search): judge the ad itself + domain rules in code.
+    // Never "legitimate" — at best "no scam signs", so applying happens without sensitive details.
+    if ((await cfg('verifyEmployer')).model.startsWith('local:')) return { ok: true, verdict: await freeVerify({ company, jobTitle, applyUrl, adText }) };
     const { employers = {} } = await chrome.storage.local.get('employers');
     const cached = employers[key];
     const fresh = cached && Date.now() - cached.at < 30 * 24 * 3600 * 1000;
