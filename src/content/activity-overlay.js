@@ -100,3 +100,49 @@ export function markButtons(show) {
 export function pageHtml() {
   return { html: document.documentElement.outerHTML, title: document.title, text: document.body?.innerText || '' };
 }
+
+/**
+ * Clears what a person would close before going on: cookie banners (always the privacy-keeping
+ * choice — reject / necessary only; never "accept"), "download our app" bars, newsletter or
+ * chat pop-ups. Only buttons inside fixed / dialog layers are touched. Returns what was closed.
+ * Self-contained: executeScript serializes only this function.
+ */
+export function dismissOverlays() {
+  const REJECT = /^(reject( all)?|decline( all)?|necessary only|only necessary|essential only|use necessary cookies only|refuse|رفض( الكل)?|الضرورية فقط|ملفات الضرورية فقط)$/i;
+  const CLOSE = /^(×|✕|✖|x|close|dismiss|not now|no,? thanks|maybe later|skip|later|إغلاق|اغلاق|أغلق|ليس الآن|لاحقاً|لاحقا|لا شكراً|لا شكرا|تخطي)$/i;
+  const NEVER = /accept|agree|allow|موافق|أوافق|قبول|اقبل|subscribe|اشترك|sign ?up|log ?in|apply|تقديم|submit|إرسال/i;
+  const layerOf = (el) => {
+    for (let n = el; n && n !== document.body; n = n.parentElement) {
+      const st = getComputedStyle(n);
+      if (st.position === 'fixed' || st.position === 'sticky' || n.getAttribute('role') === 'dialog' || n.getAttribute('aria-modal') === 'true'
+        || /cookie|consent|gdpr|banner|modal|popup|overlay|newsletter|app-?banner/i.test(`${n.id} ${n.className}`)) return n;
+    }
+    return null;
+  };
+  const visible = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden'; };
+  const label = (el) => (el.innerText || el.getAttribute('aria-label') || el.getAttribute('title') || '').replace(/\s+/g, ' ').trim();
+  const closed = [];
+  const buttons = [...document.querySelectorAll('button, [role="button"], a[href="#"], a:not([href])')].filter(visible);
+  for (const pass of [REJECT, CLOSE]) {
+    for (const el of buttons) {
+      const t = label(el);
+      if (!t || t.length > 40 || NEVER.test(t) || !pass.test(t)) continue;
+      const layer = layerOf(el);
+      if (!layer || el.closest('form')?.querySelector('input[type="password"], input[type="file"]')) continue;
+      // Never close the application itself: a pop-up holding form fields or about applying
+      // (LinkedIn's Easy Apply, a site's apply modal) stays open.
+      if (pass === CLOSE && (layer.querySelector('input:not([type="checkbox"]):not([type="hidden"]), select, textarea')
+        || /apply|application|تقديم|التقديم|طلب التوظيف|السيرة/i.test(layer.innerText || ''))) continue;
+      el.click();
+      closed.push(t);
+      if (closed.length >= 3) return closed;
+    }
+  }
+  return closed;
+}
+
+/** Scroll the page like a person looking for the rest of the form. */
+export function scrollPage(direction) {
+  window.scrollBy({ top: (direction === 'up' ? -1 : 1) * Math.round(innerHeight * 0.8), behavior: 'smooth' });
+  return { y: scrollY };
+}

@@ -2,7 +2,7 @@
 // The API key never leaves this context (content scripts never see it).
 import {
   extractProfile, extractAddress, generateSearchProfile, analyzeJob, tailorResume, planFormFill,
-  decideApplyStep, screenTitles, extractEducationDoc, findCompanyJobs, verifyEmployer, testConnection, checkAdRedFlags,
+  decideApplyStep, decideRecovery, screenTitles, extractEducationDoc, findCompanyJobs, verifyEmployer, testConnection, checkAdRedFlags,
   UserFacingError,
 } from '../lib/claude.js';
 import { buildResume } from '../lib/resume-guard.js';
@@ -328,6 +328,16 @@ const handlers = {
       await chrome.storage.local.set({ employers });
     }
     return { ok: true, verdict: data };
+  },
+
+  // Something went wrong on the page: one recovery action (the strong model, it needs judgement).
+  recoverStep: async ({ problem, job, history, snapshot, screenshot }) => {
+    const { apiKey, model, fast } = await cfg('applyStep', { strong: true });
+    const { data, usage } = await decideRecovery({ apiKey, model, fast, problem, job, history, snapshot, screenshot: textOnly(model) ? '' : screenshot });
+    const FORBIDDEN = /log ?out|sign ?out|delete|withdraw|remove|unapply|pay|password|copy|share|print|submit|send|accept|agree|تسجيل الخروج|خروج|حذف|سحب|إلغاء التقديم|دفع|نسخ|مشاركة|طباعة|إرسال|موافق|أوافق|قبول/i;
+    const btn = (snapshot?.buttons || []).find((b) => b.id === data.buttonId);
+    if (data.action === 'click' && (!btn || FORBIDDEN.test(btn.text))) return { ok: true, fix: { action: 'give_up', why: 'ما لقيت طريقة آمنة أكمل فيها' }, usage };
+    return { ok: true, fix: data, usage };
   },
 
   // Autopilot: one decision on an application page. Hard safety rules are

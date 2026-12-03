@@ -492,3 +492,38 @@ export async function testConnection({ apiKey, model }) {
   }
   return { ok: true };
 }
+
+// ---------- Recovery: something went wrong on the page — look at it and pick ONE fix, like a person ----------
+
+const RECOVER_SYSTEM = `You help an automatic job-application tool that got stuck on a web page, the way a person would sort it out. You get: what went wrong, the job, the steps so far, the page text and its buttons (ids), and usually a screenshot where every clickable element has a yellow label with its id.
+
+Pick ONE action:
+- "click": close or get past what blocks the way — a pop-up / modal's close (×) button, "not now", a cookie banner's REJECT / necessary-only button (never accept cookies, terms, subscriptions or payments), a "show more" / tab that reveals the application form, or the button that clearly opens the application when the tool missed it. Give buttonId (only ids that exist).
+- "scroll": the form or button is probably further down (or up). direction "down" or "up".
+- "back": the tool is on a wrong page (an unrelated page, an error page) — go back.
+- "reload": the page didn't load properly (blank, spinner forever, "something went wrong").
+- "wait": the page is still loading.
+- "give_up": the job really can't go on (closed, needs payment, an assessment, a login/CAPTCHA only the user can do, or nothing above helps).
+Never click: log out, delete, withdraw, pay, change password, share, print, or anything that sends the application (the tool's normal steps do that).
+why: one short Arabic sentence the user sees on screen (e.g. "أسكّر نافذة منبثقة تغطي النموذج").`;
+
+const RECOVER_SCHEMA = {
+  type: 'object',
+  properties: {
+    action: { type: 'string', enum: ['click', 'scroll', 'back', 'reload', 'wait', 'give_up'] },
+    buttonId: { type: 'string' },
+    direction: { type: 'string', enum: ['down', 'up', ''] },
+    why: { type: 'string' },
+  },
+  required: ['action', 'buttonId', 'direction', 'why'],
+  additionalProperties: false,
+};
+
+export async function decideRecovery({ apiKey, model, fast, problem, job, history, snapshot, screenshot }) {
+  const content = [
+    { type: 'text', text: `<problem>${problem}</problem>\n<job>${JSON.stringify({ title: job?.title, company: job?.company })}</job>\n<previous_steps>${JSON.stringify(history || []).slice(0, 3000)}</previous_steps>` },
+    { type: 'text', text: `<page url="${snapshot?.url || ''}" title="${snapshot?.title || ''}">\n<text>${String(snapshot?.text || '').slice(0, 4000)}</text>\n<buttons>${JSON.stringify(snapshot?.buttons || []).slice(0, 6000)}</buttons>\n</page>` },
+    ...(screenshot ? [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: screenshot } }] : []),
+  ];
+  return structuredCall({ apiKey, model, fast, effort: 'low', system: RECOVER_SYSTEM, content, schema: RECOVER_SCHEMA });
+}

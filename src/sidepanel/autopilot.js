@@ -16,12 +16,13 @@ import { collectFormFields, applyFormFill } from '../content/form-fill.js';
 import { snapshotPage, clickButton, uploadFile, loginWithCredentials, fillNewPassword, loginState, findProfileLink, collectJobLinks, findNextPage, findSearchTemplate } from '../content/page-agent.js';
 import { getCredential, saveCredential, generatePassword, siteKey } from '../lib/vault.js';
 import { MIN_APPLY_SCORE } from '../lib/fit.js';
-import { showActivity, highlightTarget, scrollToMain, markButtons, pageHtml } from '../content/activity-overlay.js';
+import { showActivity, highlightTarget, scrollToMain, markButtons, pageHtml, dismissOverlays, scrollPage } from '../content/activity-overlay.js';
 import { pageFuncName, sandboxJobs, sandboxOpenApply } from '../content/page-funcs.js';
 import { searchUrl, verifyQueries, companyJobQueries, readSearchResults, formatNotes, JOB_BOARDS } from '../lib/web-search.js';
 import { debugLog } from '../lib/debug-log.js';
 
-const MAX_STEPS_PER_JOB = 12;
+const MAX_STEPS_PER_JOB = 16; // includes up to MAX_RECOVERIES fix-ups
+const MAX_RECOVERIES = 4;
 const ANALYZE_CONCURRENCY = 4;
 const PAUSE_BETWEEN_APPLICATIONS_MS = 2500;
 // Pages per title: keep going until the site has no more pages (or the count is reached).
@@ -392,13 +393,46 @@ export function createAutopilot(emitToPanel) {
     let lastSig = '';
     let lastClicked = false;
 
+    let recoveries = 0;
+    let sameCount = 0;
+    let blank = 0;
+    // Like a person: when something goes wrong, look at the page and sort it out (live, on screen).
+    const tryRecover = async (problem) => {
+      if (recoveries >= MAX_RECOVERIES) return false;
+      recoveries++;
+      return recover(job, problem, history);
+    };
     for (let i = 0; i < MAX_STEPS_PER_JOB; i++) {
+     try {
       checkStop();
-      const snapshot = await onPage(snapshotPage);
-      if (!snapshot) { await sleep(1000); continue; }
+      const snapshot = await onPage(snapshotPage).catch(() => null);
+      if (!snapshot || (!snapshot.text?.trim() && !snapshot.buttons?.length)) {
+        await sleep(1500);
+        if (++blank >= 2 && !(await tryRecover('الصفحة فاضية أو ما انقرت'))) return skipJob(job, 'الصفحة ما اشتغلت');
+        continue;
+      }
+      blank = 0;
       const sig = `${snapshot.url}|${(snapshot.text || '').slice(0, 400)}`;
-      if (sig !== lastSig) strong = false;
-      else if (lastClicked) strong = true;
+      if (sig !== lastSig) {
+        strong = false;
+        sameCount = 0;
+        // New page: close cookie banners (privacy choice) / pop-ups first, like a person would.
+        const closed = await onPage(dismissOverlays).catch(() => []);
+        if (closed?.length) {
+          log('step', `${job.title}: سكّرت ${closed.join('، ')}`);
+          pageBar(`سكّرت: ${closed.join('، ')}`);
+          lastSig = '';
+          await sleep(600);
+          continue;
+        }
+      } else if (lastClicked) {
+        strong = true;
+        // A click that changed nothing, again: find out why instead of repeating it.
+        if (++sameCount >= 2) {
+          sameCount = 0;
+          if (await tryRecover('الضغط ما غيّر شي في الصفحة')) { lastSig = ''; lastClicked = false; continue; }
+        }
+      }
       lastSig = sig;
       lastClicked = false;
       const host = new URL(snapshot.url).hostname;
@@ -537,6 +571,8 @@ export function createAutopilot(emitToPanel) {
       // Automatic tool: otherwise only things no tool can do (login, verification codes, CAPTCHA) pause the run;
       // anything else the agent can't settle means the job is skipped.
       const USER_ONLY = /دخول|تسجيل الدخول|رمز|OTP|التحقق|كود|CAPTCHA|verification|code|نفاذ/i;
+      if (s.status === 'needs_user' && !s.forced && !USER_ONLY.test(s.message || '')
+        && await tryRecover(`ما عرفت أكمل: ${s.message}`)) { lastSig = ''; continue; }
       if (s.status === 'needs_user' && !s.forced && !USER_ONLY.test(s.message || '')) {
         remember(job, s.message, policy.siteId);
         stepper('submit', 'skip');
@@ -597,9 +633,57 @@ export function createAutopilot(emitToPanel) {
       }
       history.push({ step: i + 1, did: did.join('، ') || 'ولا شي', note: s.message });
       log('step', `${job.title}: ${s.message}`);
+     } catch (err) {
+      // An error in a step: look at the page and fix it, then carry on (a stop or a test end passes through).
+      if (err instanceof Stopped) throw err;
+      log('step', `${job.title}: صار خطأ (${err.message}) — أحاول أصلّحه`);
+      if (!(await tryRecover(`صار خطأ: ${err.message}`))) throw err;
+      lastSig = '';
+     }
     }
 
     return skipJob(job, 'ما اكتمل التقديم بعد عدة خطوات');
+  }
+
+  // One fix-up, the way a person would: close what's in the way, scroll, go back, reload, or wait.
+  // Shown live on the page bar. Returns false when there's nothing sensible left to try.
+  async function recover(job, problem, history) {
+    pageBar(`أصلّح: ${problem}`);
+    const closed = await onPage(dismissOverlays).catch(() => []);
+    if (closed?.length) { log('step', `${job.title}: سكّرت ${closed.join('، ')}`); await sleep(600); return true; }
+    let fix;
+    try {
+      const snapshot = await onPage(snapshotPage).catch(() => null);
+      const screenshot = await look();
+      ({ fix } = await send({ type: 'recoverStep', problem, job: { title: job.title, company: job.company }, history, snapshot, screenshot }));
+    } catch (err) {
+      if (err instanceof Stopped) throw err;
+      return false;
+    }
+    if (!fix || fix.action === 'give_up') { log('step', `${job.title}: ${fix?.why || 'ما لقيت حل'}`); return false; }
+    log('step', `${job.title}: أصلّح — ${fix.why}`);
+    pageBar(`أصلّح: ${fix.why}`);
+    if (fix.action === 'click' && fix.buttonId) {
+      await onPage(highlightTarget, [`[data-sja-btn="${fix.buttonId}"]`]).catch(() => {});
+      await onPage(clickButton, [fix.buttonId]);
+      await sleep(800);
+      await waitForLoad(workTabId);
+    } else if (fix.action === 'scroll') {
+      await onPage(scrollPage, [fix.direction || 'down']);
+      await sleep(700);
+    } else if (fix.action === 'back') {
+      await chrome.tabs.goBack(workTabId).catch(() => {});
+      await sleep(800);
+      await waitForLoad(workTabId);
+    } else if (fix.action === 'reload') {
+      await chrome.tabs.reload(workTabId).catch(() => {});
+      await sleep(800);
+      await waitForLoad(workTabId);
+    } else {
+      await sleep(3000);
+    }
+    history.push({ step: history.length + 1, did: `تصليح: ${fix.why}` });
+    return true;
   }
 
   // After a pause: whatever the user typed into question fields is saved for next time.
