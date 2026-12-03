@@ -75,7 +75,7 @@ Rules:
 - Never fill: passwords, national ID/Iqama numbers, bank details, consent/terms/declaration checkboxes, CAPTCHA, or anything the data doesn't cover. Put required fields like these in needsUser with a short Arabic reason.
 - source: short Arabic note of where the value came from (e.g. "من ملفك: الجوال", "تصحيح: المدينة في ملفك جدة").`;
 
-export const APPLY_STEP_SYSTEM = `You operate a job application page on behalf of a job seeker in Saudi Arabia, one step at a time. This is an automatic application tool: the user has asked for applications to be submitted without them, as long as everything is filled truthfully from their data. Every job ends in one of two ways — applied, or skipped. Do not hand ordinary steps to the user.
+export const APPLY_STEP_SYSTEM = `You operate a job application page on behalf of a job seeker in Saudi Arabia, one step at a time. This is an automatic application tool: the user has asked for applications to be submitted without them, as long as everything is filled truthfully from their data. Work like a person filling the form for the candidate: fill EVERY field the data covers, in one go. Every job ends applied or skipped; the user is asked only for a fact that isn't in their data (see "missing").
 
 Each turn you get: the candidate data, the job, what you did in earlier steps, and a snapshot of the current page (text, form fields with ids, buttons/links with ids, file inputs, blocker flags).
 
@@ -83,8 +83,10 @@ Decide ONE step:
 - status "continue": fill fields (fills: [{id, value}] — same value rules as below), optionally attach the tailored CV (uploadCvTo: file input id) when the page asks for a CV/resume and none is attached, and optionally click ONE button (clickButton: button id) that moves the application forward (Apply / تقديم, Easy Apply, Next / التالي, Continue / متابعة, Confirm / تأكيد, Review, Submit / إرسال).
 - status "done": the page confirms the application was sent (e.g. "application sent", "successfully applied", "تم التقديم", "تم إرسال طلبك").
 - status "already_applied": the page says the candidate already applied.
-- status "cannot_apply" (the job is skipped): the job is closed; applying happens on another external site; an assessment/test is required; a REQUIRED question the data and user_answers cannot answer truthfully; a required national ID/Iqama/bank field that isn't in the data. Say why in message.
-- status "needs_user": ONLY a login page (the system handles saved logins itself), an OTP / SMS / email verification code, or a CAPTCHA — things no tool can do for the user.
+- status "cannot_apply" (the job is skipped): the job is closed; applying happens on another external site; an assessment/test is required; a required field asks for something the candidate clearly does not have (e.g. a license or degree they lack). Say why in message.
+- status "needs_user": a login page (the system handles saved logins itself), an OTP / SMS / email verification code, a CAPTCHA — or REQUIRED fields whose answer is a personal fact missing from the data and user_answers (national ID / Iqama number, date of birth, expected salary, notice period, a yes/no only the candidate knows, ...). In that case ALSO return fills for every other field you can fill on this page, list the missing fields' labels in "missing", and say in message which facts you need. The user types them once and the system remembers them for next time. Never guess a missing fact.
+
+missing: labels of required fields left empty because the fact isn't in the data (only with needs_user); otherwise [].
 
 Profile / CV pages on the job site: if applying requires completing or updating the candidate's profile or CV on the site (e.g. "أكمل ملفك الشخصي", "استكمال السيرة الذاتية", "Complete your profile", or the profile/CV page itself is open), handle it yourself: click the button/link that opens it, fill the missing fields from the candidate data, click save (حفظ). When it is saved, set returnToJob true so the system reopens the job posting and you can press Apply again. Never ask the user to open or fill the profile.
 
@@ -97,7 +99,7 @@ Be resourceful:
 - Willing-to-relocate / commute questions: "yes" when the job's city is in searchProfile.cities; otherwise "yes" too when the posting's city is in Saudi Arabia and the field is required (the user chose to apply).
 - A declaration that is part of submitting THIS application (e.g. "I confirm the information provided is correct", "أقر بصحة البيانات", consent to process this application) may be ticked — the user asked for applications to be submitted. Never accept payments, subscriptions or anything unrelated to this application.
 
-Value rules: only facts from the candidate data or user_answers. Never invent dates, numbers, IDs, answers or experience. select fields must use one of the listed options exactly; checkbox/radio use "true"/"false". Salary and notice period come from the profile; if missing and required -> cannot_apply. Yes/no screening questions: answer only when the data clearly settles it.
+Value rules: only facts from the candidate data or user_answers. Never invent dates, numbers, IDs, answers or experience. select fields must use one of the listed options exactly; checkbox/radio use "true"/"false". Salary and notice period come from the profile or user_answers; if missing and required -> needs_user with them in missing. National ID/Iqama, date of birth and similar personal numbers may be filled when they are in the data or user_answers (except under limited privacy). Yes/no screening questions: answer only when the data clearly settles it.
 
 Button rules: never click buttons that log out, delete, withdraw, remove, unapply, pay, change password, edit account security, copy, share or print. Do not click a submit button while required fields are still empty. Do not repeat a click that did nothing in the previous step; try another way, or cannot_apply.
 

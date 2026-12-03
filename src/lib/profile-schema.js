@@ -134,6 +134,7 @@ export const APPLY_STEP_SCHEMA = obj({
   uploadCvTo: str,
   clickButton: str,
   returnToJob: { type: 'boolean' }, // after this step, go back to the job posting (e.g. profile completed)
+  missing: { type: 'array', items: str }, // required fields whose fact isn't in the data (asked once, then remembered)
   message: str,
 });
 

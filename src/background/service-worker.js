@@ -302,6 +302,7 @@ const handlers = {
     const FORBIDDEN = /log ?out|sign ?out|delete|withdraw|remove|unapply|un-apply|pay|password|copy|share|print|تسجيل الخروج|خروج|حذف|سحب|إلغاء التقديم|دفع|نسخ|مشاركة|طباعة/i;
     const btn = snapshot.buttons.find((b) => b.id === data.clickButton);
     const step = { ...data, routed }; // routed = a cheaper model decided; the panel may escalate
+    step.missing = Array.isArray(data.missing) ? data.missing.filter(Boolean) : [];
     if (data.clickButton && (!btn || FORBIDDEN.test(btn.text))) {
       step.clickButton = '';
       if (!step.fills.length && !step.uploadCvTo) {
@@ -320,6 +321,10 @@ const handlers = {
       });
     }
     if (step.uploadCvTo && !snapshot.fileInputs.some((u) => u.id === step.uploadCvTo)) step.uploadCvTo = '';
+    // Little-known employer asking for a sensitive detail we'd have to give: skip, don't ask.
+    if (job?.privacy === 'limited' && step.missing.some((m) => SENSITIVE_FIELD.test(m))) {
+      return { ok: true, step: { ...step, status: 'cannot_apply', fills: [], clickButton: '', message: 'جهة غير معروفة وتطلب بيانات حساسة — تخطيتها.' }, usage };
+    }
     return { ok: true, step, usage };
   },
 

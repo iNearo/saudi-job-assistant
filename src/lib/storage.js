@@ -112,7 +112,9 @@ export async function saveRunPlan(runPlan) {
 
 // Answers the user typed into application questions while the autopilot was paused.
 // Reused next time so the same question doesn't stop the run again.
-const SENSITIVE_LABEL = /password|كلمة المرور|otp|code|رمز|national id|iqama|هوية|إقامة|اقامة|iban|bank|بنك|card|بطاقة|passport|جواز/i;
+// Saved answers stay on this device (ID / IBAN included, so the user types them once). One-time
+// secrets and card numbers are never kept.
+const SENSITIVE_LABEL = /password|كلمة المرور|كلمة السر|otp|verification|رمز التحقق|رمز التفعيل|كود|cvv|cvc|card number|رقم البطاقة|بطاقة ائتمان|بطاقة الائتمان|credit card/i;
 
 export async function getAnswers() {
   const { answers = [] } = await chrome.storage.local.get('answers');

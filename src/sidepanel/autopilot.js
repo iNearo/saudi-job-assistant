@@ -424,7 +424,37 @@ export function createAutopilot(emitToPanel) {
         log('skipped', `${job.title}: ${s.message}`, { url: job.url });
         return;
       }
-      // Automatic tool: only things no tool can do (login, verification codes, CAPTCHA) pause the run;
+      // Fill everything known first — like a person would — even when a missing fact will pause the run.
+      const fillNow = async () => {
+        const out = [];
+        if (s.fills?.length) {
+          const byId = new Map((form?.fields || []).map((f) => [f.id, f]));
+          const changes = s.fills.map((f) => ({ id: f.id, kind: byId.get(f.id)?.kind || 'text', value: f.value }));
+          pageBar(`أعبّي ${changes.length} حقول…`);
+          const res = await onPage(applyFormFill, [changes]);
+          out.push(`عبّيت ${(res || []).filter((r) => r.ok).length}/${changes.length} حقول`);
+        }
+        if (s.uploadCvTo && policy.pdf) {
+          const r = await onPage(uploadFile, [s.uploadCvTo, policy.pdf.base64, policy.pdf.name]);
+          out.push(r?.ok ? 'رفعت السيرة المفصّلة' : 'فشل رفع السيرة');
+        }
+        return out;
+      };
+
+      // A required fact that isn't in the user's data (ID number, birth date, salary...): ask ONCE,
+      // keep what they type, and next time it's filled without asking.
+      if (s.status === 'needs_user' && !s.forced && s.missing?.length) {
+        const did = await fillNow();
+        const before = new Map(((await onPage(collectFormFields))?.fields || []).map((f) => [f.id, f]));
+        const what = s.missing.slice(0, 4).join('، ');
+        const a = await needUser(`عبّيت اللي أعرفه. ناقص: ${what} — اكتبها في الصفحة واضغط كمّلت (أحفظها عندك للمرة الجاية).`, job);
+        if (a === 'skip') return skipJob(job, `ناقص: ${what}`);
+        await rememberAnswers(before);
+        history.push({ step: i + 1, did: [...did, `المستخدم كتب: ${what}`].join('، ') });
+        continue;
+      }
+
+      // Automatic tool: otherwise only things no tool can do (login, verification codes, CAPTCHA) pause the run;
       // anything else the agent can't settle means the job is skipped.
       const USER_ONLY = /دخول|تسجيل الدخول|رمز|OTP|التحقق|كود|CAPTCHA|verification|code|نفاذ/i;
       if (s.status === 'needs_user' && !s.forced && !USER_ONLY.test(s.message || '')) {
@@ -444,18 +474,7 @@ export function createAutopilot(emitToPanel) {
       }
 
       // continue: fills -> upload -> click
-      const did = [];
-      if (s.fills.length) {
-        const byId = new Map((form?.fields || []).map((f) => [f.id, f]));
-        const changes = s.fills.map((f) => ({ id: f.id, kind: byId.get(f.id)?.kind || 'text', value: f.value }));
-        pageBar(`أعبّي ${changes.length} حقول…`);
-        const res = await onPage(applyFormFill, [changes]);
-        did.push(`عبّيت ${(res || []).filter((r) => r.ok).length}/${changes.length} حقول`);
-      }
-      if (s.uploadCvTo && policy.pdf) {
-        const r = await onPage(uploadFile, [s.uploadCvTo, policy.pdf.base64, policy.pdf.name]);
-        did.push(r?.ok ? 'رفعت السيرة المفصّلة' : 'فشل رفع السيرة');
-      }
+      const did = await fillNow();
       if (s.clickButton) {
         const btn = snapshot.buttons.find((b) => b.id === s.clickButton);
         const text = btn?.text || '';
@@ -495,7 +514,7 @@ export function createAutopilot(emitToPanel) {
   }
 
   // After a pause: whatever the user typed into question fields is saved for next time.
-  // (Password fields are never collected; ID/bank/OTP-like questions are filtered out in storage.)
+  // (Password fields are never collected; OTP / card-number questions are filtered out in storage.)
   async function rememberAnswers(before) {
     try {
       const after = await onPage(collectFormFields);
