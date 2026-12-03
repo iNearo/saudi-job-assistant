@@ -29,6 +29,16 @@ export async function saveDoc(kind, info) {
   await chrome.storage.local.set({ docs });
 }
 
+// The user's own CV file, kept on this device so it can be sent as-is (settings.cvMode = 'original').
+export async function getOriginalCv() {
+  const { originalCv } = await chrome.storage.local.get('originalCv');
+  return originalCv || null; // { name, base64, at }
+}
+
+export async function saveOriginalCv(cv) {
+  await chrome.storage.local.set({ originalCv: cv });
+}
+
 export async function saveSettings(patch) {
   const current = await getSettings();
   const settings = { ...current, ...patch };

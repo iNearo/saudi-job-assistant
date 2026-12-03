@@ -1,7 +1,7 @@
 // Options page: API key, resume upload + extraction, profile review/edit.
 import {
   getSettings, saveSettings, getProfile, saveProfile, getSearchProfile, saveSearchProfile, MODELS,
-  getRunPlan, saveRunPlan, getDocs, saveDoc, makeCustomSite, DEFAULT_RUN_PLAN,
+  getRunPlan, saveRunPlan, getDocs, saveDoc, getOriginalCv, saveOriginalCv, makeCustomSite, DEFAULT_RUN_PLAN,
 } from '../lib/storage.js';
 import {
   emptyProfile, emptyExperience, emptyEducation, emptyCertification, emptySearchProfile,
@@ -358,6 +358,8 @@ async function processResume() {
     renderForm();
 
     await recordDoc('resume', file);
+    await saveOriginalCv({ name: file.name, base64: await fileBase64(file), at: Date.now() });
+    renderCvMode();
     setStatus(status, '٢/٢ جاري تجهيز ملف البحث (المسميات والمدن والوظايف اللي ما تناسبك)…');
     await refreshSearchProfile();
 
@@ -369,7 +371,27 @@ async function processResume() {
   }
 }
 
+const fileBase64 = (file) => new Promise((resolve, reject) => {
+  const reader = new FileReader();
+  reader.onload = () => resolve(String(reader.result).split(',')[1]);
+  reader.onerror = () => reject(new Error('ما قدرنا نقرأ الملف.'));
+  reader.readAsDataURL(file);
+});
+
+// Send the user's own CV unchanged, or a copy tailored to each job.
+async function renderCvMode() {
+  const [s, cv] = await Promise.all([getSettings(), getOriginalCv()]);
+  $('cv-mode').value = s.cvMode === 'original' ? 'original' : 'tailor';
+  const note = $('cv-mode-note');
+  if ($('cv-mode').value === 'original') {
+    note.textContent = cv ? `نرسل "${cv.name}" كما هو. وما نستهلك طلبات من النموذج لتعديل السيرة.` : 'ارفع سيرتك فوق مرة ثانية عشان نحفظ نسختها ونرسلها كما هي.';
+    note.hidden = false;
+  } else note.hidden = true;
+}
+
 function initExtract() {
+  renderCvMode();
+  $('cv-mode').addEventListener('change', async () => { await saveSettings({ cvMode: $('cv-mode').value }); renderCvMode(); });
   $('resume-file').addEventListener('change', processResume);
   $('extract').addEventListener('click', processResume);
 }

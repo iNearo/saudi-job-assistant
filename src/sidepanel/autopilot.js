@@ -8,7 +8,7 @@ import * as bayt from '../lib/sites/bayt.js';
 import * as jadarat from '../lib/sites/jadarat.js';
 import * as linkedin from '../lib/sites/linkedin.js';
 import * as companies from '../lib/sites/companies.js';
-import { getSearchProfile, getProfile, getCachedAnalysis, getRunPlan, addAnswers, fillQuery, getSettings } from '../lib/storage.js';
+import { getSearchProfile, getProfile, getCachedAnalysis, getRunPlan, addAnswers, fillQuery, getSettings, getOriginalCv } from '../lib/storage.js';
 import { recordApplication, getApplications, alreadyApplied, rememberSkip, recentlySkipped } from '../lib/applications.js';
 import { buildResumePdf, resumeFileName } from '../lib/resume-pdf.js';
 import { readJobPage } from '../content/adapters/generic.js';
@@ -301,6 +301,16 @@ export function createAutopilot(emitToPanel) {
 
   let lastCv = null;
   async function tailoredPdf(job, text) {
+    // The user chose to send their own CV unchanged.
+    if ((await getSettings()).cvMode === 'original') {
+      const own = await getOriginalCv();
+      if (own?.base64) {
+        stepper('tailor', 'skip', 'سيرتك كما هي');
+        lastCv = { base64: own.base64, name: own.name, jobUrl: job.url };
+        return { base64: own.base64, name: own.name };
+      }
+      log('step', 'اخترت إرسال سيرتك كما هي بس ما عندنا نسختها — ارفعها مرة ثانية من الإعدادات. بنرسل المعدّلة هالمرة.');
+    }
     stepper('tailor', 'active');
     const tailored = await send({ type: 'tailorResume', job: { url: job.url, text } });
     const { doc } = buildResumePdf(tailored.resume);

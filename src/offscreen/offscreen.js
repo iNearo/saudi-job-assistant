@@ -42,7 +42,9 @@ async function runnableId(modelId) {
   }
   if (hasF16) return modelId;
   const f32 = modelId.replace('q4f16_1', 'q4f32_1');
-  return prebuiltAppConfig.model_list.some((m) => m.model_id === f32) ? f32 : modelId;
+  // Some models (Gemma 3) come only in f16: on this card they can't run, so the caller steps down.
+  if (!prebuiltAppConfig.model_list.some((m) => m.model_id === f32)) throw new Error('NEEDS_F16');
+  return f32;
 }
 
 let currentCustom;
