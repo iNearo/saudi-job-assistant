@@ -8,6 +8,12 @@ import { debugLog } from '../lib/debug-log.js';
 
 const STATE = 'http://127.0.0.1:47321/state';
 
+// A run in the side panel (or another tab) — a reload would kill it. Stale marks (> 2 h) are ignored.
+async function runElsewhere() {
+  const { runActive } = await chrome.storage.local.get('runActive');
+  return !!runActive && Date.now() - runActive < 2 * 60 * 60 * 1000;
+}
+
 export function startDevLoop(autopilot, onStart) {
   if (new URLSearchParams(location.search).get('dev') !== '1') return;
   document.title = 'وضع التطوير — مساعد التقديم';
@@ -19,7 +25,7 @@ export function startDevLoop(autopilot, onStart) {
     let state;
     try { state = await (await fetch(STATE)).json(); } catch { return; } // bridge not running
     if (firstBuild == null) { firstBuild = state.build; debugLog('dev', { type: 'dev-ready', build: state.build }); }
-    else if (state.build !== firstBuild && !autopilot.running) {
+    else if (state.build !== firstBuild && !autopilot.running && !(await runElsewhere())) {
       debugLog('dev', { type: 'reloading', build: state.build });
       await chrome.storage.local.set({ devReopen: true });
       setTimeout(() => chrome.runtime.reload(), 300); // let the log line go out

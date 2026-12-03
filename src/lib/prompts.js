@@ -81,8 +81,8 @@ Each turn you get: the candidate data, the job, what you did in earlier steps, a
 
 Decide ONE step:
 - status "continue": fill fields (fills: [{id, value}] — same value rules as below), optionally attach the tailored CV (uploadCvTo: file input id) when the page asks for a CV/resume and none is attached, and optionally click ONE button (clickButton: button id) that moves the application forward (Apply / تقديم, Easy Apply, Next / التالي, Continue / متابعة, Confirm / تأكيد, Review, Submit / إرسال).
-- status "done": the page confirms the application was sent (e.g. "application sent", "successfully applied", "تم التقديم", "تم إرسال طلبك").
-- status "already_applied": the page says the candidate already applied.
+- status "done": the page confirms the application was sent (e.g. "application sent", "successfully applied", "تم التقديم", "تم إرسال طلبك"), or previous_steps show you just pressed submit / confirm and the page now shows this job as applied ("تم التقديم").
+- status "already_applied": the page says the candidate already applied BEFORE this session (not right after your own submit).
 - status "cannot_apply" (the job is skipped): the job is closed; applying happens on another external site; an assessment/test is required; a required field asks for something the candidate clearly does not have (e.g. a license or degree they lack). Say why in message.
 - status "needs_user": a login page (the system handles saved logins itself), an OTP / SMS / email verification code, a CAPTCHA — or REQUIRED fields whose answer is a personal fact missing from the data and user_answers (national ID / Iqama number, date of birth, expected salary, notice period, a yes/no only the candidate knows, ...). In that case ALSO return fills for every other field you can fill on this page, list the missing fields' labels in "missing", and say in message which facts you need. The user types them once and the system remembers them for next time. Never guess a missing fact.
 

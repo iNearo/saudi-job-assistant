@@ -180,7 +180,8 @@ export function createAutopilot(emitToPanel) {
       if (!(await chrome.tabs.get(workTabId)).active) return '';
       const shot = await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'jpeg', quality: 60 });
       return shot.split(',')[1] || '';
-    } catch {
+    } catch (err) {
+      debugLog('run', { type: 'eyes-failed', error: String(err?.message || err) });
       if (!lookWarned) { lookWarned = true; log('step', 'ما قدرت أصوّر الصفحة — أكمل بقراءة نصها'); }
       return '';
     } finally {
@@ -395,6 +396,7 @@ export function createAutopilot(emitToPanel) {
 
     let recoveries = 0;
     let sameCount = 0;
+    let sentThisJob = false; // we pressed a send / confirm button for this job
     let blank = 0;
     // Like a person: when something goes wrong, look at the page and sort it out (live, on screen).
     const tryRecover = async (problem) => {
@@ -524,6 +526,13 @@ export function createAutopilot(emitToPanel) {
         await markApplied(policy.siteId, job, analysis.score);
         return 'applied';
       }
+      // "Applied" right after WE pressed send / confirm in this job = our application went through.
+      if (s.status === 'already_applied' && sentThisJob) s.status = 'done';
+      if (s.status === 'done') {
+        stepper('fill', 'done'); stepper('submit', 'done');
+        await markApplied(policy.siteId, job, analysis.score);
+        return 'applied';
+      }
       if (s.status === 'already_applied') {
         await recordApplication({ site: policy.siteId, id: job.id, url: job.url, title: job.title, company: job.company, status: 'applied' });
         stepper('submit', 'skip', 'مقدّم عليها');
@@ -617,6 +626,7 @@ export function createAutopilot(emitToPanel) {
         await onPage(highlightTarget, [`[data-sja-btn="${s.clickButton}"]`]).catch(() => {});
         await onPage(clickButton, [s.clickButton]);
         lastClicked = true;
+        if (/submit|send|confirm|إرسال|ارسال|أرسل|تأكيد|تقديم الطلب|نعم/i.test(text)) sentThisJob = true;
         did.push(`ضغطت "${text}"`);
         await sleep(700);
         await waitForLoad(workTabId);
@@ -1041,6 +1051,8 @@ export function createAutopilot(emitToPanel) {
         break;
       }
       if (!jobs.length) break; // past the last page
+      // Past the last page Bayt shows page 1 again: nothing new on this page = done with this search.
+      if (!jobs.some((j) => !seen.has(j.id))) break;
       const keep = await screen(await freshJobs('bayt', jobs, isExcluded, seen));
       const picked = await analyzeMany(keep, async (job) => bayt.parseJobText(await fetchHtml(job.url)));
 
@@ -1262,6 +1274,7 @@ export function createAutopilot(emitToPanel) {
       const jobs = (await onPage(collectJobLinks)) || [];
       const nextUrl = (await onPage(findNextPage)) || '';
       if (!jobs.length) { if (pageNo === 1) log('step', `${site.name}: ما فيه نتائج${q ? ` لـ "${q}"` : ''}`, { url }); break; }
+      if (pageNo > 1 && !jobs.some((j) => !seen.has(j.id))) break; // the same results again = past the last page
       const fresh = await freshJobs(site.id, jobs, isExcluded, seen);
       log('step', `${site.name}: ${q ? `"${q}" ` : ''}صفحة ${pageNo} — ${jobs.length} وظيفة، ${fresh.length} جديدة`);
       const keep = await screen(fresh);
@@ -1605,6 +1618,7 @@ export function createAutopilot(emitToPanel) {
       stopRequested = false;
       dryRun = mode === 'site-test' || dry;
       dryJobs = 0;
+      chrome.storage.local.set({ runActive: Date.now() }).catch(() => {}); // the dev loop won't reload mid-run
       Object.assign(counts, { applied: 0, skipped: 0, review: 0 });
       results.length = 0;
       emit({ type: 'started', mode });
@@ -1616,6 +1630,7 @@ export function createAutopilot(emitToPanel) {
         reason = err instanceof Stopped ? 'وقّفت التشغيل.' : `توقف بسبب خطأ: ${err.message}`;
       } finally {
         running = false;
+        chrome.storage.local.remove('runActive').catch(() => {});
         emit({ type: 'finished', reason, counts: { ...counts }, results: [...results] });
       }
     },
