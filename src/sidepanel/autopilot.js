@@ -200,8 +200,21 @@ export function createAutopilot(emitToPanel) {
     // runs the same functions itself (src/sandbox/sandbox.js).
     const [view] = chrome.extension.getViews({ tabId: workTabId });
     if (view?.sjaRun) return view.sjaRun(pageFuncName(func), args);
-    const [res] = await chrome.scripting.executeScript({ target: { tabId: workTabId }, func, args });
-    return res?.result;
+    const run = () => chrome.scripting.executeScript({ target: { tabId: workTabId }, func, args });
+    try {
+      const [res] = await run();
+      return res?.result;
+    } catch (err) {
+      // The page was mid-navigation ("Frame … was removed") or the browser showed its own error page:
+      // wait for it (reload the error page once), then try again — a person would too.
+      const msg = String(err?.message || err);
+      if (!/frame with id \d+ (was removed|is showing error page)|no frame with id/i.test(msg)) throw err;
+      if (/error page/i.test(msg)) { await sleep(1500); await chrome.tabs.reload(workTabId).catch(() => {}); }
+      await sleep(800);
+      await raceStop(waitForLoad(workTabId));
+      const [res] = await run();
+      return res?.result;
+    }
   }
 
   // ---------- eyes: a screenshot of the work tab, buttons labelled with their ids ----------
