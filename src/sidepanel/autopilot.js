@@ -212,8 +212,14 @@ export function createAutopilot(emitToPanel) {
       if (/error page/i.test(msg)) { await sleep(1500); await chrome.tabs.reload(workTabId).catch(() => {}); }
       await sleep(800);
       await raceStop(waitForLoad(workTabId));
-      const [res] = await run();
-      return res?.result;
+      try {
+        const [res] = await run();
+        return res?.result;
+      } catch (again) {
+        if (/error page/i.test(String(again?.message))) throw new Error('الموقع طلع صفحة خطأ حتى بعد التحديث (ممكن النت أو الموقع واقف)');
+        if (/frame with id|no frame/i.test(String(again?.message))) throw new Error('الصفحة كانت تتحمّل وما قدرت أقرأها');
+        throw again;
+      }
     }
   }
 
