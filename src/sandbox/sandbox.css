@@ -96,3 +96,7 @@ label.flex { display: flex; gap: 8px; align-items: flex-start; font-size: 12px; 
 #toastNotification > div { background: #0f172a; color: #fff; padding: 12px 18px; border-radius: 12px; display: flex; gap: 10px; align-items: center; font-weight: 700; font-size: 14px; }
 #toastIcon { width: 10px; height: 10px; border-radius: 50%; background: #34d399; }
 .opacity-0 { opacity: 0; }
+
+/* Tailwind's "hidden lg:block": the inspector shows on wide screens; narrow ones get the toggle button. */
+@media (min-width: 1000px) { #inspectorPanel.lg\:block { display: block !important; } }
+@media (max-width: 999px) { #toggleInspectorMobile { display: inline-block; background: #0f172a; color: #fff; border: 0; border-radius: 8px; padding: 8px 12px; font-size: 12px; font-weight: 700; } }
