@@ -609,6 +609,15 @@ const autopilot = createAutopilot((e) => {
         a.href = r.url || '#';
         a.target = '_blank';
         li.append(a);
+        if (r.cv?.base64) {
+          // The tailored CV that was sent with this application.
+          const bytes = Uint8Array.from(atob(r.cv.base64), (c) => c.charCodeAt(0));
+          const cv = el('a', 'cv-link', 'السيرة 📄');
+          cv.href = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+          cv.target = '_blank';
+          cv.title = r.cv.name;
+          li.append(' ', cv);
+        }
         $('results').append(li);
       }
       show('done');

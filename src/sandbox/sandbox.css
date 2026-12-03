@@ -73,6 +73,7 @@ button[disabled] { background: #d1fae5; color: #065f46; border: 1px solid #6ee7b
 #eventLogContainer > div { border-bottom: 1px solid #1e293b; padding-bottom: 4px; margin-bottom: 4px; }
 .text-emerald-400 { color: #34d399; } .text-sky-400 { color: #38bdf8; } .text-amber-400 { color: #fbbf24; }
 .text-rose-400 { color: #fb7185; } .text-purple-300 { color: #d8b4fe; } .text-slate-500 { color: #64748b; } .text-slate-400 { color: #94a3b8; }
+#submissionsList a.cv-open { color: #34d399; font-weight: 700; font-family: Cairo, system-ui, sans-serif; }
 #emptySubmissionsState { text-align: center; padding: 30px 12px; border: 1px dashed #334155; border-radius: 12px; font-size: 13px; }
 
 /* Modals */

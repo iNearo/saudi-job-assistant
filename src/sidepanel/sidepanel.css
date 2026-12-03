@@ -323,3 +323,8 @@ body {
 /* secondary full-width action under Start */
 .ghost.wide { width: 100%; margin-top: 10px; padding: 12px; border-radius: 16px; font-weight: 600; }
 
+
+/* the tailored CV that was sent, at the end of a result row */
+.results li:has(.cv-link) { grid-template-areas: "tag what cv"; grid-template-columns: auto 1fr auto; }
+.results .cv-link { grid-area: cv; font-size: 12px; font-weight: 700; color: var(--green); text-decoration: none; white-space: nowrap; }
+.results .cv-link:hover { text-decoration: underline; }

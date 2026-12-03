@@ -142,7 +142,8 @@ export function createAutopilot(emitToPanel) {
   async function markApplied(siteId, job, score, note) {
     const company = job.confidential ? `${job.company || 'شركة'} (سرية)` : job.company;
     await recordApplication({ site: siteId, id: job.id, url: job.url, title: job.title, company, score, status: 'applied' });
-    results.push({ site: siteId, siteName: SITE_NAMES[siteId], title: job.title, company, url: job.url, score });
+    const cv = lastCv?.jobUrl === job.url ? { base64: lastCv.base64, name: lastCv.name } : null;
+    results.push({ site: siteId, siteName: SITE_NAMES[siteId], title: job.title, company, url: job.url, score, cv });
     bump('applied');
     log('applied', `${SITE_NAMES[siteId]}: ${job.title} — ${company}${score != null ? ` (${score}%)` : ''}${note ? ` · ${note}` : ''}`, { url: job.url });
   }
@@ -298,12 +299,15 @@ export function createAutopilot(emitToPanel) {
     return picked.sort((a, b) => b.analysis.score - a.analysis.score);
   }
 
+  let lastCv = null;
   async function tailoredPdf(job, text) {
     stepper('tailor', 'active');
     const tailored = await send({ type: 'tailorResume', job: { url: job.url, text } });
     const { doc } = buildResumePdf(tailored.resume);
     stepper('tailor', 'done', `${tailored.coverage?.matched?.length || 0}/${tailored.coverage?.total || 0}`);
-    return { base64: doc.output('datauristring').split(',')[1], name: resumeFileName(tailored.resume, job) };
+    const pdf = { base64: doc.output('datauristring').split(',')[1], name: resumeFileName(tailored.resume, job) };
+    lastCv = { ...pdf, jobUrl: job.url }; // shown with the result, so the user can open the CV that was sent
+    return pdf;
   }
 
   // ---------- the shared apply loop ----------

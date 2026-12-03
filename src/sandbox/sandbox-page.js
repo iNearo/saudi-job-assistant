@@ -223,6 +223,8 @@
             const formData = new FormData(form);
             const cvInput = document.getElementById('cv_file');
             const fileName = cvInput.files && cvInput.files.length > 0 ? cvInput.files[0].name : "لم يتم إرفاق ملف";
+            // Keep the attached CV itself so it can be opened from the inspector.
+            const cvUrl = cvInput.files && cvInput.files.length > 0 ? URL.createObjectURL(cvInput.files[0]) : "";
 
             return {
                 submission_id: "SUB-" + Math.floor(100000 + Math.random() * 900000),
@@ -230,6 +232,7 @@
                 iso_timestamp: new Date().toISOString(),
                 job_id: formData.get('job_id'),
                 job_title: formData.get('job_title'),
+                cv_url: cvUrl,
                 fields: {
                     full_name: formData.get('full_name') || "",
                     national_id: formData.get('national_id') || "",
@@ -303,7 +306,8 @@
 
             listEl.innerHTML = submissionsHistory.map((sub, idx) => {
                 const rowsHtml = Object.entries(sub.fields).map(([key, val]) => {
-                    const displayVal = typeof val === 'boolean' ? (val ? 'نعم (موافق)' : 'لا') : (val || '<span class="text-slate-500 italic">فارغ</span>');
+                    let displayVal = typeof val === 'boolean' ? (val ? 'نعم (موافق)' : 'لا') : (val ? escapeHtml(val) : '<span class="text-slate-500 italic">فارغ</span>');
+                    if (key === 'cv_file_name' && sub.cv_url) displayVal += ` — <a href="${sub.cv_url}" target="_blank" class="cv-open">افتح السيرة 📄</a>`;
                     return `
                         <tr class="border-b border-slate-800/80 last:border-0">
                             <td class="py-1.5 px-2 text-slate-400 font-semibold w-1/3">${fieldLabels[key] || key}</td>
