@@ -1348,7 +1348,7 @@ ${(snapshot.text || '').slice(0, 600)}`);
     if (!searchUrl.includes('{q}')) {
       await openInWorkTab(site.searchUrl);
       const tpl = await onPage(findSearchTemplate).catch(() => '');
-      if (tpl) { searchUrl = tpl; log('step', `${site.name}: بستخدم البحث حق الموقع — مسمى مسمى`); }
+      if (tpl) { searchUrl = tpl; log('step', `${site.name}: بستخدم خانة البحث في الموقع، وأبحث مسمّى مسمّى`); }
     }
     const titles = [...new Set([...(searchProfile.targetTitlesAr || []), ...(searchProfile.targetTitlesEn || [])])];
     // Titles first; then (for a listing link) browse the general listing too — its titles are screened.
@@ -1360,7 +1360,9 @@ ${(snapshot.text || '').slice(0, 600)}`);
       checkStop();
       emit({ type: 'phase', text: `${site.name}: ${q ? `"${q}" — ` : 'كل الوظايف — '}صفحة ${pageNo}` });
       await openInWorkTab(url);
-      const jobs = (await onPage(collectJobLinks)) || [];
+      // A link back to the listing / search page itself ("تصفح أحدث الوظائف") is navigation, not a job.
+      const bare = (u) => String(u || '').split('#')[0].replace(/\/+$/, '').toLowerCase();
+      const jobs = ((await onPage(collectJobLinks)) || []).filter((j) => bare(j.url) !== bare(site.searchUrl) && bare(j.url) !== bare(url));
       const nextUrl = (await onPage(findNextPage)) || '';
       if (!jobs.length) { if (pageNo === 1) log('step', `${site.name}: ما فيه نتائج${q ? ` لـ "${q}"` : ''}`, { url }); break; }
       if (pageNo > 1 && !jobs.some((j) => !seen.has(j.id))) break; // the same results again = past the last page
