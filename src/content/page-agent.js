@@ -144,10 +144,29 @@ export async function collectJobLinks() {
     if (!JOBISH.test(path) && !/\d{4,}/.test(u.pathname)) continue; // job pages usually carry an id
     if (BAD.test(path) || u.href === location.href.split('#')[0] || seen.has(u.href)) continue;
     seen.add(u.href);
+    if (!out.length) a.scrollIntoView({ block: 'center', behavior: 'smooth' }); // show the user the results we read
     out.push({ id: u.href, url: u.href, title: text.split(/ [|•·] /)[0].slice(0, 120), company: '' });
     if (out.length >= 30) break;
   }
   return out;
+}
+
+// The site's own search box as a link template with {q} ('' if none / not a GET form).
+// Lets a user-added site be searched title by title even when its saved link is a plain listing.
+export function findSearchTemplate() {
+  const forms = [...document.querySelectorAll('form')].filter((f) => (f.getAttribute('method') || 'get').toLowerCase() === 'get');
+  const form = forms.find((f) => f.matches('[role="search"]') || f.querySelector('input[type="search"]'))
+    || forms.find((f) => f.querySelector('input[name="q"], input[name="query"], input[name="keyword"], input[name="keywords"], input[name="search"], input[name="s"]'));
+  if (!form) return '';
+  const box = form.querySelector('input[type="search"], input[name="q"], input[name="query"], input[name="keyword"], input[name="keywords"], input[name="search"], input[name="s"], input[type="text"]');
+  if (!box?.name) return '';
+  let action;
+  try { action = new URL(form.getAttribute('action') || location.pathname, location.href); } catch { return ''; }
+  if (action.origin !== location.origin) return '';
+  const params = new URLSearchParams();
+  for (const h of form.querySelectorAll('input[type="hidden"][name]')) params.set(h.name, h.value);
+  const rest = params.toString();
+  return `${action.origin}${action.pathname}?${rest ? `${rest}&` : ''}${encodeURIComponent(box.name)}={q}`;
 }
 
 // Link to the next page of search results on any site ('' if there is none).

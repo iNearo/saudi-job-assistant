@@ -13,10 +13,10 @@ import { recordApplication, getApplications, alreadyApplied, rememberSkip, recen
 import { buildResumePdf, resumeFileName } from '../lib/resume-pdf.js';
 import { readJobPage } from '../content/adapters/generic.js';
 import { collectFormFields, applyFormFill } from '../content/form-fill.js';
-import { snapshotPage, clickButton, uploadFile, loginWithCredentials, fillNewPassword, loginState, findProfileLink, collectJobLinks, findNextPage } from '../content/page-agent.js';
+import { snapshotPage, clickButton, uploadFile, loginWithCredentials, fillNewPassword, loginState, findProfileLink, collectJobLinks, findNextPage, findSearchTemplate } from '../content/page-agent.js';
 import { getCredential, saveCredential, generatePassword, siteKey } from '../lib/vault.js';
 import { MIN_APPLY_SCORE } from '../lib/fit.js';
-import { showActivity, highlightTarget } from '../content/activity-overlay.js';
+import { showActivity, highlightTarget, scrollToMain } from '../content/activity-overlay.js';
 
 const MAX_STEPS_PER_JOB = 12;
 const ANALYZE_CONCURRENCY = 4;
@@ -102,6 +102,9 @@ export function createAutopilot(emitToPanel) {
     await sleep(250);
     await waitForLoad(workTabId);
     await sleep(500);
+    // Keep the user's eyes on the work: jump past banners/ads to the page's main content
+    // (results pages then scroll to the first result when they're read).
+    onPage(scrollToMain).catch(() => {});
   }
 
   async function currentUrl() {
@@ -993,20 +996,29 @@ export function createAutopilot(emitToPanel) {
     let applied = 0;
     const isExcluded = makeExclude(searchProfile);
     const seen = new Set();
-    const queries = site.searchUrl.includes('{q}')
-      ? [...(searchProfile.targetTitlesEn || []), ...(searchProfile.targetTitlesAr || [])]
-      : [null];
+    // Saved link is a plain listing? Use the site's own search box, like a person would.
+    let searchUrl = site.searchUrl;
+    if (!searchUrl.includes('{q}')) {
+      await openInWorkTab(site.searchUrl);
+      const tpl = await onPage(findSearchTemplate).catch(() => '');
+      if (tpl) { searchUrl = tpl; log('step', `${site.name}: بستخدم البحث حق الموقع — مسمى مسمى`); }
+    }
+    const titles = [...new Set([...(searchProfile.targetTitlesAr || []), ...(searchProfile.targetTitlesEn || [])])];
+    // Titles first; then (for a listing link) browse the general listing too — its titles are screened.
+    const queries = searchUrl.includes('{q}') ? [...titles, ...(searchUrl !== site.searchUrl ? [null] : [])] : [null];
     // Like a person: one title, page 1, page 2 (the site's own "next" link), ... then the next title.
     for (const q of queries) {
-     let url = q == null ? site.searchUrl : fillQuery(site.searchUrl, q);
+     let url = q == null ? site.searchUrl : fillQuery(searchUrl, q);
      for (let pageNo = 1; pageNo <= MAX_PAGES && url; pageNo++) {
       checkStop();
-      emit({ type: 'phase', text: `${site.name}: ${q ? `"${q}" — ` : ''}صفحة ${pageNo}` });
+      emit({ type: 'phase', text: `${site.name}: ${q ? `"${q}" — ` : 'كل الوظايف — '}صفحة ${pageNo}` });
       await openInWorkTab(url);
       const jobs = (await onPage(collectJobLinks)) || [];
       const nextUrl = (await onPage(findNextPage)) || '';
-      if (!jobs.length) { if (pageNo === 1) log('skipped', `${site.name}: ما لقيت روابط وظايف في صفحة النتائج${q ? ` ("${q}")` : ''}`, { url }); break; }
-      const keep = await screen(await freshJobs(site.id, jobs, isExcluded, seen));
+      if (!jobs.length) { if (pageNo === 1) log('step', `${site.name}: ما فيه نتائج${q ? ` لـ "${q}"` : ''}`, { url }); break; }
+      const fresh = await freshJobs(site.id, jobs, isExcluded, seen);
+      log('step', `${site.name}: ${q ? `"${q}" ` : ''}صفحة ${pageNo} — ${jobs.length} وظيفة، ${fresh.length} جديدة`);
+      const keep = await screen(fresh);
 
       for (const job of keep) {
         checkStop();

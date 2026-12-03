@@ -50,3 +50,11 @@ export async function highlightTarget(selector, ms = 650) {
   setTimeout(() => ring.remove(), 300);
   return true;
 }
+
+// Bring the job itself into view (title / description), past banners and ads.
+export function scrollToMain() {
+  const main = document.querySelector('main, [role="main"], article') || document.body;
+  const target = main.querySelector('h1') || document.querySelector('h1') || main;
+  target.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  setTimeout(() => window.scrollBy({ top: -80, behavior: 'smooth' }), 400); // room under sticky headers
+}
