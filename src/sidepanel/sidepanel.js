@@ -425,6 +425,17 @@ function addActivity(kind, text, url) {
   }
 }
 
+// Built-in model download/load progress (first run downloads it once): shown on the running step.
+chrome.runtime.onMessage.addListener((msg) => {
+  if (msg?.target !== 'ui' || msg.type !== 'localProgress') return;
+  const note = document.querySelector('.steps li.active .note');
+  if (!note) return;
+  const pct = Math.round((msg.value || 0) * 100);
+  const text = String(msg.text || '');
+  note.textContent = /fetch|download/i.test(text) && !/loading/i.test(text) ? `تنزيل النموذج المدمج ${pct}% (مرة وحدة بس)`
+    : pct > 0 && pct < 100 ? `تجهيز النموذج ${pct}%` : text.split(' - ')[0].slice(0, 60);
+});
+
 function setStep(key, state, note) {
   const li = document.querySelector(`.steps li[data-step="${key}"]`);
   if (!li) return;

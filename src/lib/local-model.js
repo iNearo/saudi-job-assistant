@@ -62,12 +62,26 @@ async function ensureOffscreen() {
   await creating;
 }
 
+// A generation that takes longer than this means the device can't really run this size.
+const GENERATE_TIMEOUT_MS = 4 * 60 * 1000;
+// Below this decode speed a run of dozens of jobs takes hours: use a smaller size from now on.
+const MIN_TOKENS_PER_S = 4;
+
 async function call(msg) {
   await ensureOffscreen();
   const spec = specFor(msg.modelId);
-  const res = await chrome.runtime.sendMessage({ target: 'offscreen', contextWindow: spec.ctx, custom: spec.custom, ...msg });
+  const request = chrome.runtime.sendMessage({ target: 'offscreen', contextWindow: spec.ctx, custom: spec.custom, ...msg });
+  let timer;
+  const res = msg.type !== 'localGenerate' ? await request : await Promise.race([
+    request,
+    new Promise((resolve) => { timer = setTimeout(() => resolve({ ok: false, error: 'TOO_SLOW' }), GENERATE_TIMEOUT_MS); }),
+  ]).finally(() => clearTimeout(timer));
   if (!res?.ok) {
     const e = String(res?.error || 'unknown');
+    if (e === 'TOO_SLOW') {
+      chrome.runtime.sendMessage({ target: 'offscreen', type: 'localInterrupt' }).catch(() => {});
+      throw Object.assign(new UserFacingError('النموذج المدمج بطيء جداً على جهازك — بنستخدم حجم أصغر.'), { tooBig: true });
+    }
     if (e.includes('NO_WEBGPU')) throw new UserFacingError('جهازك أو متصفحك ما يدعم WebGPU — النموذج المدمج ما يشتغل هنا. استخدم Claude من الإعدادات.');
     const tooBig = (message) => Object.assign(new UserFacingError(message), { tooBig: true }); // caller may step down a size
     if (/DEVICE_REMOVED|DEVICE_HUNG|requestDevice/i.test(e)) throw tooBig('كرت الشاشة توقف (غالباً ذاكرته ما كفّت). سكّر Chrome كامل وافتحه من جديد وجرّب، أو استخدم نموذج أصغر أو Claude.');
@@ -130,6 +144,9 @@ async function localStructuredOnce({ model, system, content, schema }) {
     throw new UserFacingError(`النموذج المدمج رجّع رد غير مفهوم. جرّب مرة ثانية. (بداية الرد: ${peek || 'فاضي'})`);
   }
   const u = res.usage || {};
+  // Works but crawls (weak GPU, or running on the integrated one): next calls use a smaller size.
+  const tps = u.extra?.decode_tokens_per_s;
+  if (tps && tps < MIN_TOKENS_PER_S && (u.completion_tokens || 0) > 20) await stepDown(modelId);
   return { data, usage: { input_tokens: u.prompt_tokens || 0, output_tokens: u.completion_tokens || 0, local: true } };
 }
 

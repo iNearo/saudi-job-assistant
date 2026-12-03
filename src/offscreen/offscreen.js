@@ -114,6 +114,11 @@ async function generate(msg) {
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg?.target !== 'offscreen') return false;
+  if (msg.type === 'localInterrupt') { // the service worker gave up waiting (GPU too slow or hung)
+    try { engine?.interruptGenerate(); } catch { /* nothing running */ }
+    sendResponse({ ok: true });
+    return false;
+  }
   const run = async () => {
     if (msg.type === 'localGenerate') return { ok: true, ...(await generate(msg)) };
     if (msg.type === 'localLoad') { await ensure(msg.modelId, msg.contextWindow, msg.custom ?? null); return { ok: true }; }
