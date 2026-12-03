@@ -39,7 +39,10 @@ export function createAutopilot(emitToPanel) {
   // may be navigating). Pauses that need the user are shown there too.
   const pageBar = (text, kind) => {
     if (workTabId == null) return;
-    chrome.scripting.executeScript({ target: { tabId: workTabId }, func: showActivity, args: [text, kind] }).catch(() => {});
+    // undefined isn't a valid executeScript argument (and that error is thrown, not rejected).
+    try {
+      chrome.scripting.executeScript({ target: { tabId: workTabId }, func: showActivity, args: [String(text || ''), kind || ''] }).catch(() => {});
+    } catch { /* never let the bar stop the run */ }
   };
   const emit = (e) => {
     emitToPanel(e);
