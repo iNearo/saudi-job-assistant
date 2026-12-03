@@ -56,6 +56,7 @@ export function pageUrl(title, city, page = 1) {
 }
 
 export function parseResults(html) {
+  const unescape = (t) => (/&[#\w]+;/.test(t) ? new DOMParser().parseFromString(t, 'text/html').documentElement.textContent : t);
   const doc = new DOMParser().parseFromString(html, 'text/html');
   const jobs = [];
   for (const li of doc.querySelectorAll('li[data-job-id]')) {
@@ -67,7 +68,8 @@ export function parseResults(html) {
       site: 'bayt',
       id,
       url: new URL(a.getAttribute('href'), BASE).href,
-      title: (a.getAttribute('title') || a.textContent).trim(),
+      // Bayt double-encodes some titles ("&amp;" in the attribute): decode what's left.
+      title: unescape((a.getAttribute('title') || a.textContent).trim()),
       company,
       // External (aggregated) jobs apply on another site; we only auto-apply on Bayt itself.
       external: a.getAttribute('data-automation-is_aggregated') === '1',
