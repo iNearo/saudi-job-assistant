@@ -9,7 +9,8 @@
     "build": "node build.mjs",
     "watch": "node build.mjs --watch",
     "pack:colab": "node training/pack.mjs",
-    "build:release": "node build.mjs --release"
+    "build:release": "node build.mjs --release",
+    "debug": "node tools/debug-bridge.mjs"
   },
   "devDependencies": {
     "esbuild": "^0.28.2",

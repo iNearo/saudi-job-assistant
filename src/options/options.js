@@ -13,6 +13,7 @@ import { detectProvider } from '../lib/openai-compat.js';
 import { pdfToText } from '../lib/pdf-text.js';
 import { countInputs, allInputs, clearInputs } from '../lib/training-store.js';
 import { getCosts, resetCosts, formatCost } from '../lib/pricing.js';
+import { bridgeAlive } from '../lib/debug-log.js';
 
 const $ = (id) => document.getElementById(id);
 const MAX_PDF_MB = 20;
@@ -67,6 +68,25 @@ async function initSettings() {
   $('api-key').value = s.apiKey;
   $('fast-mode').checked = s.fastMode === true;
   $('fast-mode').addEventListener('change', () => saveSettings({ fastMode: $('fast-mode').checked }));
+
+  // Debug bridge (local log for Claude Code): needs permission for 127.0.0.1 and the server running.
+  const debugStatus = async () => {
+    if (!$('debug-bridge').checked) return setStatus($('debug-status'), '');
+    const alive = await bridgeAlive();
+    setStatus($('debug-status'), alive ? 'مربوط ✓ — الخطوات تنكتب في debug/log.jsonl' : 'الربط شغّال بس البرنامج مو شغّال — شغّل npm run debug', alive ? 'ok' : 'err');
+  };
+  $('debug-bridge').checked = !!s.debugBridge;
+  debugStatus();
+  $('debug-bridge').addEventListener('change', async () => {
+    const on = $('debug-bridge').checked;
+    if (on) {
+      let ok = false;
+      try { ok = await chrome.permissions.request({ origins: ['http://127.0.0.1/*'] }); } catch { ok = false; }
+      if (!ok) { $('debug-bridge').checked = false; return setStatus($('debug-status'), 'لازم توافق على الإذن عشان يشتغل الربط.', 'err'); }
+    }
+    await saveSettings({ debugBridge: on });
+    debugStatus();
+  });
 
   $('save-settings').addEventListener('click', async () => {
     await saveSettings({ apiKey: $('api-key').value.trim(), ...modelChoice(), fastMode: $('fast-mode').checked });

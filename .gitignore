@@ -15,3 +15,6 @@ training/.pack/
 *.log
 .env
 .env.*
+
+# debug bridge log (personal: what the extension did in your runs)
+debug/

@@ -18,6 +18,9 @@ import { isCustom, detectProvider, listModels, customStructured } from '../lib/o
 // Engines that read text only: PDFs reach them as the text pulled out in the browser.
 const textOnly = (model) => isLocal(model) || isCustom(model);
 import { trustProblem } from '../lib/sites/companies.js';
+import { debugLog, catchErrors } from '../lib/debug-log.js';
+
+catchErrors('worker');
 
 // Smart mix: each task runs on the model it needs (see lib/models.js).
 async function cfg(task, opts) {
@@ -379,10 +382,24 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     sendResponse({ ok: false, error: `Unknown message type: ${msg?.type}` });
     return false;
   }
+  const t0 = Date.now();
   handler(msg)
-    .then(sendResponse)
+    .then((res) => {
+      // What each request decided (apply steps in detail) — for the debug bridge, when it's on.
+      const s = res?.step;
+      debugLog('worker', {
+        type: msg.type, ms: Date.now() - t0, ok: res?.ok !== false, error: res?.error,
+        ...(s ? { step: { status: s.status, message: s.message, missing: s.missing, clickButton: s.clickButton, fills: s.fills?.length, upload: !!s.uploadCvTo, routed: s.routed } } : {}),
+        ...(msg.type === 'applyStep' ? { page: msg.snapshot?.url, eyes: !!msg.screenshot } : {}),
+        ...(res?.needsSearch ? { needsSearch: true } : {}),
+        ...(res?.verdict ? { verdict: res.verdict } : {}),
+        ...(res?.analysis ? { score: res.analysis.score, decision: res.analysis.decision } : {}),
+      });
+      sendResponse(res);
+    })
     .catch((err) => {
       if (!(err instanceof UserFacingError)) console.error(err);
+      debugLog('worker', { type: msg.type, ms: Date.now() - t0, ok: false, error: String(err?.message || err), stack: err instanceof UserFacingError ? undefined : err?.stack });
       sendResponse({ ok: false, error: String(err?.message || err) });
     });
   return true; // keep the channel open for the async response

@@ -6,6 +6,9 @@ import { collectFormFields, applyFormFill } from '../content/form-fill.js';
 import { appliedToday } from '../lib/applications.js';
 import { createAutopilot } from './autopilot.js';
 import { getCosts, formatCost } from '../lib/pricing.js';
+import { catchErrors } from '../lib/debug-log.js';
+
+catchErrors('panel');
 
 const $ = (id) => document.getElementById(id);
 const SITE_LABELS = { bayt: 'Bayt', jadarat: 'جدارات', linkedin: 'LinkedIn', company: 'موقع شركة', sandbox: 'المحاكي' };

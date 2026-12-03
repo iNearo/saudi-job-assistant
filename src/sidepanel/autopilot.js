@@ -19,6 +19,7 @@ import { MIN_APPLY_SCORE } from '../lib/fit.js';
 import { showActivity, highlightTarget, scrollToMain, markButtons, pageHtml } from '../content/activity-overlay.js';
 import { pageFuncName, sandboxJobs, sandboxOpenApply } from '../content/page-funcs.js';
 import { searchUrl, verifyQueries, companyJobQueries, readSearchResults, formatNotes, JOB_BOARDS } from '../lib/web-search.js';
+import { debugLog } from '../lib/debug-log.js';
 
 const MAX_STEPS_PER_JOB = 12;
 const ANALYZE_CONCURRENCY = 4;
@@ -46,6 +47,7 @@ export function createAutopilot(emitToPanel) {
   };
   const emit = (e) => {
     emitToPanel(e);
+    debugLog('run', e); // every event of the run (debug bridge, when on)
     if (e.type === 'phase') pageBar(e.text);
     else if (e.type === 'log' && e.kind !== 'error') pageBar(e.text, e.kind);
     else if (e.type === 'needs_user') pageBar(`محتاجك: ${e.message}`, 'skipped');

@@ -114,6 +114,16 @@
       </div>
     </section>
 
+    <!-- Debug bridge: lets Claude Code read what the extension did (local only) -->
+    <section class="card" data-tab="api">
+      <h2>ربط مع Claude Code <span class="muted small">(للمطوّر — لمعرفة المشاكل)</span></h2>
+      <p class="muted small">يرسل كل خطوة وكل خطأ لبرنامج صغير على جهازك بس (127.0.0.1)، يكتبها في ملف يقراه Claude Code عشان يعرف وش صار ويصلّحه. ما يطلع شي للإنترنت، وما يرسل مفاتيح ولا كلمات مرور ولا ملفات ولا صور. شغّل البرنامج من مجلد الإضافة بالأمر <code dir="ltr">npm run debug</code>.</p>
+      <label class="inline option">
+        <input id="debug-bridge" type="checkbox" /> شغّل الربط
+      </label>
+      <span id="debug-status" class="status" role="status" aria-live="polite"></span>
+    </section>
+
     <!-- Claude cost -->
     <section class="card" data-tab="api">
       <h2>تكلفة Claude <span class="muted small">(تتحدث مباشرة)</span></h2>
