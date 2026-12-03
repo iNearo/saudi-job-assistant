@@ -8,7 +8,7 @@ import * as bayt from '../lib/sites/bayt.js';
 import * as jadarat from '../lib/sites/jadarat.js';
 import * as linkedin from '../lib/sites/linkedin.js';
 import * as companies from '../lib/sites/companies.js';
-import { getSearchProfile, getProfile, getCachedAnalysis, getRunPlan, addAnswers, fillQuery, getSettings, getOriginalCv } from '../lib/storage.js';
+import { getSearchProfile, getProfile, getCachedAnalysis, getRunPlan, addAnswers, addLessons, fillQuery, getSettings, getOriginalCv } from '../lib/storage.js';
 import { recordApplication, getApplications, alreadyApplied, rememberSkip, recentlySkipped } from '../lib/applications.js';
 import { buildResumePdf, resumeFileName } from '../lib/resume-pdf.js';
 import { readJobPage } from '../content/adapters/generic.js';
@@ -33,6 +33,7 @@ const FINAL_SUBMIT = /submit application|^submit$|send application|إرسال ا
 
 class Stopped extends Error {}
 class TestDone extends Stopped {} // a no-submit test reached its job count (passes through per-job catches like a stop)
+class DrySiteDone extends Stopped {} // dev mode: this site reached its send step — go on to the next site in the plan
 
 // No-submit test on a real site (self-debugging loop): everything runs — search, analysis, opening,
 // filling — but nothing that sends or saves is pressed.
@@ -48,10 +49,20 @@ export function createAutopilot(emitToPanel) {
   let dryRun = false; // no-submit run (dev mode / tests): everything happens except sending
   let dryJobs = 0;
   let dryLimit = Infinity; // jobs that reach the send step before the run ends
-  let dryPause = false; // stop at the send step and keep the page open until the user moves on
+  let dryNextSite = false; // dev run of the plan: one send step reached = this site works, move on
+  let jobLessons = []; // fixes that worked during the current job, saved once it gets through
+
+  // A fix only becomes a lesson when the job then got through (sent, or reached the send step in a dry run).
+  async function keepLessons() {
+    if (!jobLessons.length) return;
+    const list = jobLessons; jobLessons = [];
+    await addLessons(list).catch(() => {});
+    log('step', `تعلّمت ${list.length} درس من اللي صلّحته — بستخدمه في كل المواقع`);
+    debugLog('run', { type: 'lessons-learned', lessons: list });
+  }
 
   // [DRY-RUN STOP]: the job reached the step that would send (or save / create an account).
-  // Nothing is pressed or recorded; the page stays open for inspection when dryPause is on.
+  // Nothing is pressed or recorded; a run of the plan then moves on to the next site.
   async function dryStop(job, what, history, url) {
     const filled = history.map((h) => h.did).filter(Boolean);
     log('step', `[DRY-RUN STOP] ${job.title}: وصلت لخطوة الإرسال النهائي (${what}) وما ضغطته`, { url: job.url });
@@ -61,11 +72,9 @@ export function createAutopilot(emitToPanel) {
     counts.review++;
     emit({ type: 'counts', ...counts });
     results.push({ site: job.site, siteName: SITE_NAMES[job.site], title: `${job.title} — تجربة (ما انرسل)`, company: job.company, url: job.url });
-    if (dryPause) {
-      const a = await needUser(`تجربة: وصلت لـ ${what} وما ضغطته. عاين الصفحة، وبعدها اضغط كمّلت للوظيفة اللي بعدها.`, job);
-      if (a === 'stop') throw new Stopped();
-    }
+    await keepLessons();
     if (++dryJobs >= dryLimit) throw new TestDone();
+    if (dryNextSite) throw new DrySiteDone();
     return 'dry';
   }
   let waiter = null;
@@ -224,6 +233,7 @@ export function createAutopilot(emitToPanel) {
   }
 
   async function markApplied(siteId, job, score, note) {
+    await keepLessons();
     const company = job.confidential ? `${job.company || 'شركة'} (سرية)` : job.company;
     await recordApplication({ site: siteId, id: job.id, url: job.url, title: job.title, company, score, status: 'applied' });
     const cv = lastCv?.jobUrl === job.url ? { base64: lastCv.base64, name: lastCv.name } : null;
@@ -419,6 +429,7 @@ export function createAutopilot(emitToPanel) {
     let lastClicked = false;
 
     let recoveries = 0;
+    jobLessons = [];
     let sameCount = 0;
     let sentThisJob = false; // we pressed a send / confirm button for this job
     let blank = 0;
@@ -426,7 +437,9 @@ export function createAutopilot(emitToPanel) {
     const tryRecover = async (problem) => {
       if (recoveries >= MAX_RECOVERIES) return false;
       recoveries++;
-      return recover(job, problem, history);
+      const fix = await recover(job, problem, history);
+      if (fix?.why) jobLessons.push({ problem, fix: fix.why, site: SITE_NAMES[policy.siteId] || policy.siteId });
+      return !!fix;
     };
     for (let i = 0; i < MAX_STEPS_PER_JOB; i++) {
      try {
@@ -711,7 +724,7 @@ ${(snapshot.text || '').slice(0, 600)}`);
       await sleep(3000);
     }
     history.push({ step: history.length + 1, did: `تصليح: ${fix.why}` });
-    return true;
+    return fix;
   }
 
   // After a pause: whatever the user typed into question fields is saved for next time.
@@ -1568,7 +1581,6 @@ ${(snapshot.text || '').slice(0, 600)}`);
     const sites = plan.sites.filter((s) => s.enabled && s.quota > 0 && (s.custom ? s.searchUrl : SITE_RUNNERS[s.id]));
     for (const s of sites) if (s.custom) SITE_NAMES[s.id] = s.name;
     const target = sites.reduce((a, s) => a + s.quota, 0); // total = sum of enabled sites' counts
-    if (dryRun) dryLimit = target; // dev mode: the plan's counts are jobs that reach the send step
     if (!target) return 'ما فيه مواقع مفعّلة في خطة التشغيل.';
 
     // 1) Sign in everywhere first, so the user does all logins at once and can then step away.
@@ -1602,6 +1614,7 @@ ${(snapshot.text || '').slice(0, 600)}`);
       try {
         done = await fn(terms, quota);
       } catch (err) {
+        if (err instanceof DrySiteDone) { log('step', `[DRY-RUN] ${SITE_NAMES[id]}: وصلت لخطوة الإرسال — الموقع شغال، أنتقل للموقع اللي بعده`); return; }
         if (err instanceof Stopped) throw err;
         log('error', `${SITE_NAMES[id]}: ${err.message}`);
       }
@@ -1640,7 +1653,7 @@ ${(snapshot.text || '').slice(0, 600)}`);
       dryRun = mode === 'site-test' || (dry && mode !== 'sandbox' && mode !== 'profiles');
       dryJobs = 0;
       dryLimit = mode === 'site-test' ? TEST_JOBS : mode === 'here' ? 1 : Infinity;
-      dryPause = dryRun && mode !== 'site-test'; // the user's own dev runs keep the page open to inspect
+      dryNextSite = dryRun && mode === 'apply'; // the dev tab's plan run: one send step per site, then the next site
       chrome.storage.local.set({ runActive: Date.now() }).catch(() => {}); // the dev loop won't reload mid-run
       Object.assign(counts, { applied: 0, skipped: 0, review: 0 });
       results.length = 0;

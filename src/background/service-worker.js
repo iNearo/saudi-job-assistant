@@ -7,7 +7,7 @@ import {
 } from '../lib/claude.js';
 import { buildResume } from '../lib/resume-guard.js';
 import {
-  getSettings, getProfile, getSearchProfile, getCachedAnalysis, cacheAnalysis, getAnswers, getRunPlan,
+  getSettings, getProfile, getSearchProfile, getCachedAnalysis, cacheAnalysis, getAnswers, getLessons, getRunPlan,
 } from '../lib/storage.js';
 import { modelFor } from '../lib/models.js';
 import { MIN_APPLY_SCORE } from '../lib/fit.js';
@@ -333,7 +333,8 @@ const handlers = {
   // Something went wrong on the page: one recovery action (the strong model, it needs judgement).
   recoverStep: async ({ problem, job, history, snapshot, screenshot }) => {
     const { apiKey, model, fast } = await cfg('applyStep', { strong: true });
-    const { data, usage } = await decideRecovery({ apiKey, model, fast, problem, job, history, snapshot, screenshot: textOnly(model) ? '' : screenshot });
+    const lessons = await getLessons();
+    const { data, usage } = await decideRecovery({ apiKey, model, fast, problem, job, history, snapshot, lessons, screenshot: textOnly(model) ? '' : screenshot });
     const FORBIDDEN = /log ?out|sign ?out|delete|withdraw|remove|unapply|pay|password|copy|share|print|submit|send|accept|agree|تسجيل الخروج|خروج|حذف|سحب|إلغاء التقديم|دفع|نسخ|مشاركة|طباعة|إرسال|موافق|أوافق|قبول/i;
     const btn = (snapshot?.buttons || []).find((b) => b.id === data.buttonId);
     if (data.action === 'click' && (!btn || FORBIDDEN.test(btn.text))) return { ok: true, fix: { action: 'give_up', why: 'ما لقيت طريقة آمنة أكمل فيها' }, usage };
@@ -356,8 +357,8 @@ const handlers = {
     }
     const { apiKey, model, fast, routed } = await cfg('applyStep', { strong });
     const [profile, searchProfile] = await Promise.all([getProfile(), getSearchProfile()]);
-    const answers = await getAnswers();
-    const { data, usage } = await decideApplyStep({ apiKey, model, fast, profile, searchProfile, answers, job, history, snapshot, fields, screenshot: textOnly(model) ? '' : screenshot });
+    const [answers, lessons] = await Promise.all([getAnswers(), getLessons()]);
+    const { data, usage } = await decideApplyStep({ apiKey, model, fast, profile, searchProfile, answers, lessons, job, history, snapshot, fields, screenshot: textOnly(model) ? '' : screenshot });
 
     const FORBIDDEN = /log ?out|sign ?out|delete|withdraw|remove|unapply|un-apply|pay|password|copy|share|print|تسجيل الخروج|خروج|حذف|سحب|إلغاء التقديم|دفع|نسخ|مشاركة|طباعة/i;
     const btn = snapshot.buttons.find((b) => b.id === data.clickButton);

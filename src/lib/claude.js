@@ -268,10 +268,10 @@ export async function planFormFill({ apiKey, model, fast, profile, searchProfile
 // ---------- Autopilot: decide the next step on an application page ----------
 
 
-export async function decideApplyStep({ apiKey, model, fast, profile, searchProfile, answers = [], job, history, snapshot, fields, screenshot }) {
+export async function decideApplyStep({ apiKey, model, fast, profile, searchProfile, answers = [], lessons = [], job, history, snapshot, fields, screenshot }) {
   return structuredCall({
     apiKey, model, fast, effort: 'low',
-    ...applyStepRequest({ profile, searchProfile, answers, job, history, snapshot, fields, screenshot }),
+    ...applyStepRequest({ profile, searchProfile, answers, lessons, job, history, snapshot, fields, screenshot }),
   });
 }
 
@@ -519,9 +519,9 @@ const RECOVER_SCHEMA = {
   additionalProperties: false,
 };
 
-export async function decideRecovery({ apiKey, model, fast, problem, job, history, snapshot, screenshot }) {
+export async function decideRecovery({ apiKey, model, fast, problem, job, history, snapshot, screenshot, lessons = [] }) {
   const content = [
-    { type: 'text', text: `<problem>${problem}</problem>\n<job>${JSON.stringify({ title: job?.title, company: job?.company })}</job>\n<previous_steps>${JSON.stringify(history || []).slice(0, 3000)}</previous_steps>` },
+    { type: 'text', text: `${lessons.length ? `<lessons_learned note="fixes that worked before for similar problems">${JSON.stringify(lessons.slice(0, 15).map(({ problem: p, fix }) => ({ problem: p, fix })))}</lessons_learned>\n` : ''}<problem>${problem}</problem>\n<job>${JSON.stringify({ title: job?.title, company: job?.company })}</job>\n<previous_steps>${JSON.stringify(history || []).slice(0, 3000)}</previous_steps>` },
     { type: 'text', text: `<page url="${snapshot?.url || ''}" title="${snapshot?.title || ''}">\n<text>${String(snapshot?.text || '').slice(0, 4000)}</text>\n<buttons>${JSON.stringify(snapshot?.buttons || []).slice(0, 6000)}</buttons>\n</page>` },
     ...(screenshot ? [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: screenshot } }] : []),
   ];

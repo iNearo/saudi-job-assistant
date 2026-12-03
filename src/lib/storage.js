@@ -143,6 +143,26 @@ export async function addAnswers(list) {
   await chrome.storage.local.set({ answers: answers.slice(0, 200) });
 }
 
+// Lessons learned: a problem the agent got stuck on and the fix that got the application through.
+// Shared across sites, so a new site doesn't repeat an old mistake. Local only, newest first.
+export async function getLessons() {
+  const { lessons } = await chrome.storage.local.get('lessons');
+  return Array.isArray(lessons) ? lessons : [];
+}
+
+export async function addLessons(list) {
+  const lessons = await getLessons();
+  for (const { problem, fix, site } of list) {
+    if (!problem || !fix) continue;
+    const key = `${problem}|${fix}`.toLowerCase().replace(/\s+/g, ' ').trim();
+    const i = lessons.findIndex((l) => l.key === key);
+    const item = { key, problem, fix, site: site || '', worked: (i >= 0 ? lessons[i].worked || 1 : 0) + 1, at: new Date().toISOString() };
+    if (i >= 0) lessons.splice(i, 1);
+    lessons.unshift(item);
+  }
+  await chrome.storage.local.set({ lessons: lessons.slice(0, 40) });
+}
+
 export async function getSearchProfile() {
   const { searchProfile } = await chrome.storage.local.get('searchProfile');
   return searchProfile || null;

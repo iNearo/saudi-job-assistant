@@ -61,12 +61,14 @@ export const fillRequest = ({ profile, searchProfile, form }) => ({
   ],
 });
 
-export const applyStepRequest = ({ profile, searchProfile, answers = [], job, history, snapshot, fields, screenshot }) => ({
+const lessonsText = (lessons = []) => (lessons.length ? `<lessons_learned>${JSON.stringify(lessons.slice(0, 15).map(({ problem, fix, site }) => ({ problem, fix, site })))}</lessons_learned>\n` : '');
+
+export const applyStepRequest = ({ profile, searchProfile, answers = [], lessons = [], job, history, snapshot, fields, screenshot }) => ({
   system: APPLY_STEP_SYSTEM,
   schema: APPLY_STEP_SCHEMA,
   content: [
     { type: 'text', text: `<candidate>\n${JSON.stringify(formProfile(profile, searchProfile))}\n</candidate>`, cache_control: { type: 'ephemeral' } },
-    { type: 'text', text: `<user_answers>${JSON.stringify(answers.map(({ question, answer }) => ({ question, answer })))}</user_answers>\n<job>${JSON.stringify(job)}</job>\n<previous_steps>${JSON.stringify(history)}</previous_steps>` },
+    { type: 'text', text: `${lessonsText(lessons)}<user_answers>${JSON.stringify(answers.map(({ question, answer }) => ({ question, answer })))}</user_answers>\n<job>${JSON.stringify(job)}</job>\n<previous_steps>${JSON.stringify(history)}</previous_steps>` },
     {
       type: 'text',
       text: `<page url="${snapshot.url}" title="${snapshot.title}" page_flags="sign_up=${!!snapshot.isSignup} passwords_filled_by_system=${!!snapshot.passwordsFilled} has_captcha=${snapshot.hasCaptcha}">\n<text>${snapshot.text}</text>\n<fields>${JSON.stringify(fields)}</fields>\n<buttons>${JSON.stringify(snapshot.buttons)}</buttons>\n<file_inputs>${JSON.stringify(snapshot.fileInputs)}</file_inputs>\n</page>`,
