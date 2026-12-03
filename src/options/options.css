@@ -138,3 +138,4 @@ button:disabled { opacity: 0.5; cursor: wait; }
 .cost-models { list-style: none; padding: 0; margin: 0 0 8px; font-size: 13px; color: var(--muted); }
 @media (max-width: 520px) { .cost-grid { grid-template-columns: 1fr; } }
 
+.engine-off { display: none !important; }

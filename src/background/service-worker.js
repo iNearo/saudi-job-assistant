@@ -12,6 +12,7 @@ import {
 import { modelFor } from '../lib/models.js';
 import { MIN_APPLY_SCORE } from '../lib/fit.js';
 import { testLocal, DEFAULT_LOCAL_MODEL, isLocal } from '../lib/local-model.js';
+import { testGemini } from '../lib/gemini.js';
 import { trustProblem } from '../lib/sites/companies.js';
 
 // Smart mix: each task runs on the model it needs (see lib/models.js).
@@ -19,7 +20,7 @@ async function cfg(task, opts) {
   const s = await getSettings();
   const model = modelFor(s, task, opts);
   if (!model) {
-    throw new UserFacingError('هذي الخطوة (قراءة الملفات أو التحقق من الشركات) تحتاج مفتاح Claude حالياً — النموذج المدمج ما يسويها للحين.');
+    throw new UserFacingError('هذي الخطوة (البحث في الإنترنت عن مواقع الشركات) تحتاج مفتاح Claude.');
   }
   const strongModel = modelFor(s, task, { strong: true });
   // routed = escalating would switch to a stronger model
@@ -92,6 +93,11 @@ const handlers = {
     const s = await getSettings();
     const r = await testLocal(modelId || s.localModel || DEFAULT_LOCAL_MODEL);
     return { ok: true, ...r };
+  },
+
+  testGemini: async () => {
+    const { geminiKey } = await getSettings();
+    return { ok: true, data: await testGemini(geminiKey) };
   },
 
   testConnection: async () => {
@@ -215,7 +221,7 @@ const handlers = {
     }
     // Free mode (built-in model, no web search): judge the ad itself + domain rules in code.
     // Never "legitimate" — at best "no scam signs", so applying happens without sensitive details.
-    if ((await cfg('verifyEmployer')).model.startsWith('local:')) return { ok: true, verdict: await freeVerify({ company, jobTitle, applyUrl, adText }) };
+    if (/^(local:|gemini-)/.test((await cfg('verifyEmployer')).model)) return { ok: true, verdict: await freeVerify({ company, jobTitle, applyUrl, adText }) };
     const { employers = {} } = await chrome.storage.local.get('employers');
     const cached = employers[key];
     const fresh = cached && Date.now() - cached.at < 30 * 24 * 3600 * 1000;

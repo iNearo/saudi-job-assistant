@@ -37,9 +37,31 @@
   </nav>
 
   <main id="sections">
-    <!-- API -->
+    <!-- Engine: Gemini (free, online) by default -->
     <section class="card" data-tab="api" data-step="1">
-      <h2>مفتاح Claude API</h2>
+      <h2>المحرك</h2>
+      <label>وش يشغّل الإضافة؟
+        <select id="engine">
+          <option value="gemini">Gemini من Google — مجاني (مستحسن)</option>
+          <option value="claude">Claude — بمفتاحك (الأدق، مدفوع)</option>
+          <option value="local">النموذج المدمج — على جهازك بدون إنترنت</option>
+        </select>
+      </label>
+      <div id="gemini-box">
+        <p class="muted small">مفتاح Gemini مجاني: افتح <b dir="ltr">aistudio.google.com/apikey</b> وسجّل بحساب Google، واضغط <b>Create API key</b> وانسخه هنا. ما يحتاج بطاقة. الحصة المجانية لها حد يومي يتجدد كل يوم، وGoogle قد تستخدم بيانات الباقة المجانية لتحسين خدماتها — عشان كذا ما نرسل بياناتك الحساسة إلا لشركات معروفة.</p>
+        <label>مفتاح Gemini
+          <input id="gemini-key" type="password" dir="ltr" autocomplete="off" spellcheck="false" placeholder="AIza..." />
+        </label>
+        <div class="row">
+          <button id="test-gemini" class="ghost">احفظ وجرّب</button>
+          <span id="gemini-status" class="status" role="status" aria-live="polite"></span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Claude API -->
+    <section class="card" data-tab="api" data-step="1" id="claude-card">
+      <h2>مفتاح Claude API <span class="muted small">(اختياري — للبحث عن مواقع الشركات)</span></h2>
       <p class="muted small">تحصله من console.anthropic.com ← API Keys (اختر "Somewhere else"). الاستخدام يُحسب على حسابك.</p>
       <label>المفتاح
         <input id="api-key" type="password" dir="ltr" autocomplete="off" spellcheck="false" placeholder="sk-ant-..." />
@@ -76,16 +98,10 @@
     </section>
 
     <!-- Built-in model: free, runs on the user's GPU (WebLLM, models hosted on Hugging Face by mlc-ai). -->
-    <section class="card" data-tab="api" data-step="1">
+    <section class="card" data-tab="api" data-step="1" id="local-card">
       <h2>النموذج المدمج <span class="muted small">(مجاني — بدون مفتاح)</span></h2>
       <p class="muted small">Qwen 3.5 يشتغل على كرت الشاشة في جهازك، وينزل مرة وحدة بس من Hugging Face. يسوي التحليل وفرز الوظايف وتعبئة النماذج والسيرة المفصّلة. نبدأ بالأدق (4B)، وإذا جهازك ما تحمّله ننزل تلقائياً لحجم أصغر. قراءة ملفات PDF والتحقق من الشركات تحتاج مفتاح Claude، وإذا عندك مفتاح يتدخل Claude لما يعلق النموذج.</p>
       <div class="grid">
-        <label>المحرك
-          <select id="engine">
-            <option value="claude">Claude (بمفتاحك)</option>
-            <option value="local">النموذج المدمج</option>
-          </select>
-        </label>
         <label>النموذج المدمج
           <select id="local-model"></select>
         </label>

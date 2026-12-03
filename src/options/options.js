@@ -75,8 +75,29 @@ async function initSettings() {
   // Built-in model
   const localSel = $('local-model');
   for (const m of LOCAL_MODELS) localSel.add(new Option(m.label, m.id, false, m.id === (s.localModel || DEFAULT_LOCAL_MODEL)));
-  $('engine').value = s.engine === 'local' ? 'local' : 'claude';
-  $('engine').addEventListener('change', () => saveSettings({ engine: $('engine').value }));
+  $('engine').value = ['gemini', 'claude', 'local'].includes(s.engine) ? s.engine : 'gemini';
+  const showEngine = () => {
+    const e = $('engine').value;
+    $('gemini-box').hidden = e !== 'gemini';
+    $('local-card').classList.toggle('engine-off', e !== 'local'); // a class: tabs and the wizard drive [hidden] on cards
+  };
+  showEngine();
+  $('engine').addEventListener('change', async () => { showEngine(); await saveSettings({ engine: $('engine').value }); });
+  $('gemini-key').value = s.geminiKey || '';
+  $('gemini-key').addEventListener('change', () => saveSettings({ geminiKey: $('gemini-key').value.trim() }));
+  $('test-gemini').addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    await saveSettings({ geminiKey: $('gemini-key').value.trim(), engine: 'gemini' });
+    setStatus($('gemini-status'), 'نجرّب…');
+    try {
+      const r = await send({ type: 'testGemini' });
+      const right = /jeddah/i.test(r.data?.city || '') && r.data?.isEngineering === true;
+      setStatus($('gemini-status'), right ? 'يشتغل ✓' : 'اتصل بس الرد غريب — جرّب مرة ثانية', right ? 'ok' : 'err');
+    } catch (err) {
+      setStatus($('gemini-status'), err.message, 'err');
+    } finally { btn.disabled = false; }
+  });
   localSel.addEventListener('change', () => saveSettings({ localModel: localSel.value }));
   chrome.runtime.onMessage.addListener((msg) => {
     if (msg?.target === 'ui' && msg.type === 'localProgress') {
@@ -171,7 +192,7 @@ async function initSettings() {
 async function fileMessage(file) {
   const s = await getSettings();
   const fileBase64 = await fileToBase64(file);
-  if (s.engine !== 'local') return { fileBase64, mediaType: file.type };
+  if (s.engine !== 'local') return { fileBase64, mediaType: file.type }; // Claude and Gemini read the file itself
   if (file.type !== 'application/pdf') {
     throw new Error('في الوضع المجاني نقرأ ملفات PDF بس — ارفعها PDF (الصور تحتاج مفتاح Claude).');
   }
@@ -725,8 +746,16 @@ function showStep(n) {
 // Each step's "Next" checks that its part is done.
 async function canLeaveStep(n) {
   if (n === 1) {
-    // Free mode needs no key at all.
+    // Free modes: the built-in model needs no key; Gemini needs its free key.
     if ($('engine').value === 'local' && !$('api-key').value.trim()) { await saveSettings({ engine: 'local' }); return true; }
+    if ($('engine').value === 'gemini') {
+      const gk = $('gemini-key').value.trim();
+      if (!gk) { setStatus($('wiz-hint'), 'الصق مفتاح Gemini المجاني (من aistudio.google.com/apikey).', 'err'); return false; }
+      await saveSettings({ geminiKey: gk, engine: 'gemini' });
+      setStatus($('wiz-hint'), 'نتأكد من المفتاح…');
+      try { await send({ type: 'testGemini' }); } catch (err) { setStatus($('wiz-hint'), err.message, 'err'); return false; }
+      return true;
+    }
     const key = $('api-key').value.trim();
     if (!key) { setStatus($('wiz-hint'), 'الصق المفتاح، أو اختر "النموذج المدمج" المجاني.', 'err'); return false; }
     await saveSettings({ apiKey: key, ...modelChoice(), fastMode: $('fast-mode').checked });
@@ -794,7 +823,7 @@ function initWizard() {
   initTabs();
   initWizard();
   const s = await getSettings();
-  const complete = (s.apiKey || s.engine === 'local') && (await getProfile()) && (await getSearchProfile());
+  const complete = (s.apiKey || s.engine === 'local' || (s.engine === 'gemini' && s.geminiKey)) && (await getProfile()) && (await getSearchProfile());
   if (s.setupDone || complete) enterSettings();
   else enterWizard();
   const savedSearch = await getSearchProfile();

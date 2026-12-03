@@ -1160,7 +1160,7 @@ export function createAutopilot(emit) {
     if (plan.companySites !== false && total < target) {
       // Finding company career sites needs live web search (a Claude feature); free mode skips it.
       const s = await getSettings();
-      if (s.engine === 'local' && !s.apiKey) log('step', 'مواقع الشركات الرسمية تحتاج بحث في النت (Claude) — تخطيناها في الوضع المجاني');
+      if (s.engine !== 'claude' && !s.apiKey) log('step', 'مواقع الشركات الرسمية تحتاج بحث في النت (Claude) — تخطيناها في الوضع المجاني');
       else await runSite('company', target - total, runCompanies);
     }
 

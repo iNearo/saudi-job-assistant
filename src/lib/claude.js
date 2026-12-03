@@ -7,6 +7,7 @@ import {
 } from './profile-schema.js';
 import { UserFacingError } from './errors.js';
 import { localStructured, isLocal } from './local-model.js';
+import { geminiStructured, isGemini } from './gemini.js';
 import { captureInput } from './training-store.js';
 import {
   searchProfileRequest, analyzeRequest, screenRequest, tailorRequest, fillRequest, applyStepRequest, TRAINABLE_SYSTEMS,
@@ -53,6 +54,8 @@ async function structuredCall({ apiKey, model, system, content, schema, effort =
   maybeCapture(system, content, schema); // fire-and-forget; never blocks or fails the call
   // Built-in model: same prompts and schemas, generated on the user's GPU.
   if (isLocal(model)) return localStructured({ model, system, content, schema });
+  // Gemini (free tier): its own key, kept next to the Claude one in settings.
+  if (isGemini(model)) return geminiStructured({ apiKey: (await getSettings()).geminiKey, model, system, content, schema });
   const client = makeClient(apiKey);
   const params = {
     model,

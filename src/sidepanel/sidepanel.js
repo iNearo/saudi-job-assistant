@@ -25,7 +25,7 @@ function setStatus(text, isError = false) {
 async function refreshSetup() {
   const [settings, profile, search] = await Promise.all([getSettings(), getProfile(), getSearchProfile()]);
   const items = [
-    { ok: !!settings.apiKey || settings.engine === 'local', text: settings.engine === 'local' ? 'النموذج المدمج (مجاني)' : 'مفتاح Claude API' },
+    { ok: settings.engine === 'gemini' ? !!settings.geminiKey : !!settings.apiKey || settings.engine === 'local', text: { gemini: 'مفتاح Gemini (مجاني)', local: 'النموذج المدمج (مجاني)' }[settings.engine] || 'مفتاح Claude API' },
     { ok: !!profile, text: 'سيرتك وبياناتك' },
     { ok: !!search, text: 'ملف البحث' },
   ];
@@ -48,7 +48,7 @@ async function refreshSetup() {
   list.hidden = ready;
   $('btn-start').disabled = !ready;
   $('btn-profiles').disabled = !ready;
-  const canThink = !!settings.apiKey || settings.engine === 'local';
+  const canThink = settings.engine === 'gemini' ? !!settings.geminiKey : !!settings.apiKey || settings.engine === 'local';
   $('btn-analyze').disabled = !canThink || !profile;
   $('btn-fill').disabled = !canThink || !profile;
   const plan = await getRunPlan();

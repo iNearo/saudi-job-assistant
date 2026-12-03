@@ -31,8 +31,23 @@ function appConfigFor(modelId, custom) {
   };
 }
 
+// q4f16 builds need the GPU's "shader-f16" feature; older cards (e.g. NVIDIA Pascal / MX250) lack it
+// and fail after the download. Those get the q4f32 build of the same model.
+let hasF16 = null;
+async function runnableId(modelId) {
+  if (!modelId.includes('q4f16_1') || currentCustom) return modelId;
+  if (hasF16 === null) {
+    const adapter = await navigator.gpu.requestAdapter();
+    hasF16 = !!adapter?.features.has('shader-f16');
+  }
+  if (hasF16) return modelId;
+  const f32 = modelId.replace('q4f16_1', 'q4f32_1');
+  return prebuiltAppConfig.model_list.some((m) => m.model_id === f32) ? f32 : modelId;
+}
+
 let currentCustom;
 async function load(modelId, contextWindow) {
+  modelId = await runnableId(modelId);
   return CreateMLCEngine(modelId, {
     appConfig: appConfigFor(modelId, currentCustom),
     initProgressCallback: (r) => progress(r.text, r.progress),

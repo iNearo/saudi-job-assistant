@@ -10,7 +10,7 @@ export const MODELS = [
 
 export async function getSettings() {
   const { settings } = await chrome.storage.local.get('settings');
-  return { apiKey: '', model: DEFAULT_MODEL, fastMode: false, autoRoute: true, engine: 'local', localModel: '', collectTraining: false,...(settings || {}) };
+  return { apiKey: '', model: DEFAULT_MODEL, fastMode: false, autoRoute: true, engine: 'gemini', geminiKey: '', localModel: '', collectTraining: false,...(settings || {}) };
 }
 
 // Which documents the user has uploaded (name + date only; the files themselves aren't kept).

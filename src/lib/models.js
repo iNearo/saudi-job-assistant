@@ -5,6 +5,7 @@
 //   top   = user's model — one-off or high-stakes (CV extraction, tailored resume, trust checks)
 
 import { DEFAULT_LOCAL_MODEL } from './local-model.js';
+import { GEMINI_STRONG, GEMINI_LIGHT } from './gemini.js';
 
 const RANK ={ 'claude-haiku-5-5': 0, 'claude-sonnet-5-5': 1, 'claude-opus-5-5': 2 };
 const TIER_MODEL = { light: 'claude-haiku-5-5', mid: 'claude-sonnet-5-5' };
@@ -37,6 +38,12 @@ const NEEDS_CLAUDE = new Set(['findCompanyJobs']);
  */
 export function modelFor(settings, task, { strong = false } = {}) {
   const top = settings.model;
+  // Gemini free tier: Flash for judgement, Flash-Lite for the mechanical steps (separate daily quotas).
+  if (settings.engine === 'gemini') {
+    if (NEEDS_CLAUDE.has(task)) return settings.apiKey ? top : null;
+    if (strong) return GEMINI_STRONG;
+    return TASK_TIER[task] === 'light' ? GEMINI_LIGHT : GEMINI_STRONG;
+  }
   if (LOCAL_ENABLED && settings.engine === 'local') {
     const hasClaude = !!settings.apiKey;
     if (NEEDS_CLAUDE.has(task)) return hasClaude ? top : null;

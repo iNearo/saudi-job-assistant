@@ -23,7 +23,9 @@ export const LOCAL_MODELS = [
   ...TRAINED,
   { id: 'Qwen3.5-4B-q4f16_1-MLC', label: 'Qwen 3.5 — 4B (الأدق — افتراضي، يحتاج كرت ~4GB)', ctx: 8192, out: 3072, smaller: 'Qwen3.5-2B-q4f16_1-MLC' },
   { id: 'Qwen3.5-2B-q4f16_1-MLC', label: 'Qwen 3.5 — 2B (متوازن، ~2.3GB)', ctx: 8192, out: 3072, smaller: 'Qwen3.5-0.8B-q4f16_1-MLC' },
-  { id: 'Qwen3.5-0.8B-q4f16_1-MLC', label: 'Qwen 3.5 — 0.8B (للأجهزة الضعيفة، ~1.6GB)', ctx: 4096, out: 1536 },
+  { id: 'Qwen3.5-0.8B-q4f16_1-MLC', label: 'Qwen 3.5 — 0.8B (للأجهزة المتوسطة، ~1.6GB)', ctx: 4096, out: 1536, smaller: 'Qwen3-0.6B-q4f16_1-MLC' },
+  // Lightest that still reads Arabic well and keeps to JSON: ~0.4GB download, ~1.4GB GPU memory, fastest.
+  { id: 'Qwen3-0.6B-q4f16_1-MLC', label: 'Qwen 3 — 0.6B (خفيف وسريع — للأجهزة الضعيفة، ~1.4GB)', ctx: 4096, out: 1536, smaller: 'Qwen2.5-0.5B-Instruct-q4f16_1-MLC' },
   { id: 'Qwen2.5-0.5B-Instruct-q4f16_1-MLC', label: 'Qwen 2.5 — 0.5B (الأخف، ~1GB — أقل دقة)', ctx: 4096, out: 1536 },
 ];
 export const DEFAULT_LOCAL_MODEL = LOCAL_MODELS[0].id;
