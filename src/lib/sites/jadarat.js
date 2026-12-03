@@ -13,7 +13,9 @@ export async function searchListing(query) {
   // The page has many hidden filter inputs; the real search box is the visible one inside a form.
   const findInput = () => [...document.querySelectorAll('input[type="search"]')].find((i) => i.closest('form') && i.getClientRects().length > 0);
   const firstTitle = () => document.querySelector('.job-card')?.innerText.split('\n')[0] || '';
-  for (let i = 0; i < 30 && !(findInput() && document.querySelector('.job-card')); i++) await sleep(500);
+  // Jadarat can take 15-20 s to render: wait up to 30 s for the box, then up to 10 s more for the first cards.
+  for (let i = 0; i < 60 && !findInput(); i++) await sleep(500);
+  for (let i = 0; i < 20 && findInput() && !document.querySelector('.job-card'); i++) await sleep(500);
   const input = findInput();
   if (!input) return { ok: false, error: 'ما لقينا خانة البحث في جدارات' };
   const before = firstTitle();
