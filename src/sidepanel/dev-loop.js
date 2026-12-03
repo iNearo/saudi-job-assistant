@@ -18,6 +18,11 @@ export function startDevLoop(autopilot, onStart) {
   if (new URLSearchParams(location.search).get('dev') !== '1') return;
   document.title = 'وضع التطوير — مساعد التقديم';
   document.body.classList.add('dev-mode');
+  const banner = document.createElement('div');
+  banner.className = 'dev-banner';
+  banner.setAttribute('role', 'note');
+  banner.textContent = 'وضع التطوير: تقديم حقيقي على المواقع يوقف قبل زر الإرسال النهائي — ما ينرسل ولا ينحسب شي';
+  document.body.prepend(banner);
   let firstBuild = null;
   const tick = async () => {
     const { settings } = await chrome.storage.local.get('settings');

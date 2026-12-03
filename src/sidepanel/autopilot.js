@@ -16,7 +16,7 @@ import { collectFormFields, applyFormFill } from '../content/form-fill.js';
 import { snapshotPage, clickButton, uploadFile, loginWithCredentials, fillNewPassword, loginState, findProfileLink, collectJobLinks, findNextPage, findSearchTemplate } from '../content/page-agent.js';
 import { getCredential, saveCredential, generatePassword, siteKey } from '../lib/vault.js';
 import { MIN_APPLY_SCORE } from '../lib/fit.js';
-import { showActivity, highlightTarget, scrollToMain, markButtons, pageHtml, dismissOverlays, scrollPage } from '../content/activity-overlay.js';
+import { showActivity, highlightTarget, scrollToMain, markButtons, pageHtml, dismissOverlays, scrollPage, markStopButton } from '../content/activity-overlay.js';
 import { pageFuncName, sandboxJobs, sandboxOpenApply } from '../content/page-funcs.js';
 import { searchUrl, verifyQueries, companyJobQueries, readSearchResults, formatNotes, JOB_BOARDS } from '../lib/web-search.js';
 import { debugLog } from '../lib/debug-log.js';
@@ -42,8 +42,29 @@ const TEST_JOBS = 2;
 export function createAutopilot(emitToPanel) {
   let stopRequested = false;
   let running = false;
-  let dryRun = false; // no-submit test
+  let dryRun = false; // no-submit run (dev mode / tests): everything happens except sending
   let dryJobs = 0;
+  let dryLimit = Infinity; // jobs that reach the send step before the run ends
+  let dryPause = false; // stop at the send step and keep the page open until the user moves on
+
+  // [DRY-RUN STOP]: the job reached the step that would send (or save / create an account).
+  // Nothing is pressed or recorded; the page stays open for inspection when dryPause is on.
+  async function dryStop(job, what, history, url) {
+    const filled = history.map((h) => h.did).filter(Boolean);
+    log('step', `[DRY-RUN STOP] ${job.title}: وصلت لخطوة الإرسال النهائي (${what}) وما ضغطته`, { url: job.url });
+    debugLog('run', { type: 'dry-run-stop', job: { title: job.title, company: job.company, url: job.url }, page: url, stoppedAt: what, steps: filled });
+    stepper('fill', 'done');
+    stepper('submit', 'skip', 'تجربة — ما انرسل');
+    counts.review++;
+    emit({ type: 'counts', ...counts });
+    results.push({ site: job.site, siteName: SITE_NAMES[job.site], title: `${job.title} — تجربة (ما انرسل)`, company: job.company, url: job.url });
+    if (dryPause) {
+      const a = await needUser(`تجربة: وصلت لـ ${what} وما ضغطته. عاين الصفحة، وبعدها اضغط كمّلت للوظيفة اللي بعدها.`, job);
+      if (a === 'stop') throw new Stopped();
+    }
+    if (++dryJobs >= dryLimit) throw new TestDone();
+    return 'dry';
+  }
   let waiter = null;
   let workTabId = null;
 
@@ -462,12 +483,7 @@ export function createAutopilot(emitToPanel) {
 
       // Passwords are handled here in code only — never shown to Claude.
       if (snapshot.hasPassword) {
-        if (dryRun && snapshot.isSignup) {
-          // Test: creating an account counts as sending — stop here.
-          log('step', `تجربة بدون إرسال — ${job.title}: الموقع يطلب إنشاء حساب، وقفت هنا`, { url: job.url });
-          if (++dryJobs >= TEST_JOBS) throw new TestDone();
-          return 'dry';
-        }
+        if (dryRun && snapshot.isSignup) return dryStop(job, 'إنشاء حساب في الموقع', history, snapshot.url); // counts as sending
         if (snapshot.isSignup && policy.allowSignup) {
           if (!snapshot.passwordsFilled) {
             const cred = (await getCredential(site)) || { username: profile.email, password: generatePassword() };
@@ -606,11 +622,8 @@ export function createAutopilot(emitToPanel) {
         // LinkedIn's "Easy Apply" only opens the form (sending is "Submit application"): allowed in a test.
         const opensForm = /linkedin\.com$/.test(host) && /^\s*(easy apply|التقديم السهل|تقديم سهل)\s*$/i.test(text);
         if (dryRun && SENDS_OR_SAVES.test(text) && !opensForm) {
-          // Test: stop right before anything that would send or save. The job is NOT recorded.
-          log('step', `تجربة بدون إرسال — ${job.title}: وقفت قبل "${text}" (عبّيت: ${history.map((h) => h.did).filter(Boolean).join(' ← ') || 'ولا شي'})`, { url: job.url });
-          stepper('submit', 'skip', 'تجربة');
-          if (++dryJobs >= TEST_JOBS) throw new TestDone();
-          return 'dry';
+          await onPage(markStopButton, [`[data-sja-btn="${s.clickButton}"]`]).catch(() => {}); // show which button it would press
+          return dryStop(job, `زر "${text}"`, history, snapshot.url);
         }
         if (policy.userSubmits && FINAL_SUBMIT.test(text.trim())) {
           stepper('fill', 'done');
@@ -1550,6 +1563,7 @@ export function createAutopilot(emitToPanel) {
     const sites = plan.sites.filter((s) => s.enabled && s.quota > 0 && (s.custom ? s.searchUrl : SITE_RUNNERS[s.id]));
     for (const s of sites) if (s.custom) SITE_NAMES[s.id] = s.name;
     const target = sites.reduce((a, s) => a + s.quota, 0); // total = sum of enabled sites' counts
+    if (dryRun) dryLimit = target; // dev mode: the plan's counts are jobs that reach the send step
     if (!target) return 'ما فيه مواقع مفعّلة في خطة التشغيل.';
 
     // 1) Sign in everywhere first, so the user does all logins at once and can then step away.
@@ -1616,19 +1630,25 @@ export function createAutopilot(emitToPanel) {
       if (running) return;
       running = true;
       stopRequested = false;
-      dryRun = mode === 'site-test' || dry;
+      // Dev mode (the panel opened as a dev tab) never sends: a real run that stops at the send step.
+      // The simulator is fake, so it's sent there to test the whole flow.
+      dryRun = mode === 'site-test' || (dry && mode !== 'sandbox' && mode !== 'profiles');
       dryJobs = 0;
+      dryLimit = mode === 'site-test' ? TEST_JOBS : mode === 'here' ? 1 : Infinity;
+      dryPause = dryRun && mode !== 'site-test'; // the user's own dev runs keep the page open to inspect
       chrome.storage.local.set({ runActive: Date.now() }).catch(() => {}); // the dev loop won't reload mid-run
       Object.assign(counts, { applied: 0, skipped: 0, review: 0 });
       results.length = 0;
       emit({ type: 'started', mode });
       emit({ type: 'counts', ...counts });
+      if (dryRun) log('step', '[DRY-RUN] وضع التطوير: تشغيل حقيقي على المواقع، يوقف قبل زر الإرسال النهائي — ما ينرسل ولا ينحسب شي');
       let reason;
       try {
         reason = mode === 'profiles' ? await runProfiles() : mode === 'here' ? await runHere(tabId) : mode === 'sandbox' ? await runSandboxTest() : mode === 'site-test' ? await runSiteTest(site) : await run();
       } catch (err) {
-        reason = err instanceof Stopped ? 'وقّفت التشغيل.' : `توقف بسبب خطأ: ${err.message}`;
+        reason = err instanceof TestDone ? '' : err instanceof Stopped ? 'وقّفت التشغيل.' : `توقف بسبب خطأ: ${err.message}`;
       } finally {
+        if (dryRun) reason = `[DRY-RUN] انتهت التجربة — ${dryJobs} وظيفة وصلت لزر الإرسال وما انرسل شي${reason ? ` (${reason})` : ''}`;
         running = false;
         chrome.storage.local.remove('runActive').catch(() => {});
         emit({ type: 'finished', reason, counts: { ...counts }, results: [...results] });

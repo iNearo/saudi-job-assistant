@@ -9,6 +9,9 @@ import { getCosts, formatCost } from '../lib/pricing.js';
 import { catchErrors } from '../lib/debug-log.js';
 import { startDevLoop } from './dev-loop.js';
 
+// The panel opened as a dev tab (Settings > افتح وضع التطوير): runs never send (DRY-RUN).
+const DEV_MODE = new URLSearchParams(location.search).get('dev') === '1';
+
 catchErrors('panel');
 
 const $ = (id) => document.getElementById(id);
@@ -644,7 +647,7 @@ async function startAutopilot(mode = 'apply') {
     [{ id: tabId } = {}] = await chrome.tabs.query({ active: true, currentWindow: true });
     if (!tabId) return;
   }
-  autopilot.start({ mode, tabId });
+  autopilot.start({ mode, tabId, dry: DEV_MODE }); // dev tab: real sites, stops before the final send
 }
 
 $('btn-start').addEventListener('click', () => startAutopilot('apply'));

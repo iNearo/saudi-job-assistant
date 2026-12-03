@@ -146,3 +146,14 @@ export function scrollPage(direction) {
   window.scrollBy({ top: (direction === 'up' ? -1 : 1) * Math.round(innerHeight * 0.8), behavior: 'smooth' });
   return { y: scrollY };
 }
+
+/** Dev-mode stop: a lasting red outline + tag on the send button that was NOT pressed (doesn't block). */
+export function markStopButton(selector) {
+  const el = document.querySelector(selector);
+  if (!el) return false;
+  el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  el.style.outline = '3px dashed #ef4444';
+  el.style.outlineOffset = '4px';
+  el.setAttribute('title', 'تجربة: هنا وقفت الأداة وما ضغطت');
+  return true;
+}
