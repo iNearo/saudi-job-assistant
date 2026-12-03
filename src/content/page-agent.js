@@ -11,6 +11,9 @@ export function snapshotPage() {
     return el.getClientRects().length > 0 && (r.width > 0 || r.height > 0) && st.visibility !== 'hidden' && st.display !== 'none';
   };
 
+  // Number buttons afresh each time: ids left from an earlier snapshot would collide with the new
+  // numbering (e.g. a confirm dialog's button getting the same id as an apply button behind it).
+  document.querySelectorAll('[data-sja-btn]').forEach((el) => el.removeAttribute('data-sja-btn'));
   let b = 0;
   const buttons = [];
   for (const el of document.querySelectorAll('button, input[type="submit"], input[type="button"], a[role="button"], a.btn, a[class*="button"], [role="button"]')) {

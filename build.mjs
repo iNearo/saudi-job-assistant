@@ -16,6 +16,7 @@ const entryPoints = {
   'options/options': 'src/options/options.js',
   'content/content': 'src/content/content.js',
   'offscreen/offscreen': 'src/offscreen/offscreen.js',
+  'sandbox/sandbox': 'src/sandbox/sandbox.js',
 };
 
 const staticFiles = [
@@ -25,6 +26,8 @@ const staticFiles = [
   'options/options.html',
   'options/options.css',
   'offscreen/offscreen.html',
+  'sandbox/sandbox.html',
+  'sandbox/sandbox.css',
   'icons',
 ];
 

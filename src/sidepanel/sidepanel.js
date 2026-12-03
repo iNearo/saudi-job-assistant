@@ -8,7 +8,7 @@ import { createAutopilot } from './autopilot.js';
 import { getCosts, formatCost } from '../lib/pricing.js';
 
 const $ = (id) => document.getElementById(id);
-const SITE_LABELS = { bayt: 'Bayt', jadarat: 'جدارات', linkedin: 'LinkedIn', company: 'موقع شركة' };
+const SITE_LABELS = { bayt: 'Bayt', jadarat: 'جدارات', linkedin: 'LinkedIn', company: 'موقع شركة', sandbox: 'المحاكي' };
 const VERDICT_LABELS ={ apply: 'قدّم ✓', maybe: 'مناسبة مع فجوات — قدّم', skip: 'لا تقدّم' };
 
 $('open-options').addEventListener('click', (e) => {

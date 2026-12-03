@@ -55,6 +55,7 @@ export const DEFAULT_RUN_PLAN = {
     { id: 'jadarat', enabled: true, quota: 5 },
     { id: 'bayt', enabled: true, quota: 5 },
     { id: 'linkedin', enabled: true, quota: 5 },
+    { id: 'sandbox', enabled: false, quota: 3 }, // built-in simulator for testing; off unless turned on
   ],
 };
 

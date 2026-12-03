@@ -603,6 +603,7 @@ const PLAN_SITE_INFO = {
   jadarat: { name: 'جدارات', note: 'تلقائي — أول مرة تدخل بالنفاذ' },
   bayt: { name: 'Bayt', note: 'تلقائي — أول مرة تسجل دخولك' },
   linkedin: { name: 'LinkedIn', note: 'نعبي Easy Apply، وأنت تضغط Submit (شروط LinkedIn)' },
+  sandbox: { name: 'المحاكي (تجربة)', note: 'موقع تقديم تجريبي داخل الإضافة — تشوف فيه كل اللي عبّته الأداة وأرسلته' },
 };
 
 const siteName = (s) => s.name || PLAN_SITE_INFO[s.id]?.name || s.id;

@@ -17,6 +17,7 @@ import { snapshotPage, clickButton, uploadFile, loginWithCredentials, fillNewPas
 import { getCredential, saveCredential, generatePassword, siteKey } from '../lib/vault.js';
 import { MIN_APPLY_SCORE } from '../lib/fit.js';
 import { showActivity, highlightTarget, scrollToMain } from '../content/activity-overlay.js';
+import { pageFuncName, sandboxJobs, sandboxOpenApply } from '../content/page-funcs.js';
 
 const MAX_STEPS_PER_JOB = 12;
 const ANALYZE_CONCURRENCY = 4;
@@ -24,7 +25,7 @@ const PAUSE_BETWEEN_APPLICATIONS_MS = 2500;
 // Pages per title: keep going until the site has no more pages (or the count is reached).
 // This is only a safety stop for sites that would serve the same page forever.
 const MAX_PAGES = 40;
-const SITE_NAMES = { bayt: 'Bayt', jadarat: 'جدارات', linkedin: 'LinkedIn', company: 'مواقع الشركات' };
+const SITE_NAMES = { bayt: 'Bayt', jadarat: 'جدارات', linkedin: 'LinkedIn', company: 'مواقع الشركات', sandbox: 'المحاكي' };
 const FINAL_SUBMIT = /submit application|^submit$|send application|إرسال الطلب|تقديم الطلب/i;
 
 class Stopped extends Error {}
@@ -39,10 +40,8 @@ export function createAutopilot(emitToPanel) {
   // may be navigating). Pauses that need the user are shown there too.
   const pageBar = (text, kind) => {
     if (workTabId == null) return;
-    // undefined isn't a valid executeScript argument (and that error is thrown, not rejected).
-    try {
-      chrome.scripting.executeScript({ target: { tabId: workTabId }, func: showActivity, args: [String(text || ''), kind || ''] }).catch(() => {});
-    } catch { /* never let the bar stop the run */ }
+    // undefined isn't a valid executeScript argument; onPage is async, so any error becomes a rejection.
+    onPage(showActivity, [String(text || ''), kind || '']).catch(() => {}); // never let the bar stop the run
   };
   const emit = (e) => {
     emitToPanel(e);
@@ -112,6 +111,10 @@ export function createAutopilot(emitToPanel) {
   }
 
   async function onPage(func, args = []) {
+    // The built-in simulator is our own extension page: scripts can't be injected there, so it
+    // runs the same functions itself (src/sandbox/sandbox.js).
+    const [view] = chrome.extension.getViews({ tabId: workTabId });
+    if (view?.sjaRun) return view.sjaRun(pageFuncName(func), args);
     const [res] = await chrome.scripting.executeScript({ target: { tabId: workTabId }, func, args });
     return res?.result;
   }
@@ -1055,6 +1058,41 @@ export function createAutopilot(emitToPanel) {
     return applied;
   }
 
+  // ---------- built-in application simulator (test the whole flow and see what was sent) ----------
+  async function runSandbox(searchProfile, quota) {
+    let applied = 0;
+    const url = chrome.runtime.getURL('sandbox/sandbox.html');
+    await openInWorkTab(url);
+    const cards = ((await onPage(sandboxJobs)) || []).filter((c) => c.open);
+    log('step', `المحاكي: ${cards.length} وظايف للتجربة — المخرجات تطلع في لوحة المراقبة على يسار الصفحة`);
+    for (const card of cards) {
+      checkStop();
+      const job = { id: card.id, url: `${url}#${card.id}`, title: card.title, company: card.company, site: 'sandbox' };
+      emit({ type: 'phase', text: `المحاكي: ${applied} من ${quota}` });
+      emit({ type: 'job', job });
+      stepper('analyze', 'active');
+      try {
+        const { analysis } = await send({ type: 'analyzeJob', job: { url: job.url, title: job.title, text: card.text } });
+        checkStop();
+        if (!verdictOk(job, analysis)) { stepper('analyze', 'skip', `${analysis.score}%`); continue; }
+        showJob(job, analysis);
+        const pdf = await tailoredPdf(job, card.text);
+        const opened = await onPage(sandboxOpenApply, [card.id]);
+        if (!opened?.ok) { skipJob(job, 'ما انفتح نموذج التقديم'); continue; }
+        await sleep(500);
+        stepper('open', 'done');
+        if ((await applyLoop(job, analysis, { siteId: 'sandbox', pdf, boardName: 'المحاكي' })) === 'applied') {
+          if (++applied >= quota) return applied;
+        }
+      } catch (err) {
+        if (err instanceof Stopped) throw err;
+        bump('skipped');
+        log('error', `${job.title}: ${err.message}`);
+      }
+    }
+    return applied;
+  }
+
   // ---------- official company career sites (web search, trust is mandatory) ----------
   async function runCompanies(searchProfile, quota) {
     let applied = 0;
@@ -1138,7 +1176,7 @@ export function createAutopilot(emitToPanel) {
     };
   }
 
-  const SITE_RUNNERS = { bayt: runBayt, jadarat: runJadarat, linkedin: runLinkedIn };
+  const SITE_RUNNERS = { bayt: runBayt, jadarat: runJadarat, linkedin: runLinkedIn, sandbox: runSandbox };
   const SITE_START = { bayt: 'https://www.bayt.com/en/saudi-arabia/jobs/', jadarat: jadarat.LISTING_URL, linkedin: 'https://www.linkedin.com/jobs/' };
 
   // ---------- the profile tool on its own: sign in, then review the CV / professional file ----------
@@ -1177,7 +1215,7 @@ export function createAutopilot(emitToPanel) {
     for (const k of Object.keys(loginCache)) delete loginCache[k];
     for (const s of sites) {
       checkStop();
-      if (!s.custom) await ensureLoggedIn(s.id, SITE_START[s.id]);
+      if (!s.custom && s.id !== 'sandbox') await ensureLoggedIn(s.id, SITE_START[s.id]);
     }
     // 2) First visit to a site with a CV / professional file: OFFER the profile tool once.
     for (const s of sites) {
@@ -1216,7 +1254,8 @@ export function createAutopilot(emitToPanel) {
       await runSite(s.id, s.quota, runnerFor(s));
     }
     // Anything the sites couldn't fill comes from official company career sites.
-    if (plan.companySites !== false && total < target) {
+    // (A test run on the simulator alone doesn't go on to real company sites.)
+    if (plan.companySites !== false && total < target && sites.some((x) => x.id !== 'sandbox')) {
       // Finding company career sites needs live web search (a Claude feature); free mode skips it.
       const s = await getSettings();
       if (s.engine !== 'claude' && !s.apiKey) log('step', 'مواقع الشركات الرسمية تحتاج بحث في النت (Claude) — تخطيناها في الوضع المجاني');
