@@ -1177,6 +1177,7 @@ ${(snapshot.text || '').slice(0, 600)}`);
           if (!details?.ok) {
             stepper('analyze', 'skip', 'ما انفتحت');
             log('skipped', `${job.title} — ما انفتحت صفحة تفاصيل الوظيفة، بجربها مرة ثانية في التشغيلة الجاية`);
+            debugLog('run', { type: 'jadarat-details-failed', job: job.title, url: details?.url, seen: details?.seen });
             continue; // technical: not remembered as unsuitable
           }
           // The listing can reorder between searches; make sure we opened the same job.

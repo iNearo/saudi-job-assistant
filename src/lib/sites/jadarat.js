@@ -85,7 +85,7 @@ export async function readDetails() {
   // The URL and breadcrumb ("تفاصيل الوظيفة") change before the content: wait for the ad's own description.
   const onDetails = () => /JobDetails/i.test(location.pathname) && /الوصف الوظيفي/.test(document.body.innerText);
   for (let i = 0; i < 30 && !onDetails(); i++) await sleep(500);
-  if (!onDetails()) return { ok: false, url: location.href };
+  if (!onDetails()) return { ok: false, url: location.href, seen: document.body.innerText.replace(/s+/g, ' ').slice(0, 300) }; // what was there instead (debug log)
   // The page also lists the employer's other jobs as cards: leave them out, or the ad reads like a list.
   let raw = document.body.innerText;
   for (const card of document.querySelectorAll('.job-card')) raw = raw.replace(card.innerText, '');
