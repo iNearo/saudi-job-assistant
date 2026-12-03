@@ -81,15 +81,21 @@ async function initSettings() {
     $('local-size').textContent = `الحجم المستخدم على جهازك: ${m ? m.label.split('(')[0].trim() : '—'} — نختاره تلقائياً.`;
   };
   showSize();
-  $('engine').value = ['gemini', 'claude', 'local', 'custom'].includes(s.engine) ? s.engine : 'gemini';
+  // Two choices: an API (provider: Gemini / Claude / any other) or the built-in model.
+  $('engine-kind').value = s.engine === 'local' ? 'local' : 'api';
+  $('engine').value = ['gemini', 'claude', 'custom'].includes(s.engine) ? s.engine : 'gemini';
   const showEngine = () => {
-    const e = $('engine').value;
+    const e = engineValue();
+    $('api-box').hidden = e === 'local';
     $('gemini-box').hidden = e !== 'gemini';
+    $('claude-box').hidden = e !== 'claude';
     $('custom-box').hidden = e !== 'custom';
     $('local-card').classList.toggle('engine-off', e !== 'local'); // a class: tabs and the wizard drive [hidden] on cards
   };
   showEngine();
-  $('engine').addEventListener('change', async () => { showEngine(); await saveSettings({ engine: $('engine').value }); });
+  const onEngine = async () => { showEngine(); await saveSettings({ engine: engineValue() }); };
+  $('engine-kind').addEventListener('change', onEngine);
+  $('engine').addEventListener('change', onEngine);
   // Bring your own API: paste a link (and key), we recognise the provider and list its models.
   $('custom-url').value = s.customUrl || '';
   $('custom-key').value = s.customKey || '';
@@ -114,14 +120,14 @@ async function initSettings() {
       if (found.kind === 'claude') {
         await saveSettings({ engine: 'claude', apiKey: key || s.apiKey });
         $('api-key').value = key || $('api-key').value;
-        $('engine').value = 'claude'; showEngine();
+        $('engine-kind').value = 'api'; $('engine').value = 'claude'; showEngine();
         setStatus($('settings-status'), 'هذا رابط Claude — حطيت المفتاح في خانة Claude ✓', 'ok');
         return;
       }
       if (found.kind === 'gemini') {
         await saveSettings({ engine: 'gemini', geminiKey: key || s.geminiKey });
         $('gemini-key').value = key || $('gemini-key').value;
-        $('engine').value = 'gemini'; showEngine();
+        $('engine-kind').value = 'api'; $('engine').value = 'gemini'; showEngine();
         setStatus($('gemini-status'), 'هذا Gemini — حطيت المفتاح في خانته ✓', 'ok');
         return;
       }
@@ -851,12 +857,15 @@ function showStep(n) {
   window.scrollTo({ top: 0 });
 }
 
+// 'local', or the chosen API provider: 'gemini' | 'claude' | 'custom' (= settings.engine).
+function engineValue() { return $('engine-kind').value === 'local' ? 'local' : $('engine').value; }
+
 // Each step's "Next" checks that its part is done.
 async function canLeaveStep(n) {
   if (n === 1) {
     // Free modes: the built-in model needs no key; Gemini needs its free key.
-    if ($('engine').value === 'local' && !$('api-key').value.trim()) { await saveSettings({ engine: 'local' }); return true; }
-    if ($('engine').value === 'custom') {
+    if (engineValue() === 'local') { await saveSettings({ engine: 'local' }); return true; }
+    if (engineValue() === 'custom') {
       const model = $('custom-model').value.trim();
       if (!model) { setStatus($('wiz-hint'), 'الصق رابط الـ API واضغط "تعرّف"، وبعدها اختر النموذج.', 'err'); return false; }
       await saveSettings({ customModel: model, engine: 'custom' });
@@ -864,7 +873,7 @@ async function canLeaveStep(n) {
       try { await send({ type: 'testCustom' }); } catch (err) { setStatus($('wiz-hint'), err.message, 'err'); return false; }
       return true;
     }
-    if ($('engine').value === 'gemini') {
+    if (engineValue() === 'gemini') {
       const gk = $('gemini-key').value.trim();
       if (!gk) { setStatus($('wiz-hint'), 'الصق مفتاح Gemini المجاني (من aistudio.google.com/apikey).', 'err'); return false; }
       await saveSettings({ geminiKey: gk, engine: 'gemini' });
@@ -873,8 +882,8 @@ async function canLeaveStep(n) {
       return true;
     }
     const key = $('api-key').value.trim();
-    if (!key) { setStatus($('wiz-hint'), 'الصق المفتاح، أو اختر "النموذج المدمج" المجاني.', 'err'); return false; }
-    await saveSettings({ apiKey: key, ...modelChoice(), fastMode: $('fast-mode').checked });
+    if (!key) { setStatus($('wiz-hint'), 'الصق مفتاح Claude، أو اختر Gemini المجاني.', 'err'); return false; }
+    await saveSettings({ engine: 'claude', apiKey: key, ...modelChoice(), fastMode: $('fast-mode').checked });
     setStatus($('wiz-hint'), 'نتأكد من المفتاح…');
     try { await send({ type: 'testConnection' }); } catch (err) { setStatus($('wiz-hint'), err.message, 'err'); return false; }
     return true;

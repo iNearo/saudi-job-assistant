@@ -37,15 +37,21 @@
   </nav>
 
   <main id="sections">
-    <!-- Engine: Gemini (free, online) by default -->
+    <!-- Engine: an API (Gemini free by default, Claude, or any provider) or the built-in model -->
     <section class="card" data-tab="api" data-step="1">
       <h2>المحرك</h2>
       <label>وش يشغّل الإضافة؟
+        <select id="engine-kind">
+          <option value="api">API — Gemini أو Claude أو أي مزوّد (مستحسن)</option>
+          <option value="local">النموذج المدمج — على جهازك بدون إنترنت</option>
+        </select>
+      </label>
+      <div id="api-box">
+      <label>المزوّد
         <select id="engine">
           <option value="gemini">Gemini من Google — مجاني (مستحسن)</option>
-          <option value="claude">Claude — بمفتاحك (الأدق، مدفوع)</option>
-          <option value="local">النموذج المدمج — على جهازك بدون إنترنت</option>
-          <option value="custom">API ثاني — الصق رابطه ونتعرّف عليه</option>
+          <option value="claude">Claude من Anthropic — بمفتاحك (الأدق، مدفوع)</option>
+          <option value="custom">مزوّد ثاني — الصق رابطه ونتعرّف عليه</option>
         </select>
       </label>
       <div id="custom-box" hidden>
@@ -85,28 +91,26 @@
           <span id="gemini-status" class="status" role="status" aria-live="polite"></span>
         </div>
       </div>
-    </section>
-
-    <!-- Claude API -->
-    <section class="card" data-tab="api" data-step="1" id="claude-card">
-      <h2>مفتاح Claude API <span class="muted small">(اختياري — للبحث عن مواقع الشركات)</span></h2>
-      <p class="muted small">تحصله من console.anthropic.com ← API Keys (اختر "Somewhere else"). الاستخدام يُحسب على حسابك.</p>
-      <label>المفتاح
-        <input id="api-key" type="password" dir="ltr" autocomplete="off" spellcheck="false" placeholder="sk-ant-..." />
-      </label>
-      <div class="grid">
-        <label>النموذج
-          <select id="model"></select>
+      <div id="claude-box" hidden>
+        <p class="muted small">تحصله من console.anthropic.com ← API Keys (اختر "Somewhere else"). الاستخدام يُحسب على حسابك.</p>
+        <label>المفتاح
+          <input id="api-key" type="password" dir="ltr" autocomplete="off" spellcheck="false" placeholder="sk-ant-..." />
         </label>
-        <label class="inline align-end">
-          <input id="fast-mode" type="checkbox" /> سرعة عالية (Opus فقط — تكلفته الضعف)
-        </label>
+        <div class="grid">
+          <label>النموذج
+            <select id="model"></select>
+          </label>
+          <label class="inline align-end">
+            <input id="fast-mode" type="checkbox" /> سرعة عالية (Opus فقط — تكلفته الضعف)
+          </label>
+        </div>
+        <p id="auto-hint" class="muted small">تلقائي: تعبئة النماذج على Haiku، والتحليل والسيرة المفصّلة والتحقق من الشركات على Sonnet، وقراءة سيرتك على Opus. إذا علقت خطوة أو كان التحليل على الحد، تنعاد بالنموذج الأقوى.</p>
+        <div class="row">
+          <button id="save-settings">حفظ</button>
+          <button id="test-connection" class="ghost">اختبار الاتصال</button>
+          <span id="settings-status" class="status" role="status"></span>
+        </div>
       </div>
-      <p id="auto-hint" class="muted small">تلقائي: تعبئة النماذج على Haiku، والتحليل والسيرة المفصّلة والتحقق من الشركات على Sonnet، وقراءة سيرتك على Opus. إذا علقت خطوة أو كان التحليل على الحد، تنعاد بالنموذج الأقوى.</p>
-      <div class="row">
-        <button id="save-settings">حفظ</button>
-        <button id="test-connection" class="ghost">اختبار الاتصال</button>
-        <span id="settings-status" class="status" role="status"></span>
       </div>
     </section>
 
