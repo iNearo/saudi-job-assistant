@@ -75,10 +75,10 @@
       </div>
     </section>
 
-    <!-- Built-in model (experimental) — parked (no data-tab = never shown) until the model is trained. -->
-    <section class="card" hidden>
-      <h2>النموذج المدمج <span class="muted small">(تجريبي — مجاني وبدون مفتاح)</span></h2>
-      <p class="muted small">يشتغل على كرت الشاشة في جهازك، وينزل مرة وحدة بس (1–4GB). حالياً يسوي التحليل والتعبئة والسيرة المفصّلة. قراءة الملفات والتحقق من الشركات تحتاج Claude لين نكمّلها. إذا عندك مفتاح، Claude يتدخل لما يعلق.</p>
+    <!-- Built-in model: free, runs on the user's GPU (WebLLM, models hosted on Hugging Face by mlc-ai). -->
+    <section class="card" data-tab="api">
+      <h2>النموذج المدمج <span class="muted small">(مجاني — بدون مفتاح)</span></h2>
+      <p class="muted small">Qwen 3.5 يشتغل على كرت الشاشة في جهازك، وينزل مرة وحدة بس من Hugging Face. يسوي التحليل وفرز الوظايف وتعبئة النماذج والسيرة المفصّلة. نبدأ بالأدق (4B)، وإذا جهازك ما تحمّله ننزل تلقائياً لحجم أصغر. قراءة ملفات PDF والتحقق من الشركات تحتاج مفتاح Claude، وإذا عندك مفتاح يتدخل Claude لما يعلق النموذج.</p>
       <div class="grid">
         <label>المحرك
           <select id="engine">
@@ -95,6 +95,7 @@
         <span id="local-status" class="status" role="status" aria-live="polite"></span>
       </div>
 
+      <div hidden><!-- training-data collection: parked (no training planned) -->
       <h3>بيانات تدريب النموذج</h3>
       <label class="inline option">
         <input id="collect-training" type="checkbox" />
@@ -104,6 +105,7 @@
         <button id="export-training" class="ghost">صدّر الأمثلة (JSONL)</button>
         <button id="clear-training" class="ghost">امسح الأمثلة</button>
         <span id="training-status" class="status" role="status"></span>
+      </div>
       </div>
     </section>
 

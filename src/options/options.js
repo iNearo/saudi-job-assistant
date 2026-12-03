@@ -62,8 +62,6 @@ async function initSettings() {
   const showAutoHint = () => { $('auto-hint').hidden = select.value !== 'auto'; };
   showAutoHint();
   select.addEventListener('change', async () => { showAutoHint(); await saveSettings(modelChoice()); });
-  // Built-in model is parked until it is trained: always use Claude for now.
-  if (s.engine === 'local') await saveSettings({ engine: 'claude' });
   $('api-key').value = s.apiKey;
   $('fast-mode').checked = s.fastMode === true;
   $('fast-mode').addEventListener('change', () => saveSettings({ fastMode: $('fast-mode').checked }));
@@ -92,7 +90,14 @@ async function initSettings() {
     try {
       const r = await send({ type: 'testLocal', modelId: localSel.value });
       const right = /jeddah/i.test(r.data?.city || '') && r.data?.isEngineering === true;
-      setStatus($('local-status'), `${right ? 'شغال ✓' : 'اشتغل بس جوابه غلط ✗'} — رد خلال ${(r.ms / 1000).toFixed(1)} ث: ${JSON.stringify(r.data)}`, right ? 'ok' : 'err');
+      // The device may have needed a smaller size: show and keep the one that actually ran.
+      const used = LOCAL_MODELS.find((m) => m.id === r.modelId);
+      if (r.modelId && r.modelId !== localSel.value) {
+        localSel.value = r.modelId;
+        await saveSettings({ localModel: r.modelId });
+      }
+      const size = used ? ` (${used.label.split('(')[0].trim()})` : '';
+      setStatus($('local-status'), `${right ? 'شغال ✓' : 'اشتغل بس جوابه غلط ✗'}${size} — رد خلال ${(r.ms / 1000).toFixed(1)} ث: ${JSON.stringify(r.data)}`, right ? 'ok' : 'err');
     } catch (err) {
       setStatus($('local-status'), err.message, 'err');
     } finally {

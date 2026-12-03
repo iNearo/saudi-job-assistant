@@ -21,10 +21,10 @@ const TRAINED = TRAINED_HF_USER ? [
 
 export const LOCAL_MODELS = [
   ...TRAINED,
-  { id: 'Qwen3.5-2B-q4f16_1-MLC', label: 'Qwen 3.5 — 2B (مستحسن، يحتاج كرت شاشة ~2.3GB)', ctx: 8192, out: 3072 },
+  { id: 'Qwen3.5-4B-q4f16_1-MLC', label: 'Qwen 3.5 — 4B (الأدق — افتراضي، يحتاج كرت ~4GB)', ctx: 8192, out: 3072, smaller: 'Qwen3.5-2B-q4f16_1-MLC' },
+  { id: 'Qwen3.5-2B-q4f16_1-MLC', label: 'Qwen 3.5 — 2B (متوازن، ~2.3GB)', ctx: 8192, out: 3072, smaller: 'Qwen3.5-0.8B-q4f16_1-MLC' },
   { id: 'Qwen3.5-0.8B-q4f16_1-MLC', label: 'Qwen 3.5 — 0.8B (للأجهزة الضعيفة، ~1.6GB)', ctx: 4096, out: 1536 },
   { id: 'Qwen2.5-0.5B-Instruct-q4f16_1-MLC', label: 'Qwen 2.5 — 0.5B (الأخف، ~1GB — أقل دقة)', ctx: 4096, out: 1536 },
-  { id: 'Qwen3.5-4B-q4f16_1-MLC', label: 'Qwen 3.5 — 4B (الأدق، يحتاج ~3.9GB)', ctx: 8192, out: 3072 },
 ];
 export const DEFAULT_LOCAL_MODEL = LOCAL_MODELS[0].id;
 const specFor = (id) => LOCAL_MODELS.find((m) => m.id === id) || { ctx: 4096, out: 1536 };
@@ -69,8 +69,9 @@ async function call(msg) {
   if (!res?.ok) {
     const e = String(res?.error || 'unknown');
     if (e.includes('NO_WEBGPU')) throw new UserFacingError('جهازك أو متصفحك ما يدعم WebGPU — النموذج المدمج ما يشتغل هنا. استخدم Claude من الإعدادات.');
-    if (/DEVICE_REMOVED|DEVICE_HUNG|requestDevice/i.test(e)) throw new UserFacingError('كرت الشاشة توقف (غالباً ذاكرته ما كفّت في المحاولة السابقة). سكّر Chrome كامل وافتحه من جديد وجرّب. لو تكرر: حدّث تعريف كرت الشاشة، أو الكرت ما يتحمل النموذج — استخدم Claude.');
-    if (/out of memory|OOM|allocate|device lost/i.test(e)) throw new UserFacingError('ذاكرة كرت الشاشة ما تكفي لهذا النموذج. اختر نموذج أصغر من الإعدادات.');
+    const tooBig = (message) => Object.assign(new UserFacingError(message), { tooBig: true }); // caller may step down a size
+    if (/DEVICE_REMOVED|DEVICE_HUNG|requestDevice/i.test(e)) throw tooBig('كرت الشاشة توقف (غالباً ذاكرته ما كفّت). سكّر Chrome كامل وافتحه من جديد وجرّب، أو استخدم نموذج أصغر أو Claude.');
+    if (/out of memory|OOM|allocate|device lost|exceeds|maxBufferSize|maxStorageBufferBindingSize/i.test(e)) throw tooBig('ذاكرة كرت الشاشة ما تكفي حتى لأصغر نموذج. استخدم Claude من الإعدادات.');
     if (/fetch|network|Failed to fetch/i.test(e)) throw new UserFacingError('ما قدرنا ننزّل النموذج المدمج. تأكد من الإنترنت (التنزيل مرة وحدة بس).');
     throw new UserFacingError(`خطأ في النموذج المدمج: ${e}`);
   }
@@ -95,7 +96,26 @@ export function parseJson(text) {
   return null;
 }
 
-export async function localStructured({ model, system, content, schema }) {
+// Too big for this device -> remember the next smaller size and use it from now on (4B -> 2B -> 0.8B).
+async function stepDown(modelId) {
+  const smaller = specFor(modelId).smaller;
+  if (!smaller) return '';
+  const { settings = {} } = await chrome.storage.local.get('settings');
+  await chrome.storage.local.set({ settings: { ...settings, localModel: smaller } });
+  return smaller;
+}
+
+export async function localStructured(args) {
+  try {
+    return await localStructuredOnce(args);
+  } catch (err) {
+    const smaller = err?.tooBig ? await stepDown(args.model.slice(LOCAL_PREFIX.length)) : '';
+    if (!smaller) throw err;
+    return localStructured({ ...args, model: LOCAL_PREFIX + smaller });
+  }
+}
+
+async function localStructuredOnce({ model, system, content, schema }) {
   const modelId = model.slice(LOCAL_PREFIX.length);
   const spec = specFor(modelId);
   const suffix = 'Reply with JSON only, matching the required schema.';
@@ -115,7 +135,14 @@ export async function localStructured({ model, system, content, schema }) {
 
 /** Download (first time) + load the model, then run one small Arabic test. */
 export async function testLocal(modelId) {
-  await call({ type: 'localLoad', modelId });
+  // Load the chosen size; if the device can't hold it, step down until one fits.
+  for (;;) {
+    try { await call({ type: 'localLoad', modelId }); break; } catch (err) {
+      const smaller = err?.tooBig ? await stepDown(modelId) : '';
+      if (!smaller) throw err;
+      modelId = smaller;
+    }
+  }
   const schema = {
     type: 'object',
     properties: { city: { type: 'string' }, isEngineering: { type: 'boolean' } },
@@ -129,5 +156,5 @@ export async function testLocal(modelId) {
     content: 'إعلان: مطلوب مهندس كهرباء للعمل في مدينة جدة، خبرة 3 سنوات. استخرج المدينة (بالإنجليزي) وهل الوظيفة هندسية.',
     schema,
   });
-  return { data, ms: Date.now() - t0 };
+  return { data, ms: Date.now() - t0, modelId };
 }

@@ -23,9 +23,8 @@ export const TASK_TIER = {
   applyStep: 'light',           // escalates to top when stuck
 };
 
-// The built-in model is parked until our trained model ships (training/colab.ipynb). Flip to re-enable
-// (and give its settings card back its data-tab="api" in options.html).
-const LOCAL_ENABLED = false;
+// Built-in model on/off (the ready Qwen 3.5 models from WebLLM / Hugging Face).
+const LOCAL_ENABLED = true;
 
 // Tasks the built-in model can't do yet: reading files (PDF/images) and live web research.
 const NEEDS_CLAUDE = new Set(['extractProfile', 'extractAddress', 'extractEducationDoc', 'findCompanyJobs', 'verifyEmployer']);
