@@ -19,6 +19,7 @@
     "https://generativelanguage.googleapis.com/*"
   ],
   "optional_host_permissions": [
+    "<all_urls>",
     "https://*/*",
     "http://localhost/*",
     "http://127.0.0.1/*"

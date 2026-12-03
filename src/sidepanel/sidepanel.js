@@ -94,7 +94,8 @@ chrome.tabs.onUpdated.addListener((_id, info, tab) => {
 
 // ---------- analyze ----------
 // Optional host access, asked once. Pages are only read when the user clicks a button.
-const SITE_ACCESS = { origins: ['https://*/*'] };
+// <all_urls> (not just https://*/*): the screenshot the agent sees with (captureVisibleTab) requires it.
+const SITE_ACCESS = { origins: ['<all_urls>'] };
 
 async function analyze(force = false) {
   const btn = $('btn-analyze');
