@@ -26,13 +26,13 @@ export const LOCAL_MODELS = [
   { id: 'Qwen3.5-0.8B-q4f16_1-MLC', label: 'Qwen 3.5 — 0.8B (للأجهزة المتوسطة، ~1.6GB)', ctx: 4096, out: 1536, smaller: 'Qwen3-0.6B-q4f16_1-MLC' },
   // Lightest that still reads Arabic well and keeps to JSON: ~0.4GB download, ~1.4GB GPU memory, fastest.
   { id: 'Qwen3-0.6B-q4f16_1-MLC', label: 'Qwen 3 — 0.6B (خفيف وسريع — للأجهزة الضعيفة، ~1.4GB)', ctx: 4096, out: 1536, smaller: 'Qwen2.5-0.5B-Instruct-q4f16_1-MLC' },
-  { id: 'Qwen2.5-0.5B-Instruct-q4f16_1-MLC', label: 'Qwen 2.5 — 0.5B (~1GB — أقل دقة)', ctx: 4096, out: 1536, smaller: 'Llama-3.2-1B-Instruct-q4f16_1-MLC' },
-  // Not Qwen, and lighter on graphics memory:
-  { id: 'Llama-3.2-1B-Instruct-q4f16_1-MLC', label: 'Llama 3.2 — 1B من Meta (خفيف، ~0.9GB — يفهم العربي بشكل مقبول)', ctx: 4096, out: 1536, smaller: 'gemma3-1b-it-q4f16_1-MLC' },
-  { id: 'gemma3-1b-it-q4f16_1-MLC', label: 'Gemma 3 — 1B من Google (أخف، ~0.7GB — يحتاج كرت يدعم f16)', ctx: 4096, out: 1536, smaller: 'SmolLM2-360M-Instruct-q4f16_1-MLC' },
-  { id: 'SmolLM2-360M-Instruct-q4f16_1-MLC', label: 'SmolLM2 — 360M (الأخف جداً، ~0.4GB — إنجليزي بس، دقته ضعيفة)', ctx: 4096, out: 1536 },
+  { id: 'Qwen2.5-0.5B-Instruct-q4f16_1-MLC', label: 'Qwen 2.5 — 0.5B (~1GB — أقل دقة)', ctx: 4096, out: 1536 },
 ];
+// One built-in model (Qwen — the best at Arabic among those that run in a browser); the user doesn't
+// pick a size: we start with the most accurate and step down automatically to what the device holds.
 export const DEFAULT_LOCAL_MODEL = LOCAL_MODELS[0].id;
+/** The saved size if it's still offered, else the default (older versions offered other models). */
+export const localModelId = (saved) => (LOCAL_MODELS.some((m) => m.id === saved) ? saved : DEFAULT_LOCAL_MODEL);
 const specFor = (id) => LOCAL_MODELS.find((m) => m.id === id) || { ctx: 4096, out: 1536 };
 
 // Rough token estimate that errs high (Arabic ≈ 2.5 chars/token, English ≈ 4).

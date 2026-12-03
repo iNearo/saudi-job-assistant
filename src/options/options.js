@@ -8,7 +8,7 @@ import {
   EXPERIENCE_FIELDS, EDUCATION_FIELDS, CERTIFICATION_FIELDS, ADDRESS_FIELDS, SENIORITY_LEVELS,
   DEFAULT_DAILY_LIMIT,
 } from '../lib/profile-schema.js';
-import { LOCAL_MODELS, DEFAULT_LOCAL_MODEL } from '../lib/local-model.js';
+import { LOCAL_MODELS, localModelId } from '../lib/local-model.js';
 import { detectProvider } from '../lib/openai-compat.js';
 import { pdfToText } from '../lib/pdf-text.js';
 import { countInputs, allInputs, clearInputs } from '../lib/training-store.js';
@@ -75,7 +75,12 @@ async function initSettings() {
 
   // Built-in model
   const localSel = $('local-model');
-  for (const m of LOCAL_MODELS) localSel.add(new Option(m.label, m.id, false, m.id === (s.localModel || DEFAULT_LOCAL_MODEL)));
+  for (const m of LOCAL_MODELS) localSel.add(new Option(m.label, m.id, false, m.id === localModelId(s.localModel)));
+  const showSize = () => {
+    const m = LOCAL_MODELS.find((x) => x.id === localSel.value);
+    $('local-size').textContent = `الحجم المستخدم على جهازك: ${m ? m.label.split('(')[0].trim() : '—'} — نختاره تلقائياً.`;
+  };
+  showSize();
   $('engine').value = ['gemini', 'claude', 'local', 'custom'].includes(s.engine) ? s.engine : 'gemini';
   const showEngine = () => {
     const e = $('engine').value;
@@ -196,6 +201,7 @@ async function initSettings() {
         localSel.value = r.modelId;
         await saveSettings({ localModel: r.modelId });
       }
+      showSize();
       const size = used ? ` (${used.label.split('(')[0].trim()})` : '';
       setStatus($('local-status'), `${right ? 'شغال ✓' : 'اشتغل بس جوابه غلط ✗'}${size} — رد خلال ${(r.ms / 1000).toFixed(1)} ث: ${JSON.stringify(r.data)}`, right ? 'ok' : 'err');
     } catch (err) {

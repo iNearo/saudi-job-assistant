@@ -11,7 +11,7 @@ import {
 } from '../lib/storage.js';
 import { modelFor } from '../lib/models.js';
 import { MIN_APPLY_SCORE } from '../lib/fit.js';
-import { testLocal, DEFAULT_LOCAL_MODEL, isLocal } from '../lib/local-model.js';
+import { testLocal, localModelId, isLocal } from '../lib/local-model.js';
 import { testGemini } from '../lib/gemini.js';
 import { isCustom, detectProvider, listModels, customStructured } from '../lib/openai-compat.js';
 
@@ -135,7 +135,7 @@ const handlers = {
   // Built-in model: download (first time), load on the GPU, run a small Arabic test.
   testLocal: async ({ modelId }) => {
     const s = await getSettings();
-    const r = await testLocal(modelId || s.localModel || DEFAULT_LOCAL_MODEL);
+    const r = await testLocal(localModelId(modelId || s.localModel));
     return { ok: true, ...r };
   },
 

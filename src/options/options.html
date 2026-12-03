@@ -129,11 +129,9 @@
     <section class="card" data-tab="api" data-step="1" id="local-card">
       <h2>النموذج المدمج <span class="muted small">(مجاني — بدون مفتاح)</span></h2>
       <p class="muted small">Qwen 3.5 يشتغل على كرت الشاشة في جهازك، وينزل مرة وحدة بس من Hugging Face. يسوي التحليل وفرز الوظايف وتعبئة النماذج والسيرة المفصّلة. نبدأ بالأدق (4B)، وإذا جهازك ما تحمّله ننزل تلقائياً لحجم أصغر. يقرأ ملفات PDF النصية، والبحث في النت تسويه الأداة في متصفحك وتعطيه النتائج. وإذا عندك مفتاح Claude يتدخل لما يعلق النموذج.</p>
-      <div class="grid">
-        <label>النموذج المدمج
-          <select id="local-model"></select>
-        </label>
-      </div>
+      <!-- one model: the size is chosen automatically (the select stays hidden, holding the current size) -->
+      <select id="local-model" hidden></select>
+      <p id="local-size" class="muted small"></p>
       <div class="row">
         <button id="test-local" class="ghost">نزّله وجرّبه</button>
         <span id="local-status" class="status" role="status" aria-live="polite"></span>

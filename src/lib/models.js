@@ -4,7 +4,7 @@
 //   mid   = Sonnet 5.5  — moderate judgement at volume (fit analysis, document reading)
 //   top   = user's model — one-off or high-stakes (CV extraction, tailored resume, trust checks)
 
-import { DEFAULT_LOCAL_MODEL } from './local-model.js';
+import { localModelId } from './local-model.js';
 import { GEMINI_STRONG, GEMINI_LIGHT } from './gemini.js';
 
 const RANK ={ 'claude-haiku-5-5': 0, 'claude-sonnet-5-5': 1, 'claude-opus-5-5': 2 };
@@ -55,7 +55,7 @@ export function modelFor(settings, task, { strong = false } = {}) {
     const hasClaude = !!settings.apiKey;
     if (NEEDS_CLAUDE.has(task)) return hasClaude ? top : null;
     if (strong && hasClaude) return top; // Claude, when available, is the safety net
-    return `local:${settings.localModel || DEFAULT_LOCAL_MODEL}`;
+    return `local:${localModelId(settings.localModel)}`;
   }
   if (settings.autoRoute === false || strong) return top;
   const tier = TASK_TIER[task] || 'top';
