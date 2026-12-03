@@ -322,7 +322,7 @@ const handlers = {
 
   // Autopilot: one decision on an application page. Hard safety rules are
   // enforced here in code, regardless of what the model returns.
-  applyStep: async ({ job, history, snapshot, fields, strong }) => {
+  applyStep: async ({ job, history, snapshot, fields, strong, screenshot }) => {
     // Login pages are handled by the side panel in code; here we only let a sign-up page
     // through once the system has filled its password boxes.
     if (snapshot.hasCaptcha || (snapshot.hasPassword && !(snapshot.isSignup && snapshot.passwordsFilled))) {
@@ -337,7 +337,7 @@ const handlers = {
     const { apiKey, model, fast, routed } = await cfg('applyStep', { strong });
     const [profile, searchProfile] = await Promise.all([getProfile(), getSearchProfile()]);
     const answers = await getAnswers();
-    const { data, usage } = await decideApplyStep({ apiKey, model, fast, profile, searchProfile, answers, job, history, snapshot, fields });
+    const { data, usage } = await decideApplyStep({ apiKey, model, fast, profile, searchProfile, answers, job, history, snapshot, fields, screenshot: textOnly(model) ? '' : screenshot });
 
     const FORBIDDEN = /log ?out|sign ?out|delete|withdraw|remove|unapply|un-apply|pay|password|copy|share|print|تسجيل الخروج|خروج|حذف|سحب|إلغاء التقديم|دفع|نسخ|مشاركة|طباعة/i;
     const btn = snapshot.buttons.find((b) => b.id === data.clickButton);

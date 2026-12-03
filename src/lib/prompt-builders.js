@@ -61,7 +61,7 @@ export const fillRequest = ({ profile, searchProfile, form }) => ({
   ],
 });
 
-export const applyStepRequest = ({ profile, searchProfile, answers = [], job, history, snapshot, fields }) => ({
+export const applyStepRequest = ({ profile, searchProfile, answers = [], job, history, snapshot, fields, screenshot }) => ({
   system: APPLY_STEP_SYSTEM,
   schema: APPLY_STEP_SCHEMA,
   content: [
@@ -71,6 +71,8 @@ export const applyStepRequest = ({ profile, searchProfile, answers = [], job, hi
       type: 'text',
       text: `<page url="${snapshot.url}" title="${snapshot.title}" page_flags="sign_up=${!!snapshot.isSignup} passwords_filled_by_system=${!!snapshot.passwordsFilled} has_captcha=${snapshot.hasCaptcha}">\n<text>${snapshot.text}</text>\n<fields>${JSON.stringify(fields)}</fields>\n<buttons>${JSON.stringify(snapshot.buttons)}</buttons>\n<file_inputs>${JSON.stringify(snapshot.fileInputs)}</file_inputs>\n</page>`,
     },
+    // "Eyes": what the page looks like, buttons labelled with their ids (Gemini / Claude only).
+    ...(screenshot ? [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: screenshot } }] : []),
   ],
 });
 

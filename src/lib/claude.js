@@ -268,10 +268,10 @@ export async function planFormFill({ apiKey, model, fast, profile, searchProfile
 // ---------- Autopilot: decide the next step on an application page ----------
 
 
-export async function decideApplyStep({ apiKey, model, fast, profile, searchProfile, answers = [], job, history, snapshot, fields }) {
+export async function decideApplyStep({ apiKey, model, fast, profile, searchProfile, answers = [], job, history, snapshot, fields, screenshot }) {
   return structuredCall({
     apiKey, model, fast, effort: 'low',
-    ...applyStepRequest({ profile, searchProfile, answers, job, history, snapshot, fields }),
+    ...applyStepRequest({ profile, searchProfile, answers, job, history, snapshot, fields, screenshot }),
   });
 }
 

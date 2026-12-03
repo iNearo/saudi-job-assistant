@@ -58,3 +58,40 @@ export function scrollToMain() {
   target.scrollIntoView({ block: 'start', behavior: 'smooth' });
   setTimeout(() => window.scrollBy({ top: -80, behavior: 'smooth' }), 400); // room under sticky headers
 }
+
+/**
+ * "Eyes": put a small yellow badge with its id (b1, b2…) on every button/link the agent may click,
+ * so a screenshot shows the model which id is which. show=false removes them (and brings the bar back).
+ * Self-contained: executeScript serializes only this function.
+ */
+export function markButtons(show) {
+  const LAYER = 'sja-marks';
+  document.getElementById(LAYER)?.remove();
+  const bar = document.getElementById('sja-activity');
+  if (!show) { if (bar) bar.style.visibility = ''; return 0; }
+  if (bar) bar.style.visibility = 'hidden'; // keep the screenshot clean
+  const layer = document.createElement('div');
+  layer.id = LAYER;
+  Object.assign(layer.style, { position: 'fixed', inset: '0', pointerEvents: 'none', zIndex: '2147483646' });
+  let n = 0;
+  for (const el of document.querySelectorAll('[data-sja-btn]')) {
+    const r = el.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2 || r.bottom < 0 || r.top > innerHeight || r.right < 0 || r.left > innerWidth) continue;
+    const box = document.createElement('div');
+    Object.assign(box.style, {
+      position: 'fixed', left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px`,
+      outline: '2px solid #facc15', borderRadius: '4px',
+    });
+    const tag = document.createElement('span');
+    tag.textContent = el.getAttribute('data-sja-btn');
+    Object.assign(tag.style, {
+      position: 'absolute', top: '-9px', left: '-6px', background: '#facc15', color: '#000', direction: 'ltr',
+      font: '700 11px/1.2 system-ui, sans-serif', padding: '1px 4px', borderRadius: '4px',
+    });
+    box.append(tag);
+    layer.append(box);
+    n++;
+  }
+  document.documentElement.append(layer);
+  return n;
+}

@@ -16,7 +16,7 @@ import { collectFormFields, applyFormFill } from '../content/form-fill.js';
 import { snapshotPage, clickButton, uploadFile, loginWithCredentials, fillNewPassword, loginState, findProfileLink, collectJobLinks, findNextPage, findSearchTemplate } from '../content/page-agent.js';
 import { getCredential, saveCredential, generatePassword, siteKey } from '../lib/vault.js';
 import { MIN_APPLY_SCORE } from '../lib/fit.js';
-import { showActivity, highlightTarget, scrollToMain } from '../content/activity-overlay.js';
+import { showActivity, highlightTarget, scrollToMain, markButtons } from '../content/activity-overlay.js';
 import { pageFuncName, sandboxJobs, sandboxOpenApply } from '../content/page-funcs.js';
 import { searchUrl, verifyQueries, companyJobQueries, readSearchResults, formatNotes, JOB_BOARDS } from '../lib/web-search.js';
 
@@ -145,6 +145,29 @@ export function createAutopilot(emitToPanel) {
     if (view?.sjaRun) return view.sjaRun(pageFuncName(func), args);
     const [res] = await chrome.scripting.executeScript({ target: { tabId: workTabId }, func, args });
     return res?.result;
+  }
+
+  // ---------- eyes: a screenshot of the work tab, buttons labelled with their ids ----------
+  // Only for engines that see images (Gemini, Claude), and only when the work tab is the one on
+  // screen — never a picture of another tab the user switched to.
+  let lookWarned = false;
+  async function look() {
+    const { engine } = await getSettings();
+    if (engine !== 'gemini' && engine !== 'claude') return '';
+    try {
+      const tab = await chrome.tabs.get(workTabId);
+      if (!tab.active) return '';
+      await onPage(markButtons, [true]);
+      await sleep(120);
+      if (!(await chrome.tabs.get(workTabId)).active) return '';
+      const shot = await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'jpeg', quality: 60 });
+      return shot.split(',')[1] || '';
+    } catch {
+      if (!lookWarned) { lookWarned = true; log('step', 'ما قدرت أصوّر الصفحة — أكمل بقراءة نصها'); }
+      return '';
+    } finally {
+      await onPage(markButtons, [false]).catch(() => {});
+    }
   }
 
   // ---------- user pause (alert + wait) ----------
@@ -420,8 +443,10 @@ export function createAutopilot(emitToPanel) {
       }
 
       const form = await onPage(collectFormFields);
+      const screenshot = await look();
       const { step: s } = await send({
         type: 'applyStep',
+        screenshot,
         job: { title: job.title, company: job.company, url: job.url, ...(job.limited ? { privacy: 'limited' } : {}) },
         history,
         snapshot,

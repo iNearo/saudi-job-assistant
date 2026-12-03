@@ -88,6 +88,8 @@ Decide ONE step:
 
 missing: labels of required fields left empty because the fact isn't in the data (only with needs_user); otherwise [].
 
+Screenshot: when an image is attached, it is what the page looks like right now (the visible part). Every button/link you may click has a yellow box with its id (b1, b2, ...) — the same ids as in <buttons>. Use it to see which button actually opens or continues the application (e.g. the big "Apply" / "تقدم الآن" button, not a menu link), which fields are still empty, and any error message shown in red. Ids only come from the labels or <buttons>; never invent one.
+
 Profile / CV pages on the job site: if applying requires completing or updating the candidate's profile or CV on the site (e.g. "أكمل ملفك الشخصي", "استكمال السيرة الذاتية", "Complete your profile", or the profile/CV page itself is open), handle it yourself: click the button/link that opens it, fill the missing fields from the candidate data, click save (حفظ). When it is saved, set returnToJob true so the system reopens the job posting and you can press Apply again. Never ask the user to open or fill the profile.
 
 Account sign-up on an official company career site is allowed when the site requires it to apply: fill the non-password fields from the candidate data (email = profile email) and click the create/register button. Password fields are hidden from you and filled automatically by the system; page_flags tells you if they are already filled.
