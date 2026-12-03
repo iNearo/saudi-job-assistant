@@ -16,7 +16,7 @@ import { collectFormFields, applyFormFill } from '../content/form-fill.js';
 import { snapshotPage, clickButton, uploadFile, loginWithCredentials, fillNewPassword, loginState, findProfileLink, collectJobLinks, findNextPage, findSearchTemplate } from '../content/page-agent.js';
 import { getCredential, saveCredential, generatePassword, siteKey } from '../lib/vault.js';
 import { MIN_APPLY_SCORE } from '../lib/fit.js';
-import { showActivity, highlightTarget, scrollToMain, markButtons } from '../content/activity-overlay.js';
+import { showActivity, highlightTarget, scrollToMain, markButtons, pageHtml } from '../content/activity-overlay.js';
 import { pageFuncName, sandboxJobs, sandboxOpenApply } from '../content/page-funcs.js';
 import { searchUrl, verifyQueries, companyJobQueries, readSearchResults, formatNotes, JOB_BOARDS } from '../lib/web-search.js';
 
@@ -99,13 +99,37 @@ export function createAutopilot(emitToPanel) {
   }
 
   // Retries brief server hiccups (502/503/429); a 404 means "no such search page".
+  // A site that refuses background requests (403 — bot protection) is read the way a person does:
+  // the page is opened in the work tab and read from there, for the rest of the run.
+  const tabOnlyHosts = new Set();
   async function fetchHtml(url) {
+    const host = new URL(url).hostname;
+    if (tabOnlyHosts.has(host)) return htmlFromTab(url);
     for (let attempt = 0; ; attempt++) {
       const r = await fetch(url, { credentials: 'include' });
       if (r.ok) return r.text();
       if (r.status === 404) { const e = new Error('not-found'); e.notFound = true; throw e; }
       if ([429, 502, 503, 504].includes(r.status) && attempt < 2) { await sleep(1500 * (attempt + 1)); continue; }
+      if (r.status === 403 || r.status === 429) {
+        tabOnlyHosts.add(host);
+        log('step', `${host.replace(/^www./, '')} يرفض القراءة من الخلفية — بفتح صفحاته قدامك وأقراها`);
+        return htmlFromTab(url);
+      }
       throw new Error(`فشل فتح ${new URL(url).pathname} (${r.status})`);
+    }
+  }
+
+  const CHALLENGE = /just a moment|verify you are human|checking your browser|attention required|access denied|تحقق من أنك إنسان/i;
+  async function htmlFromTab(url) {
+    await openInWorkTab(url);
+    for (let tries = 0; ; tries++) {
+      const page = await onPage(pageHtml);
+      if (!CHALLENGE.test(page?.title || '') && !CHALLENGE.test((page?.text || '').slice(0, 600))) return page?.html || '';
+      // A human check: the user solves it (we never do), then we read the page.
+      if (tries) throw new Error('الموقع ما زال يطلب تحقق');
+      const a = await needUser('الموقع يطلب تحقق إنك إنسان — حلّه أنت في الصفحة وبعدها اضغط كمّلت.', { title: new URL(url).hostname });
+      if (a === 'skip') throw new Error('تخطيت تحقق الموقع');
+      await waitForLoad(workTabId);
     }
   }
 

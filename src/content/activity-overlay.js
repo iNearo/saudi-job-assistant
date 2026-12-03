@@ -95,3 +95,8 @@ export function markButtons(show) {
   document.documentElement.append(layer);
   return n;
 }
+
+/** The page as a person sees it after it loaded (for sites that refuse background requests). */
+export function pageHtml() {
+  return { html: document.documentElement.outerHTML, title: document.title, text: document.body?.innerText || '' };
+}
