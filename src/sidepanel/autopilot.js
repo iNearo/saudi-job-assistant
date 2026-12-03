@@ -382,8 +382,8 @@ export function createAutopilot(emitToPanel) {
     if ((analysis.score ?? 0) >= MIN_APPLY_SCORE) return true;
     // "This page isn't a job ad" is a reading problem, not a verdict on the job: try again next run.
     const notAnAd = (analysis.score ?? 0) === 0 && /قائمة|نتائج|ليست? إعلان|ليس إعلان|not a (single )?job|search results|error page/i.test(analysis.summary || '');
-    // Dev mode tests the apply flow, not the match: any title goes on (a misread page still shows up as a skip).
-    if (dryRun && !notAnAd) { log('step', `[DRY-RUN] ${job.title}: ${analysis.score}% — أكمل عليها للتجربة`); return true; }
+    // Dev mode tests the apply flow, not the match: every job goes on (a "not an ad" reading is noted).
+    if (dryRun) { log('step', `[DRY-RUN] ${job.title}: ${analysis.score}%${notAnAd ? ' (التحليل قال الصفحة مو إعلان)' : ''} — أكمل عليها للتجربة`); return true; }
     if (!notAnAd) remember(job, `${analysis.score}% غير مناسبة`);
     bump('skipped');
     log('skipped', `${job.title} — ${job.company}: ${analysis.score}% · ${analysis.summary || ''}`, { url: job.url });
