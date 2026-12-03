@@ -569,7 +569,7 @@ export function createAutopilot(emitToPanel) {
       const { step: s } = await send({
         type: 'applyStep',
         screenshot,
-        job: { title: job.title, company: job.company, url: job.url, ...(job.limited ? { privacy: 'limited' } : {}), ...(dryRun ? { test: true } : {}) },
+        job: { title: job.title, company: job.company, url: job.url, ...(job.limited ? { privacy: 'limited' } : {}), ...(dryRun ? { no_submit_trial: true } : {}) },
         history,
         snapshot,
         fields: form?.fields || [],
@@ -607,7 +607,7 @@ export function createAutopilot(emitToPanel) {
       if (s.status === 'cannot_apply' && dryRun && !testPushed && /تخصص|مؤهل|شهادة|بكالوريوس|ماجستير|خبرة|سنوات|رخصة|degree|major|qualif|experience|license/i.test(s.message || '')) {
         testPushed = true;
         log('step', `[DRY-RUN] ${job.title}: النموذج رفض بسبب المؤهل — تجربة، أكمّل التعبئة`);
-        history.push({ step: i + 1, did: 'تجربة (job.test): شرط المؤهل أو الخبرة مو سبب للتخطي هنا — كمّل تعبئة النموذج ببيانات المرشح لين زر الإرسال' });
+        history.push({ step: i + 1, did: 'تجربة بدون إرسال (job.no_submit_trial): شرط المؤهل أو الخبرة مو سبب للتخطي هنا — كمّل تعبئة النموذج ببيانات المرشح لين زر الإرسال' });
         lastSig = '';
         continue;
       }
