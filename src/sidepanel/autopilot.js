@@ -1276,7 +1276,12 @@ ${(snapshot.text || '').slice(0, 600)}`);
           await openInWorkTab(linkedin.searchUrl(query, 'Saudi Arabia', pageNo));
         }
         const cards = (await onPage(linkedin.readCards)) || [];
-        if (!cards.length) break; // past the last page
+        if (!cards.length) {
+          const seenPage = await onPage(linkedin.resultsDebug).catch(() => null);
+          debugLog('run', { type: 'linkedin-no-cards', query, pageNo, ...seenPage });
+          if (pageNo === 1) log('step', `LinkedIn: ما قريت ولا وظيفة من صفحة النتائج (${seenPage?.jobLinks ?? 0} رابط وظايف في الصفحة)`);
+          break; // past the last page (or nothing found)
+        }
         const jobs = cards.map((c) => ({ ...c, url: linkedin.jobUrl(c.id) }));
         const keep = await screen(await freshJobs('linkedin', jobs, isExcluded, seen));
 

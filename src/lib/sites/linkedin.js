@@ -61,6 +61,24 @@ export async function readCards() {
       cards.push({ id, title: clean(c.querySelector('.base-search-card__title')?.innerText), company: clean(c.querySelector('.base-search-card__subtitle')?.innerText) });
     }
   }
+  if (!cards.length) {
+    // Any layout (LinkedIn keeps changing its markup): every link to a job, by its id.
+    const idOf = (href) => (href.match(/\/jobs\/view\/(?:[^/?]*-)?(\d{6,})/) || href.match(/[?&]currentJobId=(\d{6,})/) || [])[1];
+    for (const a of document.querySelectorAll('a[href*="/jobs/view/"], a[href*="currentJobId="]')) {
+      const id = idOf(a.getAttribute('href') || '');
+      const card = a.closest('li, [data-job-id], [data-view-name*="job"], div[class*="card"]') || a.parentElement;
+      const lines = clean(card?.innerText).length ? card.innerText.split('\n').map(clean).filter(Boolean) : [];
+      const title = clean(a.getAttribute('aria-label') || a.innerText || lines[0]).replace(/ with verification$/i, '');
+      const company = lines.find((l) => l !== title && !/ago|منذ|applicants|متقدم|promoted|easy apply|التقديم السهل/i.test(l)) || '';
+      if (id && title) cards.push({ id, title, company });
+    }
+  }
   const seen = new Set();
   return cards.filter((c) => !seen.has(c.id) && seen.add(c.id));
+}
+
+/** When no cards were read: what the results page had instead (for the run log). */
+export function resultsDebug() {
+  const clean = (s) => (s || '').replace(/\s+/g, ' ').trim();
+  return { url: location.href, jobLinks: document.querySelectorAll('a[href*="/jobs/"]').length, text: clean(document.body.innerText).slice(0, 240) };
 }
