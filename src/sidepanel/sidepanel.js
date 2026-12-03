@@ -7,6 +7,7 @@ import { appliedToday } from '../lib/applications.js';
 import { createAutopilot } from './autopilot.js';
 import { getCosts, formatCost } from '../lib/pricing.js';
 import { catchErrors } from '../lib/debug-log.js';
+import { startDevLoop } from './dev-loop.js';
 
 catchErrors('panel');
 
@@ -662,6 +663,9 @@ window.addEventListener('beforeunload', stopAlert);
 
 // ---------- boot ----------
 refreshSetup();
+// Developer: self-debugging loop (only in a tab opened with ?dev=1 and the debug bridge on).
+// The simulator test needs no site permission and no click.
+startDevLoop(autopilot, (mode) => { audioCtx = audioCtx || new AudioContext(); autopilot.start({ mode }); });
 showCachedForActiveTab();
 chrome.storage.onChanged.addListener((changes) => {
   if (changes.settings || changes.profile || changes.searchProfile || changes.applications || changes.runPlan) refreshSetup();

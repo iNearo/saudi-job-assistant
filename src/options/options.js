@@ -88,6 +88,8 @@ async function initSettings() {
     debugStatus();
   });
 
+  $('open-dev').addEventListener('click', () => chrome.tabs.create({ url: chrome.runtime.getURL('sidepanel/sidepanel.html?dev=1') }));
+
   $('save-settings').addEventListener('click', async () => {
     await saveSettings({ apiKey: $('api-key').value.trim(), ...modelChoice(), fastMode: $('fast-mode').checked });
     setStatus($('settings-status'), 'تم الحفظ ✓', 'ok');

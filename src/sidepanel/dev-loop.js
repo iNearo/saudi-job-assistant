@@ -1,0 +1,37 @@
+// Self-debugging loop (developer only): when the panel page is opened as a tab with ?dev=1 and the
+// debug bridge is on, it follows the local bridge (tools/debug-bridge.mjs):
+//  - a new build in dist/ -> the extension reloads itself and the worker reopens this tab;
+//  - a queued command -> run the SIMULATOR only, stop, skip, resume, or reload.
+// Real job sites can't be started from here. Keys never leave the browser.
+import { debugLog } from '../lib/debug-log.js';
+
+const STATE = 'http://127.0.0.1:47321/state';
+
+export function startDevLoop(autopilot, onStart) {
+  if (new URLSearchParams(location.search).get('dev') !== '1') return;
+  document.title = 'وضع التطوير — مساعد التقديم';
+  document.body.classList.add('dev-mode');
+  let firstBuild = null;
+  const tick = async () => {
+    const { settings } = await chrome.storage.local.get('settings');
+    if (!settings?.debugBridge) return;
+    let state;
+    try { state = await (await fetch(STATE)).json(); } catch { return; } // bridge not running
+    if (firstBuild == null) { firstBuild = state.build; debugLog('dev', { type: 'dev-ready', build: state.build }); }
+    else if (state.build !== firstBuild && !autopilot.running) {
+      debugLog('dev', { type: 'reloading', build: state.build });
+      await chrome.storage.local.set({ devReopen: true });
+      setTimeout(() => chrome.runtime.reload(), 300); // let the log line go out
+      return;
+    }
+    const c = state.command;
+    if (!c) return;
+    debugLog('dev', { type: 'command', name: c.name, id: c.id, running: autopilot.running });
+    if (c.name === 'run-sandbox' && !autopilot.running) onStart('sandbox');
+    else if (c.name === 'stop') autopilot.stop();
+    else if (c.name === 'skip') autopilot.skip();
+    else if (c.name === 'resume') autopilot.resume();
+    else if (c.name === 'reload' && !autopilot.running) { await chrome.storage.local.set({ devReopen: true }); chrome.runtime.reload(); }
+  };
+  setInterval(() => { tick().catch(() => {}); }, 2000);
+}

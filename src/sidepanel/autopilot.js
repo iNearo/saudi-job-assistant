@@ -1229,6 +1229,17 @@ export function createAutopilot(emitToPanel) {
     return applied;
   }
 
+  // ---------- developer test: the simulator only (the self-debugging loop starts this) ----------
+  async function runSandboxTest() {
+    const searchProfile = await getSearchProfile();
+    if (!searchProfile) throw new Error('ارفع سيرتك من الإعدادات أولاً.');
+    plan = await getRunPlan();
+    isTargetTitle = makeTargetMatcher(searchProfile);
+    isRelatedTitle = makeRelatedMatcher(searchProfile);
+    const n = await runSandbox(searchTerms(searchProfile), 3);
+    return `تجربة المحاكي: قدّمت ${n} من 3`;
+  }
+
   // ---------- "continue here": the user is on an application page and hands it over ----------
   // No search, no list: read this page, check it's safe (mandatory: real company, official or known
   // site), then fill and continue from where it is.
@@ -1474,7 +1485,7 @@ export function createAutopilot(emitToPanel) {
       emit({ type: 'counts', ...counts });
       let reason;
       try {
-        reason = mode === 'profiles' ? await runProfiles() : mode === 'here' ? await runHere(tabId) : await run();
+        reason = mode === 'profiles' ? await runProfiles() : mode === 'here' ? await runHere(tabId) : mode === 'sandbox' ? await runSandboxTest() : await run();
       } catch (err) {
         reason = err instanceof Stopped ? 'وقّفت التشغيل.' : `توقف بسبب خطأ: ${err.message}`;
       } finally {

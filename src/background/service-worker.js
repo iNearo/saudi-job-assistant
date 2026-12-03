@@ -22,6 +22,13 @@ import { debugLog, catchErrors } from '../lib/debug-log.js';
 
 catchErrors('worker');
 
+// Self-debugging loop: after the dev tab reloaded the extension for a new build, reopen it.
+chrome.storage.local.get('devReopen').then(({ devReopen }) => {
+  if (!devReopen) return;
+  chrome.storage.local.remove('devReopen');
+  chrome.tabs.create({ url: chrome.runtime.getURL('sidepanel/sidepanel.html?dev=1'), active: false });
+}).catch(() => {});
+
 // Smart mix: each task runs on the model it needs (see lib/models.js).
 async function cfg(task, opts) {
   const s = await getSettings();
