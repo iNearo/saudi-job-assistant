@@ -1137,7 +1137,15 @@ ${(snapshot.text || '').slice(0, 600)}`);
     const maxPage = MAX_PAGES;
     const openListing = async (query, page) => {
       await openInWorkTab(jadarat.LISTING_URL);
-      const res = await onPage(jadarat.searchListing, [query]);
+      let res = await onPage(jadarat.searchListing, [query]);
+      // Jadarat sometimes leaves the page blank (no box, no cards): reload once, like a person would.
+      if (!res?.ok && !res?.end) {
+        log('step', 'جدارات: الصفحة ما اشتغلت — أحدّثها وأجرب مرة ثانية');
+        await chrome.tabs.reload(workTabId).catch(() => {});
+        await sleep(800);
+        await raceStop(waitForLoad(workTabId));
+        res = await onPage(jadarat.searchListing, [query]);
+      }
       if (!res?.ok) return res;
       return page > 1 ? onPage(jadarat.goToPage, [page]) : res;
     };
