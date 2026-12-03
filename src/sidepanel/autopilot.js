@@ -31,10 +31,18 @@ const SITE_NAMES = { bayt: 'Bayt', jadarat: 'جدارات', linkedin: 'LinkedIn'
 const FINAL_SUBMIT = /submit application|^submit$|send application|إرسال الطلب|تقديم الطلب/i;
 
 class Stopped extends Error {}
+class TestDone extends Stopped {} // a no-submit test reached its job count (passes through per-job catches like a stop)
+
+// No-submit test on a real site (self-debugging loop): everything runs — search, analysis, opening,
+// filling — but nothing that sends or saves is pressed.
+const SENDS_OR_SAVES = /submit|send|apply|confirm|finish|done|save|register|sign ?up|create account|تقديم|تقدم|قدّم|إرسال|ارسال|أرسل|تأكيد|أكد|حفظ|احفظ|إنهاء|تسجيل|إنشاء حساب/i;
+const TEST_JOBS = 2;
 
 export function createAutopilot(emitToPanel) {
   let stopRequested = false;
   let running = false;
+  let dryRun = false; // no-submit test
+  let dryJobs = 0;
   let waiter = null;
   let workTabId = null;
 
@@ -418,6 +426,12 @@ export function createAutopilot(emitToPanel) {
 
       // Passwords are handled here in code only — never shown to Claude.
       if (snapshot.hasPassword) {
+        if (dryRun && snapshot.isSignup) {
+          // Test: creating an account counts as sending — stop here.
+          log('step', `تجربة بدون إرسال — ${job.title}: الموقع يطلب إنشاء حساب، وقفت هنا`, { url: job.url });
+          if (++dryJobs >= TEST_JOBS) throw new TestDone();
+          return 'dry';
+        }
         if (snapshot.isSignup && policy.allowSignup) {
           if (!snapshot.passwordsFilled) {
             const cred = (await getCredential(site)) || { username: profile.email, password: generatePassword() };
@@ -544,6 +558,15 @@ export function createAutopilot(emitToPanel) {
       if (s.clickButton) {
         const btn = snapshot.buttons.find((b) => b.id === s.clickButton);
         const text = btn?.text || '';
+        // LinkedIn's "Easy Apply" only opens the form (sending is "Submit application"): allowed in a test.
+        const opensForm = /linkedin\.com$/.test(host) && /^\s*(easy apply|التقديم السهل|تقديم سهل)\s*$/i.test(text);
+        if (dryRun && SENDS_OR_SAVES.test(text) && !opensForm) {
+          // Test: stop right before anything that would send or save. The job is NOT recorded.
+          log('step', `تجربة بدون إرسال — ${job.title}: وقفت قبل "${text}" (عبّيت: ${history.map((h) => h.did).filter(Boolean).join(' ← ') || 'ولا شي'})`, { url: job.url });
+          stepper('submit', 'skip', 'تجربة');
+          if (++dryJobs >= TEST_JOBS) throw new TestDone();
+          return 'dry';
+        }
         if (policy.userSubmits && FINAL_SUBMIT.test(text.trim())) {
           stepper('fill', 'done');
           stepper('submit', 'active');
@@ -1229,6 +1252,23 @@ export function createAutopilot(emitToPanel) {
     return applied;
   }
 
+  // ---------- developer test on a real site, nothing sent (the self-debugging loop starts this) ----------
+  async function runSiteTest(siteId) {
+    const searchProfile = await getSearchProfile();
+    if (!searchProfile) throw new Error('ارفع سيرتك من الإعدادات أولاً.');
+    if (!SITE_RUNNERS[siteId] || siteId === 'sandbox') throw new Error(`موقع غير معروف: ${siteId}`);
+    plan = await getRunPlan();
+    isTargetTitle = makeTargetMatcher(searchProfile);
+    isRelatedTitle = makeRelatedMatcher(searchProfile);
+    log('step', `تجربة على ${SITE_NAMES[siteId]} بدون إرسال — نوقف قبل أي زر يرسل أو يحفظ (${TEST_JOBS} وظايف)`);
+    try {
+      await SITE_RUNNERS[siteId](searchTerms(searchProfile), 99);
+    } catch (err) {
+      if (!(err instanceof TestDone)) throw err;
+    }
+    return `انتهت التجربة على ${SITE_NAMES[siteId]} — ${dryJobs} وظايف وصلت لزر الإرسال وما أرسلت شي`;
+  }
+
   // ---------- developer test: the simulator only (the self-debugging loop starts this) ----------
   async function runSandboxTest() {
     const searchProfile = await getSearchProfile();
@@ -1475,17 +1515,19 @@ export function createAutopilot(emitToPanel) {
   return {
     get running() { return running; },
     // mode: 'apply' (the full run) or 'profiles' (only the CV / professional-file tool).
-    async start({ mode = 'apply', tabId } = {}) {
+    async start({ mode = 'apply', tabId, site, dry = false } = {}) {
       if (running) return;
       running = true;
       stopRequested = false;
+      dryRun = mode === 'site-test' || dry;
+      dryJobs = 0;
       Object.assign(counts, { applied: 0, skipped: 0, review: 0 });
       results.length = 0;
       emit({ type: 'started', mode });
       emit({ type: 'counts', ...counts });
       let reason;
       try {
-        reason = mode === 'profiles' ? await runProfiles() : mode === 'here' ? await runHere(tabId) : mode === 'sandbox' ? await runSandboxTest() : await run();
+        reason = mode === 'profiles' ? await runProfiles() : mode === 'here' ? await runHere(tabId) : mode === 'sandbox' ? await runSandboxTest() : mode === 'site-test' ? await runSiteTest(site) : await run();
       } catch (err) {
         reason = err instanceof Stopped ? 'وقّفت التشغيل.' : `توقف بسبب خطأ: ${err.message}`;
       } finally {

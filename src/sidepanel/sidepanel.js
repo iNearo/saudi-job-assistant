@@ -665,7 +665,7 @@ window.addEventListener('beforeunload', stopAlert);
 refreshSetup();
 // Developer: self-debugging loop (only in a tab opened with ?dev=1 and the debug bridge on).
 // The simulator test needs no site permission and no click.
-startDevLoop(autopilot, (mode) => { audioCtx = audioCtx || new AudioContext(); autopilot.start({ mode }); });
+startDevLoop(autopilot, (opts) => { audioCtx = audioCtx || new AudioContext(); autopilot.start(opts); });
 showCachedForActiveTab();
 chrome.storage.onChanged.addListener((changes) => {
   if (changes.settings || changes.profile || changes.searchProfile || changes.applications || changes.runPlan) refreshSetup();
