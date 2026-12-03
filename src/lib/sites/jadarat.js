@@ -11,18 +11,27 @@ export const LISTING_URL = 'https://jadarat.sa/GlobalJobadvertisements';
 export async function searchListing(query) {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   // The page has many hidden filter inputs; the real search box is the visible one inside a form.
-  const findInput = () => [...document.querySelectorAll('input[type="search"]')].find((i) => i.closest('form') && i.getClientRects().length > 0);
+  // (Signed in, the layout can differ: fall back to any visible search box / "ابحث" field.)
+  const shown = (i) => i.getClientRects().length > 0 && !i.disabled;
+  const findInput = () => [...document.querySelectorAll('input[type="search"]')].find((i) => i.closest('form') && shown(i))
+    || [...document.querySelectorAll('input[type="search"], input[type="text"], input:not([type])')].find((i) => shown(i) && /ابحث|بحث|search/i.test(`${i.placeholder} ${i.getAttribute('aria-label') || ''}`));
   const firstTitle = () => document.querySelector('.job-card')?.innerText.split('\n')[0] || '';
   // Jadarat can take 15-20 s to render: wait up to 30 s for the box, then up to 10 s more for the first cards.
   for (let i = 0; i < 60 && !findInput(); i++) await sleep(500);
   for (let i = 0; i < 20 && findInput() && !document.querySelector('.job-card'); i++) await sleep(500);
   const input = findInput();
-  if (!input) return { ok: false, error: 'ما لقينا خانة البحث في جدارات' };
+  if (!input) {
+    const inputs = [...document.querySelectorAll('input')].filter(shown).map((i) => `${i.type}:${i.placeholder || ''}`).slice(0, 6);
+    return { ok: false, error: `ما لقينا خانة البحث في جدارات (${location.pathname}، ${document.querySelectorAll('.job-card').length} بطاقة، الحقول: ${inputs.join(' | ') || 'ولا حقل'})` };
+  }
   const before = firstTitle();
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, query);
   input.dispatchEvent(new Event('input', { bubbles: true }));
   input.dispatchEvent(new Event('change', { bubbles: true }));
-  input.closest('form').querySelector('button[type="submit"], button').click();
+  const form = input.closest('form');
+  const go = form?.querySelector('button[type="submit"], button');
+  if (go) go.click();
+  else input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true }));
   // Results reload: list empties, then refills.
   for (let w = 0; w < 6000 && firstTitle() === before; w += 300) await sleep(300);
   for (let w = 0; w < 10000 && !firstTitle(); w += 300) await sleep(300);
