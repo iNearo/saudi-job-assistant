@@ -45,8 +45,31 @@
           <option value="gemini">Gemini من Google — مجاني (مستحسن)</option>
           <option value="claude">Claude — بمفتاحك (الأدق، مدفوع)</option>
           <option value="local">النموذج المدمج — على جهازك بدون إنترنت</option>
+          <option value="custom">API ثاني — الصق رابطه ونتعرّف عليه</option>
         </select>
       </label>
+      <div id="custom-box" hidden>
+        <p class="muted small">الصق رابط أي API (OpenRouter، Groq، DeepSeek، OpenAI، Mistral، أو Ollama على جهازك…) ومفتاحه، واضغط <b>تعرّف</b>. نعرف المزوّد من الرابط ونجيب لك النماذج اللي فيه. ولو لصقت رابط Claude أو Gemini نحطه في خانته.</p>
+        <label>رابط الـ API
+          <input id="custom-url" type="text" dir="ltr" autocomplete="off" spellcheck="false" placeholder="https://openrouter.ai/api/v1" />
+        </label>
+        <label>المفتاح <span class="muted small">(فاضي لو ما يحتاج، مثل Ollama)</span>
+          <input id="custom-key" type="password" dir="ltr" autocomplete="off" spellcheck="false" placeholder="sk-..." />
+        </label>
+        <div class="row">
+          <button id="custom-detect" type="button">تعرّف</button>
+          <span id="custom-status" class="status" role="status" aria-live="polite"></span>
+        </div>
+        <label>النموذج
+          <input id="custom-model" type="text" dir="ltr" list="custom-models" autocomplete="off" spellcheck="false" placeholder="اختر من القائمة أو اكتب اسمه" />
+          <datalist id="custom-models"></datalist>
+        </label>
+        <div class="row">
+          <button id="custom-test" type="button" class="ghost">جرّب النموذج</button>
+          <span id="custom-test-status" class="status" role="status" aria-live="polite"></span>
+        </div>
+        <p class="muted small">هذا المحرك يقرأ نصوص بس: ارفع سيرتك PDF نصي. والبحث عن مواقع الشركات يحتاج Claude.</p>
+      </div>
       <div id="gemini-box">
         <ol class="key-steps">
           <li><button id="get-gemini-key" type="button">خذ مفتاح مجاني ↗</button> <span class="muted small">تنفتح صفحة Google — سجّل بحساب Google لو طلب.</span></li>

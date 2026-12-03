@@ -38,6 +38,11 @@ const NEEDS_CLAUDE = new Set(['findCompanyJobs']);
  */
 export function modelFor(settings, task, { strong = false } = {}) {
   const top = settings.model;
+  // An API the user brought: one model for everything (it's their choice and their quota).
+  if (settings.engine === 'custom') {
+    if (NEEDS_CLAUDE.has(task)) return settings.apiKey ? top : null;
+    return settings.customModel ? `custom:${settings.customModel}` : null;
+  }
   // Gemini free tier: Flash for judgement, Flash-Lite for the mechanical steps (separate daily quotas).
   if (settings.engine === 'gemini') {
     if (NEEDS_CLAUDE.has(task)) return settings.apiKey ? top : null;

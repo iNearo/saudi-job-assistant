@@ -9,6 +9,7 @@ import {
   DEFAULT_DAILY_LIMIT,
 } from '../lib/profile-schema.js';
 import { LOCAL_MODELS, DEFAULT_LOCAL_MODEL } from '../lib/local-model.js';
+import { detectProvider } from '../lib/openai-compat.js';
 import { pdfToText } from '../lib/pdf-text.js';
 import { countInputs, allInputs, clearInputs } from '../lib/training-store.js';
 import { getCosts, resetCosts, formatCost } from '../lib/pricing.js';
@@ -75,14 +76,77 @@ async function initSettings() {
   // Built-in model
   const localSel = $('local-model');
   for (const m of LOCAL_MODELS) localSel.add(new Option(m.label, m.id, false, m.id === (s.localModel || DEFAULT_LOCAL_MODEL)));
-  $('engine').value = ['gemini', 'claude', 'local'].includes(s.engine) ? s.engine : 'gemini';
+  $('engine').value = ['gemini', 'claude', 'local', 'custom'].includes(s.engine) ? s.engine : 'gemini';
   const showEngine = () => {
     const e = $('engine').value;
     $('gemini-box').hidden = e !== 'gemini';
+    $('custom-box').hidden = e !== 'custom';
     $('local-card').classList.toggle('engine-off', e !== 'local'); // a class: tabs and the wizard drive [hidden] on cards
   };
   showEngine();
   $('engine').addEventListener('change', async () => { showEngine(); await saveSettings({ engine: $('engine').value }); });
+  // Bring your own API: paste a link (and key), we recognise the provider and list its models.
+  $('custom-url').value = s.customUrl || '';
+  $('custom-key').value = s.customKey || '';
+  $('custom-model').value = s.customModel || '';
+  if (s.customLabel) setStatus($('custom-status'), `محفوظ: ${s.customLabel}`, 'ok');
+  $('custom-detect').addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    const url = $('custom-url').value.trim();
+    const key = $('custom-key').value.trim();
+    let found;
+    try { found = detectProvider(url, key); } catch (err) { setStatus($('custom-status'), err.message, 'err'); return; }
+    if (found.kind === 'custom') {
+      // Chrome asks the user once to allow this address (must be the first await of the click).
+      const origin = `${new URL(found.baseUrl).origin}/*`;
+      let granted = false;
+      try { granted = await chrome.permissions.request({ origins: [origin] }); } catch { granted = false; }
+      if (!granted) { setStatus($('custom-status'), 'لازم تسمح للإضافة توصل لهذا الرابط.', 'err'); return; }
+    }
+    btn.disabled = true;
+    setStatus($('custom-status'), 'نتعرّف عليه…');
+    try {
+      if (found.kind === 'claude') {
+        await saveSettings({ engine: 'claude', apiKey: key || s.apiKey });
+        $('api-key').value = key || $('api-key').value;
+        $('engine').value = 'claude'; showEngine();
+        setStatus($('settings-status'), 'هذا رابط Claude — حطيت المفتاح في خانة Claude ✓', 'ok');
+        return;
+      }
+      if (found.kind === 'gemini') {
+        await saveSettings({ engine: 'gemini', geminiKey: key || s.geminiKey });
+        $('gemini-key').value = key || $('gemini-key').value;
+        $('engine').value = 'gemini'; showEngine();
+        setStatus($('gemini-status'), 'هذا Gemini — حطيت المفتاح في خانته ✓', 'ok');
+        return;
+      }
+      const r = await send({ type: 'detectApi', url, key });
+      await saveSettings({ engine: 'custom', customUrl: url, customKey: key, customBaseUrl: r.baseUrl, customLabel: r.label });
+      const list = $('custom-models');
+      list.replaceChildren(...(r.models || []).map((m) => new Option(m, m)));
+      setStatus($('custom-status'), r.models?.length
+        ? `تعرّفت: ${r.label} — فيه ${r.models.length} نموذج، اختر واحد تحت`
+        : `تعرّفت: ${r.label} — اكتب اسم النموذج تحت`, 'ok');
+      $('custom-model').focus();
+    } catch (err) {
+      setStatus($('custom-status'), err.message, 'err');
+    } finally { btn.disabled = false; }
+  });
+  $('custom-model').addEventListener('change', () => saveSettings({ customModel: $('custom-model').value.trim() }));
+  $('custom-test').addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    await saveSettings({ customModel: $('custom-model').value.trim() });
+    setStatus($('custom-test-status'), 'نجرّب…');
+    try {
+      const r = await send({ type: 'testCustom' });
+      const right = /jeddah/i.test(r.data?.city || '') && r.data?.isEngineering === true;
+      setStatus($('custom-test-status'), right ? 'يشتغل ✓' : 'رد بس الجواب غلط — جرّب نموذج أقوى', right ? 'ok' : 'err');
+    } catch (err) {
+      setStatus($('custom-test-status'), err.message, 'err');
+    } finally { btn.disabled = false; }
+  });
+
   $('gemini-key').value = s.geminiKey || '';
   $('get-gemini-key').addEventListener('click', () => {
     chrome.tabs.create({ url: 'https://aistudio.google.com/apikey' });
@@ -206,12 +270,13 @@ async function initSettings() {
 async function fileMessage(file) {
   const s = await getSettings();
   const fileBase64 = await fileToBase64(file);
-  if (s.engine !== 'local') return { fileBase64, mediaType: file.type }; // Claude and Gemini read the file itself
+  // Claude and Gemini read the file itself; the built-in model and other APIs get the PDF's text.
+  if (s.engine !== 'local' && s.engine !== 'custom') return { fileBase64, mediaType: file.type };
   if (file.type !== 'application/pdf') {
-    throw new Error('في الوضع المجاني نقرأ ملفات PDF بس — ارفعها PDF (الصور تحتاج مفتاح Claude).');
+    throw new Error('بهذا المحرك نقرأ ملفات PDF بس — ارفعها PDF (الصور يقرأها Gemini أو Claude).');
   }
   const text = await pdfToText(await file.arrayBuffer());
-  if (text.replace(/s/g, '').length < 80) {
+  if (text.replace(/\s/g, '').length < 80) {
     throw new Error('الملف صورة ممسوحة بدون نص — ارفع نسخة PDF نصية (صدّرها من Word أو Google Docs).');
   }
   return { fileBase64, mediaType: file.type, text };
@@ -763,6 +828,14 @@ async function canLeaveStep(n) {
   if (n === 1) {
     // Free modes: the built-in model needs no key; Gemini needs its free key.
     if ($('engine').value === 'local' && !$('api-key').value.trim()) { await saveSettings({ engine: 'local' }); return true; }
+    if ($('engine').value === 'custom') {
+      const model = $('custom-model').value.trim();
+      if (!model) { setStatus($('wiz-hint'), 'الصق رابط الـ API واضغط "تعرّف"، وبعدها اختر النموذج.', 'err'); return false; }
+      await saveSettings({ customModel: model, engine: 'custom' });
+      setStatus($('wiz-hint'), 'نجرّب الـ API…');
+      try { await send({ type: 'testCustom' }); } catch (err) { setStatus($('wiz-hint'), err.message, 'err'); return false; }
+      return true;
+    }
     if ($('engine').value === 'gemini') {
       const gk = $('gemini-key').value.trim();
       if (!gk) { setStatus($('wiz-hint'), 'الصق مفتاح Gemini المجاني (من aistudio.google.com/apikey).', 'err'); return false; }
@@ -838,7 +911,7 @@ function initWizard() {
   initTabs();
   initWizard();
   const s = await getSettings();
-  const complete = (s.apiKey || s.engine === 'local' || (s.engine === 'gemini' && s.geminiKey)) && (await getProfile()) && (await getSearchProfile());
+  const complete = (s.apiKey || s.engine === 'local' || (s.engine === 'gemini' && s.geminiKey) || (s.engine === 'custom' && s.customModel)) && (await getProfile()) && (await getSearchProfile());
   if (s.setupDone || complete) enterSettings();
   else enterWizard();
   const savedSearch = await getSearchProfile();

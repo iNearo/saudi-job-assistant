@@ -13,6 +13,10 @@ import { modelFor } from '../lib/models.js';
 import { MIN_APPLY_SCORE } from '../lib/fit.js';
 import { testLocal, DEFAULT_LOCAL_MODEL, isLocal } from '../lib/local-model.js';
 import { testGemini } from '../lib/gemini.js';
+import { isCustom, detectProvider, listModels, customStructured } from '../lib/openai-compat.js';
+
+// Engines that read text only: PDFs reach them as the text pulled out in the browser.
+const textOnly = (model) => isLocal(model) || isCustom(model);
 import { trustProblem } from '../lib/sites/companies.js';
 
 // Smart mix: each task runs on the model it needs (see lib/models.js).
@@ -20,7 +24,7 @@ async function cfg(task, opts) {
   const s = await getSettings();
   const model = modelFor(s, task, opts);
   if (!model) {
-    throw new UserFacingError('هذي الخطوة (البحث في الإنترنت عن مواقع الشركات) تحتاج مفتاح Claude.');
+    throw new UserFacingError(s.engine === 'custom' && !s.customModel ? 'اختر النموذج حق الـ API من الإعدادات.' : 'هذي الخطوة (البحث في الإنترنت عن مواقع الشركات) تحتاج مفتاح Claude.');
   }
   const strongModel = modelFor(s, task, { strong: true });
   // routed = escalating would switch to a stronger model
@@ -95,6 +99,28 @@ const handlers = {
     return { ok: true, ...r };
   },
 
+  // "Bring your own API": recognise what the user pasted and list the models it offers.
+  detectApi: async ({ url, key }) => {
+    const found = detectProvider(url, key);
+    if (found.kind !== 'custom') return { ok: true, ...found };
+    let models = [];
+    try { models = await listModels(found.baseUrl, key); } catch (err) {
+      if (err?.status !== 404) throw err; // some APIs don't list models: the user types one
+    }
+    return { ok: true, ...found, models };
+  },
+
+  testCustom: async () => {
+    const s = await getSettings();
+    const { data } = await customStructured({
+      baseUrl: s.customBaseUrl, key: s.customKey, model: s.customModel, label: s.customLabel,
+      system: 'You read job ads (Arabic or English) and answer in JSON.',
+      content: 'إعلان: مطلوب مهندس كهرباء للعمل في مدينة جدة، خبرة 3 سنوات. استخرج المدينة (بالإنجليزي) وهل الوظيفة هندسية.',
+      schema: { type: 'object', properties: { city: { type: 'string' }, isEngineering: { type: 'boolean' } }, required: ['city', 'isEngineering'] },
+    });
+    return { ok: true, data };
+  },
+
   testGemini: async () => {
     const { geminiKey } = await getSettings();
     return { ok: true, data: await testGemini(geminiKey) };
@@ -110,21 +136,21 @@ const handlers = {
   // pdfText: the PDF's text read in the browser — what the free built-in model works from.
   extractProfile: async ({ pdfBase64, pdfText }) => {
     const { apiKey, model, fast } = await cfg('extractProfile');
-    const { data, usage } = await extractProfile({ apiKey, model, fast, pdfBase64, pdfText: isLocal(model) ? pdfText : '' });
+    const { data, usage } = await extractProfile({ apiKey, model, fast, pdfBase64, pdfText: textOnly(model) ? pdfText : '' });
     return { ok: true, profile: data, usage };
   },
 
   // Stage 1b: National Address certificate (PDF or image) -> address fields.
   extractAddress: async ({ fileBase64, mediaType, text }) => {
     const { apiKey, model, fast } = await cfg('extractAddress');
-    const { data, usage } = await extractAddress({ apiKey, model, fast, fileBase64, mediaType, text: isLocal(model) ? text : '' });
+    const { data, usage } = await extractAddress({ apiKey, model, fast, fileBase64, mediaType, text: textOnly(model) ? text : '' });
     return { ok: true, address: data, usage };
   },
 
   // Education certificate (PDF or image) -> education + certifications entries.
   extractEducationDoc: async ({ fileBase64, mediaType, text }) => {
     const { apiKey, model, fast } = await cfg('extractEducationDoc');
-    const { data, usage } = await extractEducationDoc({ apiKey, model, fast, fileBase64, mediaType, text: isLocal(model) ? text : '' });
+    const { data, usage } = await extractEducationDoc({ apiKey, model, fast, fileBase64, mediaType, text: textOnly(model) ? text : '' });
     return { ok: true, ...data, usage };
   },
 
@@ -221,7 +247,7 @@ const handlers = {
     }
     // Free mode (built-in model, no web search): judge the ad itself + domain rules in code.
     // Never "legitimate" — at best "no scam signs", so applying happens without sensitive details.
-    if (/^(local:|gemini-)/.test((await cfg('verifyEmployer')).model)) return { ok: true, verdict: await freeVerify({ company, jobTitle, applyUrl, adText }) };
+    if (/^(local:|gemini-|custom:)/.test((await cfg('verifyEmployer')).model)) return { ok: true, verdict: await freeVerify({ company, jobTitle, applyUrl, adText }) };
     const { employers = {} } = await chrome.storage.local.get('employers');
     const cached = employers[key];
     const fresh = cached && Date.now() - cached.at < 30 * 24 * 3600 * 1000;

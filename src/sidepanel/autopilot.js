@@ -64,8 +64,17 @@ export function createAutopilot(emitToPanel) {
   const bump = (k, n = 1) => { counts[k] += n; emit({ type: 'counts', ...counts }); };
   const stepper = (key, state, note) => emit({ type: 'step', key, state, note });
 
+  // Stop must act at once, even while a model call or a rate-limit wait is still running:
+  // anything raced against this gives up the moment the user presses stop.
+  const stopWaiters = new Set();
+  async function raceStop(promise) {
+    let reject;
+    const gate = new Promise((_, r) => { reject = r; if (stopRequested) r(new Stopped()); else stopWaiters.add(r); });
+    try { return await Promise.race([promise, gate]); } finally { stopWaiters.delete(reject); }
+  }
+
   async function send(msg) {
-    const res = await chrome.runtime.sendMessage(msg);
+    const res = await raceStop(chrome.runtime.sendMessage(msg));
     if (!res?.ok) throw new Error(res?.error || 'خطأ غير معروف');
     return res;
   }
@@ -99,7 +108,7 @@ export function createAutopilot(emitToPanel) {
     }
     if (workTabId == null) workTabId = (await chrome.tabs.create({ url, active: true })).id;
     await sleep(250);
-    await waitForLoad(workTabId);
+    await raceStop(waitForLoad(workTabId));
     await sleep(500);
     // Keep the user's eyes on the work: jump past banners/ads to the page's main content
     // (results pages then scroll to the first result when they're read).
@@ -1289,7 +1298,12 @@ export function createAutopilot(emitToPanel) {
         emit({ type: 'finished', reason, counts: { ...counts }, results: [...results] });
       }
     },
-    stop() { stopRequested = true; if (waiter) waiter('stop'); },
+    stop() {
+      stopRequested = true;
+      for (const reject of stopWaiters) reject(new Stopped());
+      stopWaiters.clear();
+      if (waiter) waiter('stop');
+    },
     resume() { if (waiter) waiter('resume'); },
     skip() { if (waiter) waiter('skip'); },
     approveAccount(ids) { if (waiter) waiter({ approved: ids }); },

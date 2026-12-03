@@ -8,6 +8,7 @@ import {
 import { UserFacingError } from './errors.js';
 import { localStructured, isLocal } from './local-model.js';
 import { geminiStructured, isGemini } from './gemini.js';
+import { customStructured, isCustom, CUSTOM_PREFIX } from './openai-compat.js';
 import { captureInput } from './training-store.js';
 import {
   searchProfileRequest, analyzeRequest, screenRequest, tailorRequest, fillRequest, applyStepRequest, TRAINABLE_SYSTEMS,
@@ -56,6 +57,11 @@ async function structuredCall({ apiKey, model, system, content, schema, effort =
   if (isLocal(model)) return localStructured({ model, system, content, schema });
   // Gemini (free tier): its own key, kept next to the Claude one in settings.
   if (isGemini(model)) return geminiStructured({ apiKey: (await getSettings()).geminiKey, model, system, content, schema });
+  // Any API the user brought (OpenAI-compatible): its link, key and model are in settings.
+  if (isCustom(model)) {
+    const s = await getSettings();
+    return customStructured({ baseUrl: s.customBaseUrl, key: s.customKey, model: model.slice(CUSTOM_PREFIX.length), system, content, schema, label: s.customLabel || 'الـ API' });
+  }
   const client = makeClient(apiKey);
   const params = {
     model,
