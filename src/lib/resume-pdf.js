@@ -55,13 +55,20 @@ function render(resume, layout, { dryRun }) {
   write(resume.name, { style: 'bold', size: layout.name });
   write(resume.headline, { size: layout.base + 1 });
 
+  // LinkedIn share links carry tracking (?utm_source=...): keep just the profile address.
+  const cleanLink = (u) => {
+    try {
+      const x = new URL(/^https?:\/\//i.test(u) ? u : `https://${u}`);
+      return `https://${x.host}${x.pathname}`.replace(/\/$/, '');
+    } catch { return u; }
+  };
   // contact line: plain parts + clickable email/LinkedIn
   const c = resume.contact;
   const parts = [
     c.phone && { text: c.phone },
     c.email && { text: c.email, url: `mailto:${c.email}` },
     c.city && { text: c.city },
-    c.linkedin && { text: c.linkedin.replace(/^https?:\/\/(www\.)?/, ''), url: c.linkedin },
+    c.linkedin && { text: 'LinkedIn', url: cleanLink(c.linkedin) }, // a short clickable word, not the long address
   ].filter(Boolean);
   if (parts.length) {
     font('normal', layout.base);
