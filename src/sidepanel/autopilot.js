@@ -236,7 +236,9 @@ export function createAutopilot(emitToPanel) {
       await onPage(markButtons, [true]);
       await sleep(120);
       if (!(await chrome.tabs.get(workTabId)).active) return '';
-      const shot = await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'jpeg', quality: 60 });
+      // "image readback failed" is a passing GPU hiccup: one more try.
+      const capture = () => chrome.tabs.captureVisibleTab(tab.windowId, { format: 'jpeg', quality: 60 });
+      const shot = await capture().catch(async (err) => { if (!/readback/i.test(err?.message || '')) throw err; await sleep(400); return capture(); });
       return shot.split(',')[1] || '';
     } catch (err) {
       debugLog('run', { type: 'eyes-failed', error: String(err?.message || err) });
@@ -566,7 +568,7 @@ export function createAutopilot(emitToPanel) {
       const { step: s } = await send({
         type: 'applyStep',
         screenshot,
-        job: { title: job.title, company: job.company, url: job.url, ...(job.limited ? { privacy: 'limited' } : {}) },
+        job: { title: job.title, company: job.company, url: job.url, ...(job.limited ? { privacy: 'limited' } : {}), ...(dryRun ? { test: true } : {}) },
         history,
         snapshot,
         fields: form?.fields || [],
