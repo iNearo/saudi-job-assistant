@@ -11,7 +11,7 @@
     <div>
       <p class="eyebrow">مساعد التقديم</p>
       <h1 id="page-title">الإعدادات</h1>
-      <p class="muted">بياناتك محفوظة على جهازك فقط. الاتصال الخارجي الوحيد هو Claude بمفتاحك أنت.</p>
+      <p class="muted">بياناتك محفوظة على جهازك فقط. الاتصال الخارجي الوحيد هو المحرك اللي تختاره (Gemini أو Claude) بمفتاحك أنت.</p>
     </div>
     <button id="restart-setup" class="ghost small-btn" hidden>أعد الإعداد من البداية</button>
   </header>
@@ -48,12 +48,17 @@
         </select>
       </label>
       <div id="gemini-box">
-        <p class="muted small">مفتاح Gemini مجاني: افتح <b dir="ltr">aistudio.google.com/apikey</b> وسجّل بحساب Google، واضغط <b>Create API key</b> وانسخه هنا. ما يحتاج بطاقة. الحصة المجانية لها حد يومي يتجدد كل يوم، وGoogle قد تستخدم بيانات الباقة المجانية لتحسين خدماتها — عشان كذا ما نرسل بياناتك الحساسة إلا لشركات معروفة.</p>
-        <label>مفتاح Gemini
+        <ol class="key-steps">
+          <li><button id="get-gemini-key" type="button">خذ مفتاح مجاني ↗</button> <span class="muted small">تنفتح صفحة Google — سجّل بحساب Google لو طلب.</span></li>
+          <li>اضغط <b dir="ltr">Create API key</b>، وبعدها انسخ المفتاح.</li>
+          <li>ارجع هنا والصقه — نحفظه ونجرّبه تلقائياً.</li>
+        </ol>
+        <label>الصق مفتاح Gemini هنا
           <input id="gemini-key" type="password" dir="ltr" autocomplete="off" spellcheck="false" placeholder="AIza..." />
         </label>
+        <p class="muted small">مجاني وبدون بطاقة. الحصة المجانية لها حد يومي يتجدد كل يوم، وGoogle قد تستخدم بيانات الباقة المجانية لتحسين خدماتها — عشان كذا ما نرسل بياناتك الحساسة إلا لشركات معروفة.</p>
         <div class="row">
-          <button id="test-gemini" class="ghost">احفظ وجرّب</button>
+          <button id="test-gemini" class="ghost">جرّب المفتاح</button>
           <span id="gemini-status" class="status" role="status" aria-live="polite"></span>
         </div>
       </div>

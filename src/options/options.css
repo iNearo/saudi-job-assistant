@@ -139,3 +139,5 @@ button:disabled { opacity: 0.5; cursor: wait; }
 @media (max-width: 520px) { .cost-grid { grid-template-columns: 1fr; } }
 
 .engine-off { display: none !important; }
+.key-steps { margin: 8px 0 12px; padding-inline-start: 20px; display: grid; gap: 8px; }
+.key-steps li { line-height: 1.7; }

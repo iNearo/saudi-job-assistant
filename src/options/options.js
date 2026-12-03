@@ -84,9 +84,15 @@ async function initSettings() {
   showEngine();
   $('engine').addEventListener('change', async () => { showEngine(); await saveSettings({ engine: $('engine').value }); });
   $('gemini-key').value = s.geminiKey || '';
-  $('gemini-key').addEventListener('change', () => saveSettings({ geminiKey: $('gemini-key').value.trim() }));
-  $('test-gemini').addEventListener('click', async (e) => {
-    const btn = e.currentTarget;
+  $('get-gemini-key').addEventListener('click', () => {
+    chrome.tabs.create({ url: 'https://aistudio.google.com/apikey' });
+    setStatus($('gemini-status'), 'بعد ما تنسخ المفتاح، ارجع لهذي الصفحة والصقه.');
+  });
+  // Pasting a key is enough: it is cleaned up, saved and tested right away.
+  const GEMINI_KEY = /AIza[0-9A-Za-z_-]{30,}/;
+  let lastTestedKey = '';
+  const testGeminiKey = async () => {
+    const btn = $('test-gemini');
     btn.disabled = true;
     await saveSettings({ geminiKey: $('gemini-key').value.trim(), engine: 'gemini' });
     setStatus($('gemini-status'), 'نجرّب…');
@@ -97,7 +103,15 @@ async function initSettings() {
     } catch (err) {
       setStatus($('gemini-status'), err.message, 'err');
     } finally { btn.disabled = false; }
+  };
+  $('test-gemini').addEventListener('click', testGeminiKey);
+  $('gemini-key').addEventListener('input', () => {
+    const hit = $('gemini-key').value.match(GEMINI_KEY);
+    if (!hit) return;
+    if ($('gemini-key').value !== hit[0]) $('gemini-key').value = hit[0]; // pasted with spaces or extra text
+    if (hit[0] !== lastTestedKey) { lastTestedKey = hit[0]; testGeminiKey(); }
   });
+  $('gemini-key').addEventListener('change', () => saveSettings({ geminiKey: $('gemini-key').value.trim() }));
   localSel.addEventListener('change', () => saveSettings({ localModel: localSel.value }));
   chrome.runtime.onMessage.addListener((msg) => {
     if (msg?.target === 'ui' && msg.type === 'localProgress') {
