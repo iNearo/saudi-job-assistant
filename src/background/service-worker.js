@@ -34,6 +34,46 @@ async function cfg(task, opts) {
 // Details not shared with little-known employers (applying in "limited" privacy mode).
 const SENSITIVE_FIELD = /هوية|إقامة|اقامة|سجل مدني|national ?id|iqama|passport|جواز|iban|آيبان|ايبان|bank|بنك|بنكي|تاريخ الميلاد|date of birth|birth ?date|\bdob\b|العنوان الوطني|رقم المبنى|الرقم الإضافي|الرقم الاضافي|building (no|number)|additional (no|number)|postal|الرمز البريدي|الراتب الحالي|current salary|marital|الحالة الاجتماعية|الحالة الإجتماعية/i;
 
+// ---------- same behaviour whatever the engine ----------
+// Smaller models (Flash-Lite, the built-in model, a custom API) don't always follow the
+// "fill what you know, list what's missing" rule. This net does it in code, for every engine:
+// a required personal-fact field left empty is filled from the user's saved answers, or else
+// listed as missing so the run asks the user once instead of skipping or submitting half-empty.
+const PERSONAL_FACT = /هوية|إقامة|اقامة|سجل مدني|national ?id|iqama|id number|تاريخ الميلاد|date of birth|birth ?date|\bdob\b|passport|جواز|iban|آيبان|ايبان|الراتب المتوقع|expected salary|desired salary|فترة الإشعار|فترة الاشعار|notice period/i;
+const NOT_A_GAP = /مغلق|closed|انتهى|expired|خارجي|external|اختبار|assessment|\btest\b|مقدّم|already/i;
+const norm = (t) => String(t || '').toLowerCase().replace(/[*:؟?()\-–—_|/\\.,،]/g, ' ').replace(/\s+/g, ' ').trim();
+
+function fillGaps(step, fields, answers) {
+  if (step.status === 'done' || step.status === 'already_applied') return;
+  if (step.status === 'cannot_apply' && NOT_A_GAP.test(step.message || '')) return;
+  // A login / OTP / CAPTCHA pause (needs_user with nothing missing) stays as it is.
+  if (step.status === 'needs_user' && !step.missing.length) return;
+  const filled = new Set(step.fills.map((f) => f.id));
+  const gaps = [];
+  for (const f of fields) {
+    if (f.kind === 'checkbox' || f.kind === 'radio' || f.value || filled.has(f.id)) continue;
+    const label = `${f.group || ''} ${f.label || ''}`.trim();
+    if (!(f.required || /\*\s*$/.test(f.label || '')) || !PERSONAL_FACT.test(label)) continue;
+    const key = norm(label);
+    const saved = key && answers.find((a) => {
+      const q = norm(a.question);
+      return q && (q === key || q.includes(key) || key.includes(q));
+    });
+    if (saved) step.fills.push({ id: f.id, value: saved.answer });
+    else gaps.push((f.label || f.group || '').replace(/\s*\*\s*$/, '').trim());
+  }
+  const missing = [...new Set([...step.missing, ...gaps])].filter(Boolean);
+  step.missing = missing;
+  if (!missing.length || step.forced) return;
+  // Don't press on (or give up) with a required personal fact still empty: ask once.
+  if (step.status === 'continue' || step.status === 'cannot_apply' || step.status === 'needs_user') {
+    step.status = 'needs_user';
+    step.clickButton = '';
+    step.returnToJob = false;
+    step.message = `ناقص: ${missing.join('، ')}`;
+  }
+}
+
 // ---------- free company check (no paid model, no web search) ----------
 // Registrable domain: careers.almarai.com -> almarai.com, jobs.stc.com.sa -> stc.com.sa
 function registrableDomain(host) {
@@ -321,6 +361,7 @@ const handlers = {
       });
     }
     if (step.uploadCvTo && !snapshot.fileInputs.some((u) => u.id === step.uploadCvTo)) step.uploadCvTo = '';
+    fillGaps(step, fields, answers);
     // Little-known employer asking for a sensitive detail we'd have to give: skip, don't ask.
     if (job?.privacy === 'limited' && step.missing.some((m) => SENSITIVE_FIELD.test(m))) {
       return { ok: true, step: { ...step, status: 'cannot_apply', fills: [], clickButton: '', message: 'جهة غير معروفة وتطلب بيانات حساسة — تخطيتها.' }, usage };
