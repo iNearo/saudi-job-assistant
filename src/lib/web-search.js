@@ -1,6 +1,6 @@
 // Web search for every engine. Claude searches on its own; for the others (Gemini free tier, the
-// built-in model, any API the user brings) the side panel searches Bing in a background tab of
-// the user's own browser — like a person would — and the model reads the results. (Bing: its result
+// built-in model, any API the user brings) the side panel searches Bing in a tab in front of the user (live), in
+// their own browser — like a person would — and the model reads the results. (Bing: its result
 // links carry the real address, while Google's are opaque redirects.)
 // If the search page shows a CAPTCHA, searching stops (we never try to get past it) and the caller falls back.
 

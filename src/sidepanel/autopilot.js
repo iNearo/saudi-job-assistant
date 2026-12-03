@@ -98,26 +98,9 @@ export function createAutopilot(emitToPanel) {
     return res;
   }
 
-  // Retries brief server hiccups (502/503/429); a 404 means "no such search page".
-  // A site that refuses background requests (403 — bot protection) is read the way a person does:
-  // the page is opened in the work tab and read from there, for the rest of the run.
-  const tabOnlyHosts = new Set();
-  async function fetchHtml(url) {
-    const host = new URL(url).hostname;
-    if (tabOnlyHosts.has(host)) return htmlFromTab(url);
-    for (let attempt = 0; ; attempt++) {
-      const r = await fetch(url, { credentials: 'include' });
-      if (r.ok) return r.text();
-      if (r.status === 404) { const e = new Error('not-found'); e.notFound = true; throw e; }
-      if ([429, 502, 503, 504].includes(r.status) && attempt < 2) { await sleep(1500 * (attempt + 1)); continue; }
-      if (r.status === 403 || r.status === 429) {
-        tabOnlyHosts.add(host);
-        log('step', `${host.replace(/^www./, '')} يرفض القراءة من الخلفية — بفتح صفحاته قدامك وأقراها`);
-        return htmlFromTab(url);
-      }
-      throw new Error(`فشل فتح ${new URL(url).pathname} (${r.status})`);
-    }
-  }
+  // Every page is read live, in front of the user: opened in the work tab and read from there,
+  // the way a person browses (no hidden background requests — sites block those anyway).
+  const fetchHtml = (url) => htmlFromTab(url);
 
   const CHALLENGE = /just a moment|verify you are human|checking your browser|attention required|access denied|تحقق من أنك إنسان/i;
   async function htmlFromTab(url) {
@@ -826,7 +809,8 @@ export function createAutopilot(emitToPanel) {
     const searches = [];
     let tab;
     try {
-      tab = await chrome.tabs.create({ url: 'about:blank', active: false });
+      // Its own tab, in front of the user (live), so the work tab keeps its page; closed afterwards.
+      tab = await chrome.tabs.create({ url: 'about:blank', active: true });
       for (const [i, q] of queries.entries()) {
         checkStop();
         if (i) await sleep(2500 + Math.random() * 2000); // a person's pace — rapid searches trigger checks
@@ -834,6 +818,7 @@ export function createAutopilot(emitToPanel) {
         await sleep(300);
         await raceStop(waitForLoad(tab.id));
         await sleep(400);
+        await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: showActivity, args: [`أبحث في النت: ${q}`, ''] }).catch(() => {});
         const [res] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: readSearchResults });
         const r = res?.result;
         if (!r || r.captcha) { log('step', 'محرك البحث طلب تحقق — كمّلت بدون بحث'); break; }
@@ -842,7 +827,8 @@ export function createAutopilot(emitToPanel) {
     } catch (err) {
       if (err instanceof Stopped) throw err;
     } finally {
-      if (tab) chrome.tabs.remove(tab.id).catch(() => {});
+      if (tab) await chrome.tabs.remove(tab.id).catch(() => {});
+      if (workTabId != null) await chrome.tabs.update(workTabId, { active: true }).catch(() => {}); // back to the work
     }
     return formatNotes(searches, exclude);
   }
