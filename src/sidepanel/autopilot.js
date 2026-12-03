@@ -42,6 +42,7 @@ const CONFIRMS = /^s*(نعم|yes|ok|okay|موافق|متأكد|أنا متأكد
 const ABOUT_SENDING = /تقديم|التقديم|تقدم|apply|application|submit|إرسال|ارسال|تأكيد|confirm/i;
 const SENDS_OR_SAVES = /submit|send|apply|confirm|finish|done|save|register|sign ?up|create account|تقديم|تقدم|قدّم|إرسال|ارسال|أرسل|تأكيد|أكد|حفظ|احفظ|إنهاء|تسجيل|إنشاء حساب/i;
 const TEST_JOBS = 2;
+const DRY_PER_SITE = 3; // dev run of the plan: send steps reached on a site before it counts as working
 
 export function createAutopilot(emitToPanel) {
   let stopRequested = false;
@@ -49,7 +50,8 @@ export function createAutopilot(emitToPanel) {
   let dryRun = false; // no-submit run (dev mode / tests): everything happens except sending
   let dryJobs = 0;
   let dryLimit = Infinity; // jobs that reach the send step before the run ends
-  let dryNextSite = false; // dev run of the plan: one send step reached = this site works, move on
+  let dryNextSite = false; // dev run of the plan: DRY_PER_SITE send steps reached = this site works, move on
+  let siteDry = 0; // send steps reached on the current site
   let jobLessons = []; // fixes that worked during the current job, saved once it gets through
 
   // A fix only becomes a lesson when the job then got through (sent, or reached the send step in a dry run).
@@ -74,7 +76,11 @@ export function createAutopilot(emitToPanel) {
     results.push({ site: job.site, siteName: SITE_NAMES[job.site], title: `${job.title} — تجربة (ما انرسل)`, company: job.company, url: job.url });
     await keepLessons();
     if (++dryJobs >= dryLimit) throw new TestDone();
-    if (dryNextSite) throw new DrySiteDone();
+    if (dryNextSite) {
+      siteDry++;
+      log('step', `[DRY-RUN] ${SITE_NAMES[job.site] || job.site || ''}: ${siteDry} من ${DRY_PER_SITE} وصلت لزر الإرسال`);
+      if (siteDry >= DRY_PER_SITE) throw new DrySiteDone();
+    }
     return 'dry';
   }
   let waiter = null;
@@ -1611,13 +1617,15 @@ ${(snapshot.text || '').slice(0, 600)}`);
       log('step', `بدأنا ${SITE_NAMES[id]}`);
       emit({ type: 'phase', text: `${SITE_NAMES[id]}: الهدف ${quota}` });
       let done = 0;
+      siteDry = 0;
       try {
         done = await fn(terms, quota);
       } catch (err) {
-        if (err instanceof DrySiteDone) { log('step', `[DRY-RUN] ${SITE_NAMES[id]}: وصلت لخطوة الإرسال — الموقع شغال، أنتقل للموقع اللي بعده`); return; }
+        if (err instanceof DrySiteDone) { log('step', `[DRY-RUN] ${SITE_NAMES[id]}: ${DRY_PER_SITE} وظايف وصلت لخطوة الإرسال — الموقع شغال، أنتقل للموقع اللي بعده`); return; }
         if (err instanceof Stopped) throw err;
         log('error', `${SITE_NAMES[id]}: ${err.message}`);
       }
+      if (dryNextSite) { log('step', `[DRY-RUN] ${SITE_NAMES[id]}: خلصت الوظايف المناسبة — ${siteDry} من ${DRY_PER_SITE} وصلت لزر الإرسال، أنتقل للي بعده`); return; }
       if (done < quota) log('step', `${SITE_NAMES[id]}: خلصت كل المسميات والصفحات — قدّمت ${done} من ${quota}، أنتقل للي بعده`);
       perSite[id] = (perSite[id] || 0) + done;
       total += done;
