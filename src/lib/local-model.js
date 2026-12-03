@@ -69,7 +69,9 @@ async function ensureOffscreen() {
 }
 
 // A generation that takes longer than this means the device can't really run this size.
-const GENERATE_TIMEOUT_MS = 4 * 60 * 1000;
+// Chrome stops the background worker if one request runs past 5 minutes, so one generation
+// gets 3 at most — a slow device then steps down a size on the NEXT request (see localStructured).
+const GENERATE_TIMEOUT_MS = 3 * 60 * 1000;
 // Below this decode speed a run of dozens of jobs takes hours: use a smaller size from now on.
 const MIN_TOKENS_PER_S = 4;
 
@@ -86,7 +88,7 @@ async function call(msg) {
     const e = String(res?.error || 'unknown');
     if (e === 'TOO_SLOW') {
       chrome.runtime.sendMessage({ target: 'offscreen', type: 'localInterrupt' }).catch(() => {});
-      throw Object.assign(new UserFacingError('النموذج المدمج بطيء جداً على جهازك — بنستخدم حجم أصغر.'), { tooBig: true });
+      throw Object.assign(new UserFacingError('النموذج المدمج بطيء جداً على جهازك — بنستخدم حجم أصغر.'), { tooBig: true, slow: true });
     }
     if (e.includes('NO_WEBGPU')) throw new UserFacingError('جهازك أو متصفحك ما يدعم WebGPU — النموذج المدمج ما يشتغل هنا. استخدم Claude من الإعدادات.');
     const tooBig = (message) => Object.assign(new UserFacingError(message), { tooBig: true }); // caller may step down a size
@@ -131,7 +133,8 @@ export async function localStructured(args) {
     return await localStructuredOnce(args);
   } catch (err) {
     const smaller = err?.tooBig ? await stepDown(args.model.slice(LOCAL_PREFIX.length)) : '';
-    if (!smaller) throw err;
+    // Too slow: the time this request had is used up; the caller retries and gets the smaller size.
+    if (!smaller || err.slow) throw err;
     return localStructured({ ...args, model: LOCAL_PREFIX + smaller });
   }
 }

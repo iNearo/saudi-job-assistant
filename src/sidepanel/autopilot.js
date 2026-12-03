@@ -74,9 +74,27 @@ export function createAutopilot(emitToPanel) {
     try { return await Promise.race([promise, gate]); } finally { stopWaiters.delete(reject); }
   }
 
-  async function send(msg) {
-    const res = await raceStop(chrome.runtime.sendMessage(msg));
-    if (!res?.ok) throw new Error(res?.error || 'خطأ غير معروف');
+  // The background worker can be stopped mid-request (Chrome caps one request at 5 minutes), and a
+  // too-slow built-in model steps down a size: both are worth one more try with a fresh request.
+  const WORKER_GONE = /message channel closed|Receiving end does not exist|message port closed|Extension context invalidated/i;
+  async function send(msg, retried = false) {
+    let res;
+    try {
+      res = await raceStop(chrome.runtime.sendMessage(msg));
+    } catch (err) {
+      if (err instanceof Stopped || !WORKER_GONE.test(String(err?.message || err))) throw err;
+      if (retried) throw new Error('الخدمة الخلفية للإضافة توقفت أثناء الطلب (غالباً النموذج أبطأ من اللازم على جهازك). جرّب Gemini أو نموذج أخف من الإعدادات.');
+      log('step', 'الخدمة الخلفية توقفت — أعيد الطلب…');
+      await sleep(800);
+      return send(msg, true);
+    }
+    if (!res?.ok) {
+      if (!retried && /بطيء جداً.*حجم أصغر/.test(res?.error || '')) {
+        log('step', 'النموذج المدمج بطيء — أعيدها بحجم أصغر');
+        return send(msg, true);
+      }
+      throw new Error(res?.error || 'خطأ غير معروف');
+    }
     return res;
   }
 
