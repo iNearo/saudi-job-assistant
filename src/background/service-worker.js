@@ -133,6 +133,8 @@ async function freeVerify({ company, jobTitle, applyUrl, adText }) {
 
 // Fit scores this close to the apply threshold are re-checked on the top model.
 const BORDERLINE = (score) => Math.abs(score - MIN_APPLY_SCORE) <= 10;
+// "This page is a results list / not a job ad": a reading problem, not a verdict on the job (never cached).
+const NOT_AN_AD = (a) => (a?.score ?? 0) === 0 && /قائمة|نتائج|ليست? إعلان|ليس إعلان|not a (single )?job|search results|error page/i.test(a?.summary || '');
 
 // Open the side panel when the toolbar icon is clicked.
 chrome.sidePanel
@@ -217,7 +219,7 @@ const handlers = {
   analyzeJob: async ({ job, force }) => {
     if (!force) {
       const cached = await getCachedAnalysis(job.url);
-      if (cached) return { ok: true, analysis: cached, cached: true };
+      if (cached && !NOT_AN_AD(cached)) return { ok: true, analysis: cached, cached: true };
     }
     const { apiKey, model, fast, top, routed } = await cfg('analyzeJob');
     const [profile, savedSearch, plan] = await Promise.all([getProfile(), getSearchProfile(), getRunPlan()]);
@@ -235,7 +237,7 @@ const handlers = {
     if (routed && BORDERLINE(data.score)) {
       ({ data, usage } = await analyzeJob({ apiKey, model: top, fast, profile, searchProfile, job }));
     }
-    await cacheAnalysis(job.url, { ...data, url: job.url });
+    if (!NOT_AN_AD(data)) await cacheAnalysis(job.url, { ...data, url: job.url }); // a misread page is read again next time
     return { ok: true, analysis: data, usage };
   },
 
