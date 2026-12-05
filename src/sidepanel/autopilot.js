@@ -612,7 +612,8 @@ export function createAutopilot(emitToPanel) {
           // go to the site's "create account" instead of asking them to sign in.
           const ownAccount = await siteAccount(site);
           if (policy.allowSignup && !cred && !ownAccount && !signupTried) {
-            const reg = snapshot.buttons.find((b) => SIGNUP_LINK.test(b.text || ''));
+            const reg = snapshot.buttons.find((b) => (b.text || '').length < 60 && (SIGNUP_LINK.test(b.text) || /create (an |your |new )?(account|profile)|sign ?up|register|إنشاء حساب|حساب جديد|تسجيل جديد/i.test(b.text)) && !/sign ?in|log ?in|تسجيل الدخول|دخول/i.test(b.text));
+            if (!reg && dryRun) debugLog('run', { type: 'no-signup-link', url: snapshot.url, buttons: snapshot.buttons.slice(0, 40).map((b) => b.text) });
             if (reg) {
               signupTried = true;
               log('step', `${job.company}: ما عندك حساب في موقعهم — أروح لإنشاء حساب`);
