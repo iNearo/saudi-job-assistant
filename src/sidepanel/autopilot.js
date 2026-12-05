@@ -52,6 +52,15 @@ const ABOUT_SENDING = /تقديم|التقديم|تقدم|apply|application|subm
 const SENT_PROOF = /application (was )?(sent|submitted)|your application was|applied successfully|thank you for applying|thanks for applying|تم إرسال (طلبك|الطلب)|تم التقديم بنجاح|تم تقديم (طلبك|الطلب)|شكراً لتقديمك|شكرا لتقديمك|تم استلام طلبك/i;
 const SENDS_OR_SAVES = /submit|send|apply|confirm|finish|done|save|register|sign ?up|create account|تقديم|تقدم|قدّم|إرسال|ارسال|أرسل|تأكيد|أكد|حفظ|احفظ|إنهاء|تسجيل|إنشاء حساب/i;
 const TEST_JOBS = 2;
+// A sign-in page's way to a new account, and a site saying the email already has one.
+const SIGNUP_LINK = /^\s*(create (an |your )?account|sign ?up|register( now)?|new user|join( now)?|not registered|إنشاء حساب|انشاء حساب|حساب جديد|تسجيل جديد|سجّل الآن|سجل الآن|مستخدم جديد)/i;
+const ALREADY_REGISTERED = /already (registered|exists|in use|have an account|taken)|email (address )?(is )?(already|taken)|account (already )?exists|مسجل مسبق|مسجّل مسبق|مستخدم من قبل|موجود مسبق|لديك حساب/i;
+// Whether the user has an account on a site the tool didn't create ("user"): kept on this device.
+const siteAccount = async (site) => ((await chrome.storage.local.get('siteAccounts')).siteAccounts || {})[site] || '';
+const markSiteAccount = async (site) => {
+  const { siteAccounts = {} } = await chrome.storage.local.get('siteAccounts');
+  await chrome.storage.local.set({ siteAccounts: { ...siteAccounts, [site]: 'user' } });
+};
 const DRY_PER_SITE = 3; // dev run of the plan: send steps reached on a site before it counts as working
 
 export function createAutopilot(emitToPanel) {
@@ -486,6 +495,7 @@ export function createAutopilot(emitToPanel) {
     stepper('fill', 'active');
     const history = policy.firstStep ? [{ step: 0, did: policy.firstStep }] : [];
     let loginTried = false;
+    let signupTried = false;
     let captchaCleared = false;
     // Smart mix: form steps start on the cheap model and move to the strong one when stuck
     // (the cheap model gave up, or a click left the page unchanged).
@@ -564,6 +574,15 @@ export function createAutopilot(emitToPanel) {
       }
 
       // Passwords are handled here in code only — never shown to Claude.
+      // The site says this email already has an account: it's the user's own — sign in once, remembered.
+      if (signupTried && ALREADY_REGISTERED.test(snapshot.text || '')) {
+        await markSiteAccount(site);
+        signupTried = false;
+        const a = await needUser(`عندك حساب من قبل في موقع ${job.company} — سجّل دخولك (أول مرة بس) وبعدها اضغط كمّلت.`, job);
+        if (a === 'skip') return skipJob(job, 'دخول');
+        if (policy.startUrl) await openInWorkTab(policy.startUrl);
+        continue;
+      }
       if (snapshot.hasPassword) {
         if (dryRun && snapshot.isSignup) return dryStop(job, 'إنشاء حساب في الموقع', history, snapshot.url); // counts as sending
         if (snapshot.isSignup && policy.allowSignup) {
@@ -587,9 +606,26 @@ export function createAutopilot(emitToPanel) {
             history.push({ step: i + 1, did: 'دخول بالحساب المحفوظ' });
             continue;
           }
+          // No saved password = the tool never made an account here; unless the user has their own,
+          // go to the site's "create account" instead of asking them to sign in.
+          const ownAccount = await siteAccount(site);
+          if (policy.allowSignup && !cred && !ownAccount && !signupTried) {
+            const reg = snapshot.buttons.find((b) => SIGNUP_LINK.test(b.text || ''));
+            if (reg) {
+              signupTried = true;
+              log('step', `${job.company}: ما عندك حساب في موقعهم — أروح لإنشاء حساب`);
+              await onPage(clickButton, [reg.id]);
+              await sleep(700);
+              await waitForLoad(workTabId);
+              history.push({ step: i + 1, did: `ضغطت "${reg.text}" لإنشاء حساب جديد` });
+              lastSig = '';
+              continue;
+            }
+          }
           const where = policy.boardName ? `في ${policy.boardName}` : `في موقع ${job.company}`;
           const a = await needUser(`سجّل دخولك ${where} (أول مرة بس — بعدها الجلسة تنحفظ) وبعدها اضغط كمّلت.`, job);
           if (a === 'skip') return skipJob(job, 'دخول');
+          if (policy.allowSignup && !cred) await markSiteAccount(site); // they signed in with their own account
           if (policy.startUrl) await openInWorkTab(policy.startUrl);
           continue;
         } else {
