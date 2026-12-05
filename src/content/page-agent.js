@@ -31,6 +31,17 @@ export function snapshotPage() {
     buttons.push({ id: el.getAttribute('data-sja-btn'), text, type: el.getAttribute('type') || el.tagName.toLowerCase() });
     if (buttons.length >= 25) break;
   }
+  // Long forms (SuccessFactors, Workday) carry dozens of small buttons (Add, Edit, pickers): the form's own
+  // Next / Apply / Submit at the bottom can fall past the limit — keep those in.
+  const ACTION = /^(submit|apply|send|next|continue|save|review|finish|done|إرسال|ارسال|أرسل|تقديم|قدّم|قدم|التالي|متابعة|حفظ|مراجعة|إنهاء)\b/iu;
+  for (const el of ordered) {
+    if (buttons.length >= 32) break;
+    if (el.getAttribute('data-sja-btn') || !visible(el) || el.disabled) continue;
+    const text = clean(el.innerText || el.value || el.getAttribute('aria-label'));
+    if (!text || text.length > 40 || !ACTION.test(text)) continue;
+    el.setAttribute('data-sja-btn', `b${++b}`);
+    buttons.push({ id: el.getAttribute('data-sja-btn'), text, type: el.getAttribute('type') || el.tagName.toLowerCase() });
+  }
   // Plain links that lead to the profile / CV (sites ask to complete it before applying).
   for (const el of $$('a[href]')) {
     if (buttons.length >= 30) break;
