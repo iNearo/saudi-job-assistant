@@ -14,6 +14,7 @@ import { pdfToText } from '../lib/pdf-text.js';
 import { countInputs, allInputs, clearInputs } from '../lib/training-store.js';
 import { getCosts, resetCosts, formatCost } from '../lib/pricing.js';
 import { bridgeAlive } from '../lib/debug-log.js';
+import { listCredentialSites, getCredential } from '../lib/vault.js';
 
 const $ = (id) => document.getElementById(id);
 const MAX_PDF_MB = 20;
@@ -957,8 +958,55 @@ function initWizard() {
 }
 
 // ---------- boot ----------
+// Accounts the assistant created for the user on company sites: site, email, password (shown on request).
+async function initAccounts() {
+  const list = $('accounts-list');
+  const sites = await listCredentialSites();
+  list.replaceChildren();
+  if (!sites.length) {
+    const li = document.createElement('li');
+    li.className = 'muted small';
+    li.textContent = 'لسا ما أنشأ المساعد أي حساب.';
+    list.append(li);
+    return;
+  }
+  for (const { site, savedAt } of sites) {
+    const cred = await getCredential(site);
+    const li = document.createElement('li');
+    const name = document.createElement('b');
+    name.textContent = site;
+    const who = document.createElement('span');
+    who.className = 'muted small';
+    who.textContent = ` — ${cred?.username || ''}${cred?.createdFor ? ` (${cred.createdFor})` : ''}${savedAt ? ` · ${new Date(savedAt).toLocaleDateString('ar-SA')}` : ''}`;
+    const pass = document.createElement('code');
+    pass.dir = 'ltr';
+    pass.textContent = '••••••••';
+    const show = document.createElement('button');
+    show.type = 'button';
+    show.className = 'ghost small';
+    show.textContent = 'اعرض';
+    show.addEventListener('click', () => {
+      const hidden = pass.textContent.startsWith('•');
+      pass.textContent = hidden ? (cred?.password || '') : '••••••••';
+      show.textContent = hidden ? 'اخفِ' : 'اعرض';
+    });
+    const copy = document.createElement('button');
+    copy.type = 'button';
+    copy.className = 'ghost small';
+    copy.textContent = 'انسخ';
+    copy.addEventListener('click', async () => {
+      await navigator.clipboard.writeText(cred?.password || '');
+      copy.textContent = 'انسخت ✓';
+      setTimeout(() => { copy.textContent = 'انسخ'; }, 1500);
+    });
+    li.append(name, who, document.createElement('br'), pass, ' ', show, ' ', copy);
+    list.append(li);
+  }
+}
+
 (async () => {
   await initSettings();
+  initAccounts().catch(() => {});
   initExtract();
   initAddress();
   initEducation();
