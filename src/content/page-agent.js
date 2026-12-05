@@ -33,7 +33,7 @@ export function snapshotPage() {
   }
   // Long forms (SuccessFactors, Workday) carry dozens of small buttons (Add, Edit, pickers): the form's own
   // Next / Apply / Submit at the bottom can fall past the limit — keep those in.
-  const ACTION = /^(submit|apply|send|next|continue|save|review|finish|done|إرسال|ارسال|أرسل|تقديم|قدّم|قدم|التالي|متابعة|حفظ|مراجعة|إنهاء)\b/iu;
+  const ACTION = /^(submit|apply|send|next|continue|save|review|finish|done|إرسال|ارسال|أرسل|تقديم|قدّم|قدم|التالي|متابعة|حفظ|مراجعة|إنهاء)(?=[\s!.»›>]|$)/iu;
   for (const el of ordered) {
     if (buttons.length >= 32) break;
     if (el.getAttribute('data-sja-btn') || !visible(el) || el.disabled) continue;
