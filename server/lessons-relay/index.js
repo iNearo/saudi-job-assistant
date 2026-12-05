@@ -64,6 +64,12 @@ async function publish() {
   });
   if (!res.ok) console.error('publish failed', res.status, (await res.text()).slice(0, 200));
 }
+// On start: the shared file exists in the repo (the extension pulls it) — writing it once also proves the token works.
+if (process.env.GITHUB_TOKEN) {
+  fetch(`https://api.github.com/repos/${REPO}/contents/${PATH}?ref=${BRANCH}`, { headers: { Authorization: `Bearer ${process.env.GITHUB_TOKEN}`, 'User-Agent': 'lessons-relay' } })
+    .then((r) => (r.status === 404 ? publish().then(() => console.log('approved.json created')) : console.log('github ok', r.status)))
+    .catch((e) => console.error('github check', e.message));
+}
 const schedulePublish = () => { clearTimeout(publishTimer); publishTimer = setTimeout(() => publish().catch((e) => console.error('publish', e.message)), 30_000); };
 
 // ---- http ----
