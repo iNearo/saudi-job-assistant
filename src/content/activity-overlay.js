@@ -200,8 +200,10 @@ export function dismissOverlays() {
       if (!layer || el.closest('form')?.querySelector('input[type="password"], input[type="file"]')) continue;
       // Never close the application itself: a pop-up holding form fields or about applying
       // (LinkedIn's Easy Apply, a site's apply modal) stays open.
-      if (pass === CLOSE && (layer.querySelector('input:not([type="checkbox"]):not([type="hidden"]), select, textarea')
-        || /apply|application|تقديم|التقديم|طلب التوظيف|السيرة/i.test(layer.innerText || ''))) continue;
+      // Judge the whole pop-up, not just the bit around the close button (Workday's "Start Your Application").
+      const popup = el.closest('[role="dialog"], [aria-modal="true"], dialog') || layer;
+      if (pass === CLOSE && [layer, popup].some((box) => box.querySelector('input:not([type="checkbox"]):not([type="hidden"]), select, textarea')
+        || /apply|application|resume|cv\b|تقديم|التقديم|طلب التوظيف|السيرة/i.test(box.innerText || ''))) continue;
       el.click();
       closed.push(t);
       if (closed.length >= 3) return closed;
