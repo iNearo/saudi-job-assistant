@@ -140,7 +140,9 @@ export function createAutopilot(emitToPanel) {
       // The page may reload or navigate (and drop the bar and pointer): put them back every 1.5 s.
       // Same text = no retyping, so this only redraws what's missing.
       clearInterval(barTimer);
-      chrome.scripting.registerContentScripts([{ id: 'sja-bar', js: ['content/bar-boot.js'], matches: ['<all_urls>'], runAt: 'document_start', persistAcrossSessions: false }]).catch(() => {}); // already registered
+      chrome.scripting.registerContentScripts([{ id: 'sja-bar', js: ['content/bar-boot.js'], matches: ['<all_urls>'], runAt: 'document_start', persistAcrossSessions: false }])
+        .then(() => debugLog('dev', { type: 'bar-boot', ok: true }))
+        .catch((err) => debugLog('dev', { type: 'bar-boot', ok: false, error: String(err?.message || err) })); // 'Duplicate script ID' = already on
       barTimer = setInterval(() => { if (lastBar[0]) pageBar(...lastBar); }, 1000);
     }
     if (e.type === 'finished') {

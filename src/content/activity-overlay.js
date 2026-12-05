@@ -44,13 +44,19 @@ export function showActivity(text, kind, recent = []) {
   if (fresh) { label.dataset.full = full; label.textContent = full; }
   else if (label.dataset.full !== full) {
     label.dataset.full = full;
-    clearInterval(window.__sjaTyping);
-    let n = 0;
-    window.__sjaTyping = setInterval(() => {
-      n += 2;
-      label.textContent = full.slice(0, n) + (n < full.length ? '▍' : '');
-      if (n >= full.length) clearInterval(window.__sjaTyping);
-    }, 22);
+    // Paced by the clock on animation frames (smooth even when the page is busy), ~55 letters a second.
+    cancelAnimationFrame(window.__sjaTyping);
+    const t0 = performance.now();
+    const step = (now) => {
+      const n = Math.min(full.length, Math.floor((now - t0) * 0.055));
+      // The rest of the line is there but see-through, so the bar keeps its size instead of growing letter by letter.
+      const rest = document.createElement('span');
+      rest.style.opacity = '0';
+      rest.textContent = full.slice(n);
+      label.replaceChildren(full.slice(0, n), rest);
+      if (n < full.length) window.__sjaTyping = requestAnimationFrame(step);
+    };
+    window.__sjaTyping = requestAnimationFrame(step);
   }
   // The pointer stays on the page the whole run (parked by the bar until it moves to a field or button).
   if (!document.getElementById('sja-cursor')) {
