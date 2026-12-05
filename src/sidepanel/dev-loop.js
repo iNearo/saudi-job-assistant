@@ -45,6 +45,12 @@ export function startDevLoop(autopilot, onStart) {
     else if (c.name === 'stop') autopilot.stop();
     else if (c.name === 'skip') autopilot.skip();
     else if (c.name === 'resume') autopilot.resume();
+    else if (c.name === 'forget' && /^[\w-]+:\S+$/.test(c.arg || '')) {
+      const { applications = [] } = await chrome.storage.local.get('applications');
+      const keep = applications.filter((a) => `${a.site}:${a.id || a.url}` !== c.arg);
+      await chrome.storage.local.set({ applications: keep });
+      debugLog('dev', { type: 'forgot', key: c.arg, removed: applications.length - keep.length });
+    }
     else if (c.name === 'reload' && !autopilot.running) { await chrome.storage.local.set({ devReopen: true }); chrome.runtime.reload(); }
   };
   // One dev tab follows the bridge at a time (a reopened tab next to an old one would double up);

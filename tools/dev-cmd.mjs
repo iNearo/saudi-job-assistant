@@ -4,12 +4,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-const ALLOWED = ['run-sandbox', 'test-linkedin', 'test-bayt', 'stop', 'skip', 'resume', 'reload'];
+// forget <site:id>: delete one wrongly recorded application (e.g. forget linkedin:4493087714).
+const ALLOWED = ['run-sandbox', 'test-linkedin', 'test-bayt', 'stop', 'skip', 'resume', 'reload', 'forget'];
 const name = process.argv[2];
 if (!ALLOWED.includes(name)) {
   console.error(`one of: ${ALLOWED.join(', ')}`);
   process.exit(1);
 }
 fs.mkdirSync('debug', { recursive: true });
-fs.writeFileSync(path.join('debug', 'command.json'), JSON.stringify({ id: Date.now(), name }));
+const arg = process.argv[3] || '';
+if (name === 'forget' && !/^[\w-]+:\S+$/.test(arg)) { console.error('forget needs site:id'); process.exit(1); }
+fs.writeFileSync(path.join('debug', 'command.json'), JSON.stringify({ id: Date.now(), name, arg }));
 console.log(`queued: ${name}`);

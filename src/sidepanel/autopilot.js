@@ -40,6 +40,8 @@ class DrySiteDone extends Stopped {} // dev mode: this site reached its send ste
 // A bare "yes / OK" in a dialog about applying sends it too (Jadarat: تقديم → "هل تريد التقديم؟" نعم).
 const CONFIRMS = /^s*(نعم|yes|ok|okay|موافق|متأكد|أنا متأكد|continue|متابعة)s*$/i;
 const ABOUT_SENDING = /تقديم|التقديم|تقدم|apply|application|submit|إرسال|ارسال|تأكيد|confirm/i;
+// What a page says once an application really went through.
+const SENT_PROOF = /application (was )?(sent|submitted)|your application was|applied successfully|thank you for applying|thanks for applying|تم إرسال (طلبك|الطلب)|تم التقديم بنجاح|تم تقديم (طلبك|الطلب)|شكراً لتقديمك|شكرا لتقديمك|تم استلام طلبك/i;
 const SENDS_OR_SAVES = /submit|send|apply|confirm|finish|done|save|register|sign ?up|create account|تقديم|تقدم|قدّم|إرسال|ارسال|أرسل|تأكيد|أكد|حفظ|احفظ|إنهاء|تسجيل|إنشاء حساب/i;
 const TEST_JOBS = 2;
 const DRY_PER_SITE = 3; // dev run of the plan: send steps reached on a site before it counts as working
@@ -261,6 +263,8 @@ export function createAutopilot(emitToPanel) {
 
   async function markApplied(siteId, job, score, note) {
     await keepLessons();
+    // Safety net: a dev / test run never records an application (nothing was sent there).
+    if (dryRun) { log('step', `[DRY-RUN] ${job.title}: ما انسجل كتقديم (تجربة)`); debugLog('run', { type: 'dry-mark-blocked', job: job.title, url: job.url }); return; }
     const company = job.confidential ? `${job.company || 'شركة'} (سرية)` : job.company;
     await recordApplication({ site: siteId, id: job.id, url: job.url, title: job.title, company, score, status: 'applied' });
     const cv = lastCv?.jobUrl === job.url ? { base64: lastCv.base64, name: lastCv.name } : null;
@@ -584,6 +588,15 @@ export function createAutopilot(emitToPanel) {
         continue;
       }
 
+      // "Done" only counts when it's proven: we pressed send / confirm in this job, or the page says it went.
+      // Seen live: on LinkedIn's review screen the model said "done" with "Submit application" still unpressed.
+      if (s.status === 'done' && !sentThisJob && !SENT_PROOF.test(snapshot.text || '')) {
+        if (dryRun) return dryStop(job, 'شاشة المراجعة قبل زر الإرسال', history, snapshot.url);
+        log('step', `${job.title}: النموذج قال "تم" بس ما انرسل شي — أكمل لين زر الإرسال`);
+        history.push({ step: i + 1, did: 'لسا ما انرسل: ما انضغط زر الإرسال ولا ظهرت رسالة تأكيد — كمّل لين زر الإرسال' });
+        lastSig = '';
+        continue;
+      }
       if (s.status === 'done') {
         stepper('fill', 'done'); stepper('submit', 'done');
         await markApplied(policy.siteId, job, analysis.score);
@@ -792,6 +805,7 @@ ${(snapshot.text || '').slice(0, 600)}`);
           learned.push({ question, answer: f.value });
         }
       }
+      if (learned.length) debugLog('run', { type: 'answers-learned', learned });
       if (learned.length) {
         await addAnswers(learned);
         log('step', `تعلّمت ${learned.length} إجابة — المرة الجاية ما أوقفك عليها`);
