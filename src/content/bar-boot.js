@@ -5,7 +5,16 @@ import { showActivity } from './activity-overlay.js';
 
 chrome.runtime.sendMessage({ type: 'sja-bar-state' }).then((st) => {
   if (!st?.text) return;
-  const draw = () => showActivity(st.text, st.kind || '', st.lines || []);
-  if (document.documentElement) draw();
-  else document.addEventListener('readystatechange', draw, { once: true });
+  window.__sjaLast = [st.text, st.kind || '', st.lines || []];
+  // Latest state (the run updates it on this page too); cleared when the run ends.
+  const draw = () => { if (window.__sjaLast && document.documentElement) showActivity(...window.__sjaLast); };
+  draw();
+  // Pages that rebuild the whole document while loading (framework hydration, redirects, document.open)
+  // wipe the bar: put it back at once instead of waiting for the run's next update.
+  let queued = false;
+  new MutationObserver(() => {
+    if (queued || document.getElementById('sja-activity')) return;
+    queued = true;
+    requestAnimationFrame(() => { queued = false; if (!document.getElementById('sja-activity')) draw(); });
+  }).observe(document, { childList: true, subtree: true });
 }).catch(() => {});

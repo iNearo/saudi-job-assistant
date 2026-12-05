@@ -263,7 +263,8 @@ export function createAutopilot(emitToPanel) {
     // runs the same functions itself (src/sandbox/sandbox.js).
     const [view] = chrome.extension.getViews({ tabId: workTabId });
     if (view?.sjaRun) return view.sjaRun(pageFuncName(func), args);
-    const run = () => chrome.scripting.executeScript({ target: { tabId: workTabId }, func, args });
+    // The bar goes in right away, even while the page is still loading (otherwise Chrome waits for it to finish).
+    const run = () => chrome.scripting.executeScript({ target: { tabId: workTabId }, func, args, ...(func === showActivity ? { injectImmediately: true } : {}) });
     try {
       const [res] = await run();
       return res?.result;

@@ -6,6 +6,7 @@ export function showActivity(text, kind, recent = []) {
   const ID = 'sja-activity';
   let bar = document.getElementById(ID);
   const fresh = !bar; // a new page: show the current line at once (typing it again would look like it vanished)
+  window.__sjaLast = text ? [text, kind, recent] : null; // bar-boot.js puts it back if the page wipes it
   if (!text) { bar?.remove(); document.getElementById('sja-cursor')?.remove(); return; }
   if (!bar) {
     bar = document.createElement('div');

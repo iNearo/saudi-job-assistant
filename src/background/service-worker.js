@@ -468,7 +468,11 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg?.target) return false; // addressed to the offscreen document or a UI page
   // The run's on-page bar, asked for by each new page of the work tab (bar-boot.js) — kept out of the log.
   if (msg?.type === 'sja-bar-state') {
-    chrome.storage.session.get('sjaBar').then(({ sjaBar }) => sendResponse(sjaBar && sjaBar.tabId === _sender.tab?.id ? sjaBar : null));
+    chrome.storage.session.get('sjaBar').then(({ sjaBar }) => {
+      const match = !!sjaBar && sjaBar.tabId === _sender.tab?.id;
+      if (sjaBar) debugLog('dev', { type: 'bar-state', match, tab: _sender.tab?.id, barTab: sjaBar.tabId, host: (() => { try { return new URL(_sender.url).host; } catch { return ''; } })() });
+      sendResponse(match ? sjaBar : null);
+    });
     return true;
   }
   const handler = handlers[msg?.type];
