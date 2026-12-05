@@ -1066,6 +1066,7 @@ ${(snapshot.text || '').slice(0, 600)}`);
       bump('skipped');
       log('skipped', `${job.company}: ما قدّمت — رابط التقديم مو موقع رسمي (${problem}): ${new URL(url).hostname}`, { url: job.url });
       stepper('open', 'skip', 'موقع غير موثوق');
+      remember(job, `رابط تقديم غير رسمي: ${new URL(url).hostname}`); // don't re-check (two model calls) every run
       return false;
     }
     if (!verdict.legitimate) job.limited = true; // not researched: no sensitive details
