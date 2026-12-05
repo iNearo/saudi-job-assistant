@@ -973,11 +973,12 @@ async function initAccounts() {
   for (const { site, savedAt } of sites) {
     const cred = await getCredential(site);
     const li = document.createElement('li');
-    const name = document.createElement('b');
+    const name = document.createElement(cred?.url ? 'a' : 'b');
     name.textContent = site;
+    if (cred?.url) { name.href = cred.url; name.target = '_blank'; name.rel = 'noopener'; }
     const who = document.createElement('span');
     who.className = 'muted small';
-    who.textContent = ` — ${cred?.username || ''}${cred?.createdFor ? ` (${cred.createdFor})` : ''}${savedAt ? ` · ${new Date(savedAt).toLocaleDateString('ar-SA')}` : ''}`;
+    who.textContent = ` — ${cred?.username || ''}${cred?.createdFor ? ` (${cred.createdFor})` : ''}${savedAt ? ` · ${new Date(savedAt).toLocaleDateString('ar-SA')}` : ''}${cred?.confirmed === false ? ' · لسا ما اكتمل إنشاؤه' : ''}`;
     const pass = document.createElement('code');
     pass.dir = 'ltr';
     pass.textContent = '••••••••';

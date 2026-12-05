@@ -596,7 +596,7 @@ export function createAutopilot(emitToPanel) {
           if (!snapshot.passwordsFilled) {
             const cred = (await getCredential(site)) || { username: profile.email, password: generatePassword() };
             // Not a real account until a sign-in with it works (the sign-up may still stop half-way).
-            await saveCredential(site, { ...cred, createdFor: job.company, confirmed: !!cred.confirmed });
+            await saveCredential(site, { ...cred, createdFor: job.company, confirmed: !!cred.confirmed, url: cred.url || snapshot.url });
             await onPage(fillNewPassword, [site, cred.password]);
             history.push({ step: i + 1, did: 'النظام عبّى كلمة المرور (مخفية) وحفظها مشفّرة' });
             log('step', `${job.company}: أنشأت كلمة مرور للحساب وحفظتها مشفّرة`);
@@ -661,8 +661,8 @@ export function createAutopilot(emitToPanel) {
       }
 
       const form = await onPage(collectFormFields);
-      // Signed in with the saved password and now on an application form: the account is real.
-      if (loginTried && !accountChecked && !snapshot.hasPassword && (form?.fields || []).length >= 3) {
+      // Signed in / signed up and moved on past the account pages: the account is real.
+      if ((loginTried || signupTried) && !accountChecked && formFrom > 0 && !snapshot.hasPassword && !snapshot.isSignup) {
         accountChecked = true;
         const c = await getCredential(site);
         if (c && !c.confirmed) await saveCredential(site, { ...c, confirmed: true });
