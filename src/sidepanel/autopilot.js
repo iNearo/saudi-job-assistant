@@ -138,7 +138,7 @@ export function createAutopilot(emitToPanel) {
       barTimer = setInterval(() => { if (lastBar[0]) pageBar(...lastBar); }, 1500);
     }
     if (e.type === 'finished') { clearInterval(barTimer); barTimer = null; }
-    if (e.type === 'log' && e.kind !== 'error') { barLines.push(e.text); if (barLines.length > 6) barLines.shift(); }
+    if (e.type === 'log' && e.kind !== 'error') { barLines.push(e.text); if (barLines.length > 40) barLines.shift(); }
     if (e.type === 'phase') pageBar(e.text);
     else if (e.type === 'log' && e.kind !== 'error') pageBar(e.text, e.kind);
     else if (e.type === 'needs_user') pageBar(`محتاجك: ${e.message}`, 'skipped');

@@ -21,7 +21,8 @@ export function showActivity(text, kind, recent = []) {
     });
     const past = document.createElement('div');
     past.className = 'sja-past';
-    Object.assign(past.style, { font: '500 12px/1.45 system-ui, "Segoe UI", Tahoma, sans-serif', color: 'rgba(255,255,255,.62)', display: 'flex', flexDirection: 'column', gap: '1px' });
+    // The run's log so far: 6 lines tall, scrolls back (mouse wheel) to everything done on this run.
+    Object.assign(past.style, { font: '500 12.5px/1.5 system-ui, "Segoe UI", Tahoma, sans-serif', color: 'rgba(255,255,255,.82)', display: 'flex', flexDirection: 'column', gap: '2px', maxHeight: '9.4em', overflowY: 'auto', pointerEvents: 'auto', overscrollBehavior: 'contain' });
     const row = document.createElement('div');
     Object.assign(row.style, { display: 'flex', alignItems: 'center', gap: '10px' });
     const dot = document.createElement('span');
@@ -57,12 +58,16 @@ export function showActivity(text, kind, recent = []) {
     Object.assign(c.style, { position: 'fixed', left: `${innerWidth / 2}px`, top: `${innerHeight - 90}px`, zIndex: '2147483647', pointerEvents: 'none', transition: 'left .45s ease, top .45s ease', filter: 'drop-shadow(0 2px 4px rgba(0,0,0,.35))' });
     document.documentElement.append(c);
   }
-  bar.querySelector('.sja-past').replaceChildren(...recent.slice(-3).map((t) => {
-    const line = document.createElement('div');
-    line.textContent = `• ${String(t).slice(0, 110)}`;
-    Object.assign(line.style, { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' });
-    return line;
-  }));
+  const past = bar.querySelector('.sja-past');
+  const lines = recent.map((t) => `• ${String(t).slice(0, 220)}`);
+  // Redraw only when the log changed, and stay where the user scrolled unless they were at the bottom.
+  const key = lines.join('|');
+  if (past.dataset.lines !== key) {
+    const atBottom = past.scrollHeight - past.scrollTop - past.clientHeight < 8;
+    past.dataset.lines = key;
+    past.replaceChildren(...lines.map((t) => { const line = document.createElement('div'); line.textContent = t; return line; }));
+    if (atBottom) past.scrollTop = past.scrollHeight;
+  }
 }
 
 // Ring around the element we're about to touch, so the user sees it before it happens.
