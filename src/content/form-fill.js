@@ -47,12 +47,24 @@ export function collectFormFields() {
   // An option's own text ("Yes"), never its group's question: some forms (LinkedIn) label every
   // radio with the question, which made a saved answer read "question -> question".
   const optionLabel = (el, group) => {
+    const ok = (t) => t && t !== group && t.length < 80;
     const own = labelOf(el);
-    if (own && own !== group) return own;
-    const near = clean(el.parentElement?.innerText);
-    if (near && near !== group && near.length < 80) return near;
+    if (ok(own)) return own;
+    // The browser's own label links (work inside shadow roots), then the text right beside the box.
+    for (const l of el.labels || []) { const t = clean(l.innerText); if (ok(t)) return t; }
+    for (const sib of [el.nextElementSibling, el.previousElementSibling]) {
+      const t = clean(sib?.innerText);
+      if (ok(t) && !sib.querySelector('input')) return t;
+    }
+    // The nearest container holding only this box: its text without the question.
+    let node = el.parentElement;
+    for (let d = 0; d < 3 && node; d++, node = node.parentElement) {
+      if (node.querySelectorAll('input[type="radio"], input[type="checkbox"]').length > 1) break;
+      const t = clean((node.innerText || '').replace(group, ''));
+      if (ok(t)) return t;
+    }
     const v = clean(el.value);
-    return v && !/^(on|true)$/i.test(v) ? v : own;
+    return ok(v) && !/^(on|true|false)$/i.test(v) ? v : own;
   };
 
   // Question text for a checkbox/radio group.
