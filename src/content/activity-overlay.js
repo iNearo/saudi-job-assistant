@@ -59,6 +59,28 @@ export function showActivity(text, kind, recent = []) {
     };
     window.__sjaTyping = requestAnimationFrame(step);
   }
+  // Every click the assistant makes on this page (site flows, links, check boxes — not only the ones
+  // announced with highlightTarget) moves the pointer there and flashes the spot. This world's click
+  // only: the page's own scripts are untouched.
+  if (!window.__sjaClickHook) {
+    window.__sjaClickHook = true;
+    const realClick = HTMLElement.prototype.click;
+    HTMLElement.prototype.click = function () {
+      try {
+        const c = document.getElementById('sja-cursor');
+        const r = this.getClientRects().length ? this.getBoundingClientRect() : null;
+        if (c && r) {
+          c.style.left = `${Math.round(r.left + Math.min(r.width / 2, 40))}px`;
+          c.style.top = `${Math.round(r.top + r.height / 2)}px`;
+          const ring = document.createElement('div');
+          Object.assign(ring.style, { position: 'fixed', left: `${r.left - 6}px`, top: `${r.top - 6}px`, width: `${r.width + 12}px`, height: `${r.height + 12}px`, border: '3px solid #22c55e', borderRadius: '10px', zIndex: '2147483646', pointerEvents: 'none', transition: 'opacity .6s' });
+          document.documentElement.append(ring);
+          setTimeout(() => { ring.style.opacity = '0'; setTimeout(() => ring.remove(), 650); }, 400);
+        }
+      } catch { /* the click itself must still happen */ }
+      return realClick.call(this);
+    };
+  }
   // The pointer stays on the page the whole run (parked by the bar until it moves to a field or button).
   if (!document.getElementById('sja-cursor')) {
     const c = document.createElement('div');

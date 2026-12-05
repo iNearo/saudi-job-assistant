@@ -17,4 +17,12 @@ chrome.runtime.sendMessage({ type: 'sja-bar-state' }).then((st) => {
     queued = true;
     requestAnimationFrame(() => { queued = false; if (!document.getElementById('sja-activity')) draw(); });
   }).observe(document, { childList: true, subtree: true });
+  // Dev log only (the worker drops it when the debug bridge is off): is the bar really on screen?
+  for (const ms of [300, 2500]) {
+    setTimeout(() => {
+      const bar = document.getElementById('sja-activity');
+      const r = bar?.getBoundingClientRect();
+      chrome.runtime.sendMessage({ type: 'sja-bar-check', ms, present: !!bar, inHtml: bar?.parentNode === document.documentElement, h: Math.round(r?.height || 0), y: Math.round(r?.top || 0), vh: innerHeight, ready: document.readyState, hidden: document.hidden }).catch(() => {});
+    }, ms);
+  }
 }).catch(() => {});
