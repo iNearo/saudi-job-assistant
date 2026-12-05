@@ -55,6 +55,15 @@ export function startDevLoop(autopilot, onStart) {
       await chrome.storage.local.set({ skippedJobs });
       debugLog('dev', { type: 'forgot', key: c.arg, removed: gone.length });
     }
+    else if (c.name === 'forget' && /^skips:since-\d+$/.test(c.arg)) {
+      // Jobs skipped in the last N minutes (by a bug since fixed) are tried again.
+      const since = Date.now() - Number(c.arg.split('-')[1]) * 60000;
+      const { skippedJobs = {} } = await chrome.storage.local.get('skippedJobs');
+      const gone = Object.keys(skippedJobs).filter((k) => (skippedJobs[k].at || 0) >= since);
+      gone.forEach((k) => delete skippedJobs[k]);
+      await chrome.storage.local.set({ skippedJobs });
+      debugLog('dev', { type: 'forgot', key: c.arg, removed: gone.length });
+    }
     else if (c.name === 'forget' && /^test:undo-\d+$/.test(c.arg)) {
       // The last N results of the saved site test were wrong (e.g. stopped too early): redo those jobs.
       const { devTestProgress: p } = await chrome.storage.local.get('devTestProgress');
