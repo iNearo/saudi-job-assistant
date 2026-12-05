@@ -701,6 +701,10 @@ ${(snapshot.text || '').slice(0, 600)}`);
         await sleep(700);
         await waitForLoad(workTabId);
         await sleep(300);
+        if (dryRun) { // dev: which button was really pressed, and is the pop-up (e.g. Easy Apply) still open?
+          const after = await onPage(() => ({ dialog: !!document.querySelector('[role="dialog"], [aria-modal="true"]'), url: location.href })).catch(() => null);
+          debugLog('run', { type: 'click', id: s.clickButton, text, kind: btn?.type || '', ...after });
+        }
       }
       if (s.returnToJob && policy.startUrl) {
         // Profile/CV was completed on the site: back to the posting to press Apply again.
@@ -1276,6 +1280,10 @@ ${(snapshot.text || '').slice(0, 600)}`);
           await openInWorkTab(linkedin.searchUrl(query, 'Saudi Arabia', pageNo));
         }
         const cards = (await onPage(linkedin.readCards)) || [];
+        if (dryRun && pageNo === 1 && cards.length < 3) { // dev: too few cards = the layout changed; log its shape
+          const shape = await onPage(linkedin.resultsDebug).catch(() => null);
+          debugLog('run', { type: 'linkedin-no-cards', query, pageNo, cards: cards.length, ...shape });
+        }
         if (!cards.length) {
           const seenPage = await onPage(linkedin.resultsDebug).catch(() => null);
           debugLog('run', { type: 'linkedin-no-cards', query, pageNo, ...seenPage });

@@ -16,7 +16,12 @@ export function snapshotPage() {
   document.querySelectorAll('[data-sja-btn]').forEach((el) => el.removeAttribute('data-sja-btn'));
   let b = 0;
   const buttons = [];
-  for (const el of document.querySelectorAll('button, input[type="submit"], input[type="button"], a[role="button"], a.btn, a[class*="button"], [role="button"]')) {
+  // An open pop-up (LinkedIn's Easy Apply, a confirm box) comes first, the way a person looks at it —
+  // otherwise its buttons can fall past the limit behind the page's own dozens of buttons.
+  const BTN = 'button, input[type="submit"], input[type="button"], a[role="button"], a.btn, a[class*="button"], [role="button"]';
+  const openDialogs = [...document.querySelectorAll('[role="dialog"], [aria-modal="true"]')].filter(visible);
+  const ordered = [...new Set([...openDialogs.flatMap((d) => [...d.querySelectorAll(BTN)]), ...document.querySelectorAll(BTN)])];
+  for (const el of ordered) {
     if (!visible(el) || el.disabled) continue;
     const text = clean(el.innerText || el.value || el.getAttribute('aria-label'));
     if (!text || text.length > 60) continue;

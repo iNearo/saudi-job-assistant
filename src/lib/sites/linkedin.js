@@ -62,6 +62,21 @@ export async function readCards() {
     }
   }
   if (!cards.length) {
+    // 2026 layout (/jobs/search-results/): cards carry the job id in a "componentkey" attribute.
+    for (const el of document.querySelectorAll('[componentkey]')) {
+      const key = el.getAttribute('componentkey') || '';
+      const id = /job/i.test(key) && (key.match(/(\d{8,})/) || [])[1];
+      if (!id || cards.some((c) => c.id === id)) continue;
+      const lines = (el.innerText || '').split('\n').map(clean)
+        .filter((l) => l && !/^(promoted|viewed|easy apply|actively reviewing|be an early applicant|\d+ (applicants?|connections?)|.*\bago|dismiss.*|التقديم السهل|تمت المشاهدة|مُروَّج)$/i.test(l));
+      // Screen-reader prefix ("Selected, <title>") and the title repeated on the next line.
+      const tidy = (l) => clean(l).replace(/^(selected|محدد)[,،]\s*/i, '').replace(/\s*\(verified job\)$/i, '').replace(/ with verification$/i, '');
+      const title = tidy(lines[0]);
+      const company = lines.map(tidy).find((l) => l && l !== title) || '';
+      if (title) cards.push({ id, title, company });
+    }
+  }
+  if (!cards.length) {
     // Any layout (LinkedIn keeps changing its markup): every link to a job, by its id.
     const idOf = (href) => (href.match(/\/jobs\/view\/(?:[^/?]*-)?(\d{6,})/) || href.match(/[?&]currentJobId=(\d{6,})/) || [])[1];
     for (const a of document.querySelectorAll('a[href*="/jobs/view/"], a[href*="currentJobId="]')) {
@@ -70,7 +85,8 @@ export async function readCards() {
       const lines = clean(card?.innerText).length ? card.innerText.split('\n').map(clean).filter(Boolean) : [];
       const title = clean(a.getAttribute('aria-label') || a.innerText || lines[0]).replace(/ with verification$/i, '');
       const company = lines.find((l) => l !== title && !/ago|منذ|applicants|متقدم|promoted|easy apply|التقديم السهل/i.test(l)) || '';
-      if (id && title) cards.push({ id, title, company });
+      // Menu links on a card ("Share negative feedback", "Dismiss"...) aren't the job.
+      if (id && title && !/feedback|dismiss|hide|save|report|ملاحظات|إخفاء|حفظ|إبلاغ/i.test(title)) cards.push({ id, title, company });
     }
   }
   const seen = new Set();
@@ -80,5 +96,25 @@ export async function readCards() {
 /** When no cards were read: what the results page had instead (for the run log). */
 export function resultsDebug() {
   const clean = (s) => (s || '').replace(/\s+/g, ' ').trim();
-  return { url: location.href, jobLinks: document.querySelectorAll('a[href*="/jobs/"]').length, text: clean(document.body.innerText).slice(0, 240) };
+  // A sample of the results list's markup (tags + attributes only, no text) to fit the reader to new layouts.
+  const shape = (el, depth = 0) => {
+    if (!el || depth > 5) return '';
+    const attrs = [...el.attributes].filter((a) => /^(data-|role|componentkey|aria-label|href|class)/.test(a.name))
+      .map((a) => `${a.name}="${String(a.value).slice(0, 60)}"`).join(' ');
+    return `<${el.tagName.toLowerCase()} ${attrs}>${[...el.children].slice(0, 3).map((c) => shape(c, depth + 1)).join('')}</>`;
+  };
+  const first = document.querySelector('a[href*="currentJobId="], a[href*="/jobs/view/"]');
+  let card = first;
+  for (let i = 0; i < 6 && card?.parentElement; i++) card = card.parentElement;
+  const list = document.querySelector('main ul, [role="list"]');
+  return {
+    url: location.href,
+    jobLinks: document.querySelectorAll('a[href*="/jobs/"]').length,
+    withJobId: document.querySelectorAll('[data-job-id], [data-occludable-job-id], [data-entity-urn*="job"], [componentkey*="job" i]').length,
+    listItems: list ? list.children.length : 0,
+    text: clean(document.body.innerText).slice(0, 240),
+    sample: shape(list?.children?.[0] || card).slice(0, 1500),
+    keySample: [...document.querySelectorAll('[componentkey*="job" i]')].slice(0, 4)
+      .map((e) => `${e.getAttribute('componentkey')} :: ${clean(e.innerText).slice(0, 120)}`),
+  };
 }
