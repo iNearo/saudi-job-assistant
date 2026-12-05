@@ -53,6 +53,21 @@ export function startDevLoop(autopilot, onStart) {
       await chrome.storage.local.set({ skippedJobs });
       debugLog('dev', { type: 'forgot', key: c.arg, removed: gone.length });
     }
+    else if (c.name === 'forget' && /^test:undo-\d+$/.test(c.arg)) {
+      // The last N results of the saved site test were wrong (e.g. stopped too early): redo those jobs.
+      const { devTestProgress: p } = await chrome.storage.local.get('devTestProgress');
+      if (p) {
+        const n = Number(c.arg.split('-')[1]);
+        const gone = (p.done || []).splice(-n, n);
+        for (const d of gone) {
+          const kind = (Array.isArray(d) && d[1]) || (p.kinds.external > 0 ? 'external' : 'easy');
+          p.kinds[kind] = Math.max(0, (p.kinds[kind] || 0) - 1);
+        }
+        p.count = p.done.length;
+        await chrome.storage.local.set({ devTestProgress: p });
+        debugLog('dev', { type: 'forgot', key: c.arg, removed: gone.length, kinds: p.kinds });
+      }
+    }
     else if (c.name === 'forget' && /^[\w-]+:\S+$/.test(c.arg || '')) {
       const { applications = [] } = await chrome.storage.local.get('applications');
       const keep = applications.filter((a) => `${a.site}:${a.id || a.url}` !== c.arg);

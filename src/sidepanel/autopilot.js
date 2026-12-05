@@ -60,8 +60,8 @@ export function createAutopilot(emitToPanel) {
   // A dev site test that is stopped (to load a fix) picks up where it was: jobs that already reached the
   // send step aren't redone, and the counts carry on. Cleared once the test's goal is reached.
   let testSite = null;
-  let testDone = new Set();
-  const saveTestProgress = () => testSite && chrome.storage.local.set({ devTestProgress: { site: testSite, count: dryJobs, kinds: { ...liKinds }, done: [...testDone] } }).catch(() => {});
+  let testDone = new Map(); // job key -> how it applied (easy / external / '')
+  const saveTestProgress = () => testSite && chrome.storage.local.set({ devTestProgress: { site: testSite, count: testDone.size, kinds: { ...liKinds }, done: [...testDone] } }).catch(() => {});
   const liKinds = { easy: 0, external: 0 }; // LinkedIn dev tests: DRY_PER_SITE of each — Easy Apply and the company's own site
   let jobLessons = []; // fixes that worked during the current job, saved once it gets through
 
@@ -87,7 +87,7 @@ export function createAutopilot(emitToPanel) {
     results.push({ site: job.site, siteName: SITE_NAMES[job.site], title: `${job.title} — تجربة (ما انرسل)`, company: job.company, url: job.url });
     await keepLessons();
     if (job.applyKind) liKinds[job.applyKind]++;
-    if (testSite) { testDone.add(`${job.site}:${job.id || job.url}`); await saveTestProgress(); }
+    if (testSite) { testDone.set(`${job.site}:${job.id || job.url}`, job.applyKind || ''); await saveTestProgress(); }
     const perSite = job.applyKind ? 2 * DRY_PER_SITE : DRY_PER_SITE;
     if (++dryJobs >= dryLimit) throw new TestDone();
     if (dryNextSite) {
@@ -1562,9 +1562,9 @@ ${(snapshot.text || '').slice(0, 600)}`);
     if (saved?.site === siteId && saved.count) {
       dryJobs = saved.count;
       Object.assign(liKinds, saved.kinds || {});
-      testDone = new Set(saved.done || []);
+      testDone = new Map((saved.done || []).map((d) => (Array.isArray(d) ? d : [d, ''])));
       log('step', `[DRY-RUN] أكمل التجربة من حيث وقفت — ${dryJobs} وصلت لزر الإرسال قبل${siteId === 'linkedin' ? ` (Easy Apply ${liKinds.easy}، موقع الشركة ${liKinds.external})` : ''}`);
-    } else testDone = new Set();
+    } else testDone = new Map();
     try {
       await SITE_RUNNERS[siteId](searchTerms(searchProfile), 99);
     } catch (err) {
