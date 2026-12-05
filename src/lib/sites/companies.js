@@ -30,7 +30,8 @@ export function trustProblem(item) {
   try { u = new URL(item.applyUrl); } catch { return 'رابط غير صالح'; }
   if (u.protocol !== 'https:') return 'الرابط مو https';
   const host = u.hostname.toLowerCase();
-  if (BLOCKED.some((b) => host.includes(b))) return 'موقع وسيط أو غير رسمي';
+  // Whole labels only: "x.com" blocks x.com / *.x.com, not concentrix.com; "indeed." blocks indeed.com, sa.indeed.com…
+  if (BLOCKED.some((b) => (b.endsWith('.') ? `.${host}`.includes(`.${b}`) : host === b || host.endsWith(`.${b}`)))) return 'موقع وسيط أو غير رسمي';
   if (!item.trust?.officialDomain || !(item.trust?.evidence || '').trim()) return 'ما ثبت إنه الموقع الرسمي';
 
   const STOP = ['company', 'group', 'saudi', 'arabia', 'arabian', 'the', 'and', 'ltd', 'llc', 'com', 'www', 'careers', 'jobs', 'holding'];
@@ -41,7 +42,10 @@ export function trustProblem(item) {
     // ATS pages must name the company in the subdomain, path or tenant parameter.
     const where = normalize(host + u.pathname + u.search);
     const domainLabel = normalize((item.companyDomain || '').split('.')[0]);
-    return [...nameTokens, domainLabel].some((t) => t && t.length >= 3 && where.includes(t)) ? null : 'النطاق ما يطابق الشركة';
+    if ([...nameTokens, domainLabel].some((t) => t && t.length >= 3 && where.includes(t))) return null;
+    // A short tenant name (cnx = Concentrix) is accepted only when the company's own official site
+    // was seen linking to this exact ATS host (checked live by the caller).
+    return item.trust?.linkedFromOfficial === host ? null : 'النطاق ما يطابق الشركة';
   }
 
   // Otherwise the link must be on the company's own domain...

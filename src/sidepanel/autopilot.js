@@ -717,7 +717,7 @@ export function createAutopilot(emitToPanel) {
         // Bayt keep the strict rule: their "Apply" can send in one click).
         const nothingFilled = !s.fills?.length && !s.uploadCvTo && !(form?.fields || []).some((f) => f.kind !== 'select' && (f.checked || (f.value && f.kind !== 'search')));
         const opensForm = (/linkedin\.com$/.test(host) && /^\s*(easy apply|التقديم السهل|تقديم سهل)\s*$/i.test(text))
-          || (policy.allowSignup && nothingFilled && /^\s*(apply|apply now|apply for this (job|position)|قدّم|قدم|قدّم الآن|قدم الآن|التقديم)\s*$/i.test(text));
+          || (policy.allowSignup && nothingFilled && /^\s*(apply|apply now|apply for this (job|position)|قدّم|قدم|قدّم الآن|قدم الآن|التقديم)\s*$/i.test(text.replace(/[\s!.…»>→]+$/u, '')));
         const confirmsSending = CONFIRMS.test(text) && ABOUT_SENDING.test(`${s.message || ''}
 ${(snapshot.text || '').slice(0, 600)}`);
         if (dryRun && ((SENDS_OR_SAVES.test(text) && !opensForm) || confirmsSending)) {
@@ -1097,15 +1097,25 @@ ${(snapshot.text || '').slice(0, 600)}`);
     // Free mode can't research the company: a link whose domain matches the company name and an ad
     // with no scam signs is accepted, and the application then goes without sensitive details.
     const freeOk = verdict.free && !verdict.scam && verdict.applyUrlIsOfficial;
-    const problem = companies.trustProblem({
+    const check = (extra = {}) => companies.trustProblem({
       company: job.company,
       companyDomain: verdict.officialDomain,
       applyUrl: url,
       trust: {
         officialDomain: !!((verdict.legitimate || freeOk) && verdict.applyUrlIsOfficial),
         evidence: verdict.evidence || (freeOk ? 'النطاق يطابق اسم الشركة' : ''),
+        ...extra,
       },
     });
+    let problem = check();
+    // A known company on a hiring system under a short name (cnx.wd1.myworkdayjobs.com = Concentrix):
+    // accepted only if the company's own official site links to that exact host.
+    const host = new URL(url).hostname.toLowerCase();
+    if (problem === 'النطاق ما يطابق الشركة' && companies.isAtsHost(host) && verdict.legitimate && verdict.officialDomain
+      && await officialSiteLinksTo(job, verdict.officialDomain, host)) {
+      problem = check({ officialDomain: true, evidence: `موقع ${verdict.officialDomain} الرسمي يربط على ${host}`, linkedFromOfficial: host });
+      if (!problem) log('step', `${job.company}: موقعهم الرسمي ${verdict.officialDomain} يربط على ${host} ✓`);
+    }
     if (problem) {
       bump('skipped');
       log('skipped', `${job.company}: ما قدّمت — رابط التقديم مو موقع رسمي (${problem}): ${new URL(url).hostname}`, { url: job.url });
@@ -1116,6 +1126,31 @@ ${(snapshot.text || '').slice(0, 600)}`);
     if (!verdict.legitimate) job.limited = true; // not researched: no sensitive details
     log('step', `${job.company}: موقع التقديم يطابق الشركة ✓${job.limited ? ' — بدون معلومات حساسة' : ''}`);
     return true;
+  }
+
+  // Does the company's own official site link to this hiring-system host? Read live (its careers
+  // pages, then home page); the official domain must itself look like the company's. Remembered.
+  async function officialSiteLinksTo(job, domain, host) {
+    domain = domain.toLowerCase().replace(/^www\./, '');
+    if (companies.isAtsHost(domain) || companies.trustProblem({ company: job.company, companyDomain: domain, applyUrl: `https://${domain}/`, trust: { officialDomain: true, evidence: 'check' } })) return false;
+    const key = `${domain}|${host}`;
+    const { atsLinks = {} } = await chrome.storage.local.get('atsLinks');
+    if (key in atsLinks) return atsLinks[key];
+    log('step', `${job.company}: أتأكد إن موقعهم الرسمي ${domain} يربط على ${host}…`);
+    let linked = false;
+    for (const page of [`https://${domain}/careers`, `https://careers.${domain}/`, `https://jobs.${domain}/`, `https://${domain}/`]) {
+      try {
+        const html = (await fetchHtml(page)).toLowerCase();
+        const final = new URL((await chrome.tabs.get(workTabId)).url).hostname.toLowerCase().replace(/^www\./, '');
+        if (final === host) { linked = true; break; } // the official careers address sends you straight there
+        if (!(final === domain || final.endsWith(`.${domain}`))) continue; // redirected somewhere else
+        if (html.includes(`//${host}`)) { linked = true; break; }
+      } catch (err) {
+        if (err instanceof Stopped) throw err;
+      }
+    }
+    await chrome.storage.local.set({ atsLinks: { ...atsLinks, [key]: linked } });
+    return linked;
   }
 
   // Clicks LinkedIn's external Apply and returns where it leads (new tab or same tab).
