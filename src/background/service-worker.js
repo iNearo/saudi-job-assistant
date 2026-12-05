@@ -25,17 +25,25 @@ catchErrors('worker');
 // Self-debugging loop: after the dev tab reloaded the extension for a new build, reopen it.
 // A service worker only starts on an event: without the onInstalled listener (fired by the reload)
 // it sometimes didn't run after a reload, and the dev tab never came back.
-async function reopenDevTab() {
-  const { devReopen } = await chrome.storage.local.get('devReopen');
-  if (!devReopen) return;
-  await chrome.storage.local.remove('devReopen');
-  const url = chrome.runtime.getURL('sidepanel/sidepanel.html?dev=1');
-  const open = await chrome.tabs.query({ url }).catch(() => []); // may need "tabs"; then just open one
-  if (open.length) return;
-  chrome.tabs.create({ url, active: false });
+// Once per worker start (it's called from two places). Right after a reload the old dev tab may still
+// be closing and show up in a query, so look twice, a moment apart, before deciding it's open.
+let reopening = null;
+function reopenDevTab() {
+  reopening ||= (async () => {
+    const { devReopen } = await chrome.storage.local.get('devReopen');
+    if (!devReopen) return;
+    const url = chrome.runtime.getURL('sidepanel/sidepanel.html?dev=1');
+    const openNow = async () => (await chrome.tabs.query({ url }).catch(() => [])).length > 0; // may need "tabs"; then just open one
+    for (const wait of [1500, 2500]) {
+      await new Promise((r) => setTimeout(r, wait));
+      if (!(await openNow())) { await chrome.tabs.create({ url, active: false }); break; }
+    }
+    await chrome.storage.local.remove('devReopen');
+  })().catch(() => {});
+  return reopening;
 }
-chrome.runtime.onInstalled.addListener(() => { reopenDevTab().catch(() => {}); });
-reopenDevTab().catch(() => {});
+chrome.runtime.onInstalled.addListener(() => { reopenDevTab(); });
+reopenDevTab();
 
 // Smart mix: each task runs on the model it needs (see lib/models.js).
 async function cfg(task, opts) {

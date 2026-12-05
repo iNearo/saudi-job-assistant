@@ -57,6 +57,11 @@ export function createAutopilot(emitToPanel) {
   let dryLimit = Infinity; // jobs that reach the send step before the run ends
   let dryNextSite = false; // dev run of the plan: DRY_PER_SITE send steps reached = this site works, move on
   let siteDry = 0; // send steps reached on the current site
+  // A dev site test that is stopped (to load a fix) picks up where it was: jobs that already reached the
+  // send step aren't redone, and the counts carry on. Cleared once the test's goal is reached.
+  let testSite = null;
+  let testDone = new Set();
+  const saveTestProgress = () => testSite && chrome.storage.local.set({ devTestProgress: { site: testSite, count: dryJobs, kinds: { ...liKinds }, done: [...testDone] } }).catch(() => {});
   const liKinds = { easy: 0, external: 0 }; // LinkedIn dev tests: DRY_PER_SITE of each — Easy Apply and the company's own site
   let jobLessons = []; // fixes that worked during the current job, saved once it gets through
 
@@ -82,6 +87,7 @@ export function createAutopilot(emitToPanel) {
     results.push({ site: job.site, siteName: SITE_NAMES[job.site], title: `${job.title} — تجربة (ما انرسل)`, company: job.company, url: job.url });
     await keepLessons();
     if (job.applyKind) liKinds[job.applyKind]++;
+    if (testSite) { testDone.add(`${job.site}:${job.id || job.url}`); await saveTestProgress(); }
     const perSite = job.applyKind ? 2 * DRY_PER_SITE : DRY_PER_SITE;
     if (++dryJobs >= dryLimit) throw new TestDone();
     if (dryNextSite) {
@@ -312,6 +318,7 @@ export function createAutopilot(emitToPanel) {
       // Already handled in an earlier run: applied (here or the same posting on another site),
       // or checked and skipped this month. No time or tokens spent on it again.
       if (await alreadyApplied(siteId, job) || await recentlySkipped(siteId, job)) { known++; continue; }
+      if (testDone.has(`${siteId}:${job.id || job.url}`)) { known++; continue; } // reached the send step earlier in this dev test
       // Added sites: the company is only known after reading the posting (checked in runCustom).
       const companyKnownLater = siteId.startsWith('custom-');
       if (siteId !== 'jadarat' && !companyKnownLater && (!job.company || /confidential|سري|غير معلن|undisclosed/i.test(job.company))) {
@@ -1549,10 +1556,21 @@ ${(snapshot.text || '').slice(0, 600)}`);
     isTargetTitle = makeTargetMatcher(searchProfile);
     isRelatedTitle = makeRelatedMatcher(searchProfile);
     log('step', `تجربة على ${SITE_NAMES[siteId]} بدون إرسال — نوقف قبل أي زر يرسل أو يحفظ (${siteId === 'linkedin' ? `${DRY_PER_SITE} Easy Apply و${DRY_PER_SITE} على موقع الشركة` : `${TEST_JOBS} وظايف`})`);
+    const { devTestProgress: saved } = await chrome.storage.local.get('devTestProgress');
+    testSite = siteId;
+    if (saved?.site === siteId && saved.count) {
+      dryJobs = saved.count;
+      Object.assign(liKinds, saved.kinds || {});
+      testDone = new Set(saved.done || []);
+      log('step', `[DRY-RUN] أكمل التجربة من حيث وقفت — ${dryJobs} وصلت لزر الإرسال قبل${siteId === 'linkedin' ? ` (Easy Apply ${liKinds.easy}، موقع الشركة ${liKinds.external})` : ''}`);
+    } else testDone = new Set();
     try {
       await SITE_RUNNERS[siteId](searchTerms(searchProfile), 99);
     } catch (err) {
       if (!(err instanceof TestDone)) throw err;
+      await chrome.storage.local.remove('devTestProgress'); // goal reached: the next test starts fresh
+    } finally {
+      testSite = null;
     }
     return `انتهت التجربة على ${SITE_NAMES[siteId]} — ${dryJobs} وظايف وصلت لزر الإرسال وما أرسلت شي`;
   }

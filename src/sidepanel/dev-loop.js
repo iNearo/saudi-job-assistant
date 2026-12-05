@@ -45,6 +45,14 @@ export function startDevLoop(autopilot, onStart) {
     else if (c.name === 'stop') autopilot.stop();
     else if (c.name === 'skip') autopilot.skip();
     else if (c.name === 'resume') autopilot.resume();
+    else if (c.name === 'forget' && c.arg === 'skips:unofficial') {
+      // Retry jobs once skipped for an unofficial apply link (after the trust check was widened).
+      const { skippedJobs = {} } = await chrome.storage.local.get('skippedJobs');
+      const gone = Object.keys(skippedJobs).filter((k) => /^رابط تقديم غير رسمي/.test(skippedJobs[k].why || ''));
+      gone.forEach((k) => delete skippedJobs[k]);
+      await chrome.storage.local.set({ skippedJobs });
+      debugLog('dev', { type: 'forgot', key: c.arg, removed: gone.length });
+    }
     else if (c.name === 'forget' && /^[\w-]+:\S+$/.test(c.arg || '')) {
       const { applications = [] } = await chrome.storage.local.get('applications');
       const keep = applications.filter((a) => `${a.site}:${a.id || a.url}` !== c.arg);
