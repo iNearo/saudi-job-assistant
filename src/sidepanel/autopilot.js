@@ -124,7 +124,10 @@ export function createAutopilot(emitToPanel) {
     lastBar = [String(text || ''), kind || ''];
     if (workTabId == null) return;
     // undefined isn't a valid executeScript argument; onPage is async, so any error becomes a rejection.
-    onPage(showActivity, [String(text || ''), kind || '', barLines.filter((t) => t !== text)]).catch(() => {}); // never let the bar stop the run
+    const lines = barLines.filter((t) => t !== text);
+    onPage(showActivity, [String(text || ''), kind || '', lines]).catch(() => {}); // never let the bar stop the run
+    // Kept for the next page of this tab: bar-boot.js draws it the moment that page starts.
+    if (text) chrome.storage.session.set({ sjaBar: { tabId: workTabId, text: String(text), kind: kind || '', lines } }).catch(() => {});
   };
   // A page load drops the bar: draw it again the moment the new page is ready.
   chrome.tabs.onUpdated.addListener((id, info) => { if (barTimer && id === workTabId && info.status === 'complete' && lastBar[0]) pageBar(...lastBar); });
@@ -137,9 +140,14 @@ export function createAutopilot(emitToPanel) {
       // The page may reload or navigate (and drop the bar and pointer): put them back every 1.5 s.
       // Same text = no retyping, so this only redraws what's missing.
       clearInterval(barTimer);
+      chrome.scripting.registerContentScripts([{ id: 'sja-bar', js: ['content/bar-boot.js'], matches: ['<all_urls>'], runAt: 'document_start', persistAcrossSessions: false }]).catch(() => {}); // already registered
       barTimer = setInterval(() => { if (lastBar[0]) pageBar(...lastBar); }, 1000);
     }
-    if (e.type === 'finished') { clearInterval(barTimer); barTimer = null; }
+    if (e.type === 'finished') {
+      clearInterval(barTimer); barTimer = null;
+      chrome.storage.session.remove('sjaBar').catch(() => {});
+      chrome.scripting.unregisterContentScripts({ ids: ['sja-bar'] }).catch(() => {});
+    }
     if (e.type === 'log' && e.kind !== 'error') { barLines.push(e.text); if (barLines.length > 40) barLines.shift(); }
     if (e.type === 'phase') pageBar(e.text);
     else if (e.type === 'log' && e.kind !== 'error') pageBar(e.text, e.kind);

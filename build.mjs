@@ -15,6 +15,7 @@ const entryPoints = {
   'sidepanel/sidepanel': 'src/sidepanel/sidepanel.js',
   'options/options': 'src/options/options.js',
   'content/content': 'src/content/content.js',
+  'content/bar-boot': 'src/content/bar-boot.js',
   'offscreen/offscreen': 'src/offscreen/offscreen.js',
   'sandbox/sandbox': 'src/sandbox/sandbox.js',
 };
