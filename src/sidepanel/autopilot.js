@@ -782,6 +782,15 @@ export function createAutopilot(emitToPanel) {
           lastSig = '';
           continue;
         }
+        // Agreeing to a site's privacy statement / terms is the user's own decision: they read and accept it.
+        if (/accept|agree|i consent|أوافق|موافق|قبول|اقبل|أقبل/i.test(text)
+          && /privacy|terms|consent|data protection|statement|الخصوصية|الشروط|الأحكام|إقرار|حماية البيانات/i.test(`${text} ${(snapshot.text || '').slice(0, 3000)}`)) {
+          const a = await needUser(`موقع ${job.company} يطلب الموافقة على "${text}" — اقرأها ووافق بنفسك إذا تبي، وبعدها اضغط كمّلت.`, job);
+          if (a === 'skip') return skipJob(job, 'ما وافقت على شروط الموقع');
+          history.push({ step: i + 1, did: `المستخدم قرأ "${text}" وقرر بنفسه` });
+          lastSig = '';
+          continue;
+        }
         // LinkedIn's "Easy Apply" only opens the form (sending is "Submit application"): allowed in a test.
         // On a company's own site, a bare "Apply" with nothing filled yet opens the form too (boards like
         // Bayt keep the strict rule: their "Apply" can send in one click).

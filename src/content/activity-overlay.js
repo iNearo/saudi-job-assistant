@@ -198,6 +198,8 @@ export function dismissOverlays() {
       if (!t || t.length > 40 || NEVER.test(t) || !pass.test(t)) continue;
       const layer = layerOf(el);
       if (!layer || el.closest('form')?.querySelector('input[type="password"], input[type="file"]')) continue;
+      // "Decline / Reject" is for cookie banners only — never a privacy statement or terms the user must read.
+      if (pass === REJECT && !/cookie|كوكيز|ملفات تعريف الارتباط|ملفات الارتباط/i.test(layer.innerText || '')) continue;
       // Never close the application itself: a pop-up holding form fields or about applying
       // (LinkedIn's Easy Apply, a site's apply modal) stays open.
       // Judge the whole pop-up, not just the bit around the close button (Workday's "Start Your Application").
