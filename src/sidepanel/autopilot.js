@@ -722,7 +722,9 @@ export function createAutopilot(emitToPanel) {
         // LinkedIn's "Easy Apply" only opens the form (sending is "Submit application"): allowed in a test.
         // On a company's own site, a bare "Apply" with nothing filled yet opens the form too (boards like
         // Bayt keep the strict rule: their "Apply" can send in one click).
-        const nothingFilled = !s.fills?.length && !s.uploadCvTo && !(form?.fields || []).some((f) => f.kind !== 'select' && (f.checked || (f.value && f.kind !== 'search')));
+        // "Nothing filled" = this tool hasn't entered anything for this job yet (pages often carry their own
+        // pre-filled bits: a newsletter box, a language picker, a ticked cookie toggle).
+        const nothingFilled = !s.fills?.length && !s.uploadCvTo && !history.some((h) => /عبّيت|رفعت|كلمة المرور|المستخدم كتب/.test(h.did || ''));
         const opensForm = (/linkedin\.com$/.test(host) && /^\s*(easy apply|التقديم السهل|تقديم سهل)\s*$/i.test(text))
           || (policy.allowSignup && nothingFilled && /^\s*(apply|قدّم|قدم|تقدّم|تقدم|التقديم)(?=[\s!.]|$)/iu.test(text) && text.trim().split(/\s+/).length <= 5
             && !/submit|send|confirm|إرسال|ارسال|أرسل|تأكيد/i.test(text)); // "Apply", "Apply Now!", "Apply for this Vacancy", "قدّم الآن"
