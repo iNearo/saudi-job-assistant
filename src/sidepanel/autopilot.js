@@ -13,7 +13,7 @@ import { recordApplication, getApplications, alreadyApplied, rememberSkip, recen
 import { buildResumePdf, resumeFileName } from '../lib/resume-pdf.js';
 import { readJobPage } from '../content/adapters/generic.js';
 import { collectFormFields, applyFormFill } from '../content/form-fill.js';
-import { snapshotPage, clickButton, uploadFile, loginWithCredentials, fillNewPassword, loginState, findProfileLink, collectJobLinks, findNextPage, findSearchTemplate } from '../content/page-agent.js';
+import { snapshotPage, clickButton, clickSignupLink, uploadFile, loginWithCredentials, fillNewPassword, loginState, findProfileLink, collectJobLinks, findNextPage, findSearchTemplate } from '../content/page-agent.js';
 import { getCredential, saveCredential, generatePassword, siteKey } from '../lib/vault.js';
 import { MIN_APPLY_SCORE } from '../lib/fit.js';
 import { showActivity, highlightTarget, pointAtFields, scrollToMain, markButtons, pageHtml, dismissOverlays, scrollPage, markStopButton } from '../content/activity-overlay.js';
@@ -613,6 +613,16 @@ export function createAutopilot(emitToPanel) {
           const ownAccount = await siteAccount(site);
           if (policy.allowSignup && !cred && !ownAccount && !signupTried) {
             const reg = snapshot.buttons.find((b) => (b.text || '').length < 60 && (SIGNUP_LINK.test(b.text) || /create (an |your |new )?(account|profile)|sign ?up|register|إنشاء حساب|حساب جديد|تسجيل جديد/i.test(b.text)) && !/sign ?in|log ?in|تسجيل الدخول|دخول/i.test(b.text));
+            const linkText = reg ? '' : await onPage(clickSignupLink).catch(() => '');
+            if (linkText) {
+              signupTried = true;
+              log('step', `${job.company}: ما عندك حساب في موقعهم — أروح لإنشاء حساب`);
+              await sleep(700);
+              await waitForLoad(workTabId);
+              history.push({ step: i + 1, did: `ضغطت "${linkText}" لإنشاء حساب جديد` });
+              lastSig = '';
+              continue;
+            }
             if (!reg && dryRun) debugLog('run', { type: 'no-signup-link', url: snapshot.url, buttons: snapshot.buttons.slice(0, 40).map((b) => b.text) });
             if (reg) {
               signupTried = true;

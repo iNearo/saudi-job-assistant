@@ -198,6 +198,22 @@ export function findNextPage() {
 }
 
 // Find the link to the signed-in user's own profile / CV page on this site ('' if none).
+/** A sign-in page's plain link to a new account ("Create an account", "New user? Register"): clicks it, returns its text. */
+export function clickSignupLink() {
+  const $ = (s, r = document) => { const o = [...r.querySelectorAll(s)]; for (const h of r.querySelectorAll('*')) if (h.shadowRoot) o.push(...$(s, h.shadowRoot)); return o; }; const $1 = (s) => $(s)[0] || null; // also inside open shadow roots (LinkedIn's Easy Apply)
+  const YES = /create (an |your |new )?(account|profile)|sign ?up|register|new user|not registered|إنشاء حساب|انشاء حساب|حساب جديد|تسجيل جديد|مستخدم جديد/i;
+  const NO = /sign ?in|log ?in|تسجيل الدخول|دخول|forgot|نسيت/i;
+  const visible = (el) => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
+  for (const a of $('a, [onclick], span[role="link"]')) {
+    const t = (a.innerText || a.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim();
+    if (!t || t.length > 60 || !YES.test(t) || NO.test(t) || !visible(a)) continue;
+    a.scrollIntoView({ block: 'center' });
+    a.click();
+    return t;
+  }
+  return '';
+}
+
 export function findProfileLink() {
   const $$ = (s, r = document) => { const o = [...r.querySelectorAll(s)]; for (const h of r.querySelectorAll('*')) if (h.shadowRoot) o.push(...$$(s, h.shadowRoot)); return o; }; const $1 = (s) => $$(s)[0] || null; // also inside open shadow roots (LinkedIn's Easy Apply)
   const TEXT = /(my ?profile|edit (my )?profile|my cv|my resume|view profile|الملف المهني|ملفي المهني|الملف الشخصي|ملفي الشخصي|ملفي|السيرة الذاتية|سيرتي الذاتية|سيرتي|بياناتي|حسابي)/i;
