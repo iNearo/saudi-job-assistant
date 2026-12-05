@@ -220,7 +220,16 @@ export async function applyFormFill(changes) {
       } else {
         el.focus();
         setNativeValue(el, c.value);
-        el.blur();
+        // A text box with a suggestion list (city on LinkedIn, many ATS forms): typing alone isn't accepted,
+        // the matching suggestion has to be picked.
+        const typeahead = el.getAttribute('role') === 'combobox' || el.getAttribute('aria-autocomplete') || el.getAttribute('aria-controls') || el.getAttribute('list');
+        if (typeahead) {
+          el.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: String(c.value).slice(-1) }));
+          el.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true, key: String(c.value).slice(-1) }));
+          let opt = null;
+          for (let t = 0; t < 8 && !opt; t++) { await sleep(250); opt = findOption(c.value); }
+          if (opt) { clickLike(opt); await sleep(250); }
+        } else el.blur();
         mark(el);
         results.push({ id: c.id, ok: true });
       }
