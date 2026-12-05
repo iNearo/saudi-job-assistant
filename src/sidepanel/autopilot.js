@@ -699,7 +699,11 @@ export function createAutopilot(emitToPanel) {
         const btn = snapshot.buttons.find((b) => b.id === s.clickButton);
         const text = btn?.text || '';
         // LinkedIn's "Easy Apply" only opens the form (sending is "Submit application"): allowed in a test.
-        const opensForm = /linkedin\.com$/.test(host) && /^\s*(easy apply|التقديم السهل|تقديم سهل)\s*$/i.test(text);
+        // On a company's own site, a bare "Apply" with nothing filled yet opens the form too (boards like
+        // Bayt keep the strict rule: their "Apply" can send in one click).
+        const nothingFilled = !s.fills?.length && !s.uploadCvTo && !(form?.fields || []).some((f) => f.kind !== 'select' && (f.checked || (f.value && f.kind !== 'search')));
+        const opensForm = (/linkedin\.com$/.test(host) && /^\s*(easy apply|التقديم السهل|تقديم سهل)\s*$/i.test(text))
+          || (policy.allowSignup && nothingFilled && /^\s*(apply|apply now|apply for this (job|position)|قدّم|قدم|قدّم الآن|قدم الآن|التقديم)\s*$/i.test(text));
         const confirmsSending = CONFIRMS.test(text) && ABOUT_SENDING.test(`${s.message || ''}
 ${(snapshot.text || '').slice(0, 600)}`);
         if (dryRun && ((SENDS_OR_SAVES.test(text) && !opensForm) || confirmsSending)) {
