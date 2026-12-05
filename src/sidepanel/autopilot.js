@@ -126,6 +126,8 @@ export function createAutopilot(emitToPanel) {
     // undefined isn't a valid executeScript argument; onPage is async, so any error becomes a rejection.
     onPage(showActivity, [String(text || ''), kind || '', barLines.filter((t) => t !== text)]).catch(() => {}); // never let the bar stop the run
   };
+  // A page load drops the bar: draw it again the moment the new page is ready.
+  chrome.tabs.onUpdated.addListener((id, info) => { if (barTimer && id === workTabId && info.status === 'complete' && lastBar[0]) pageBar(...lastBar); });
   const barLines = []; // the bar's short live log (kept here, so it survives page changes)
   const emit = (e) => {
     emitToPanel(e);
@@ -135,7 +137,7 @@ export function createAutopilot(emitToPanel) {
       // The page may reload or navigate (and drop the bar and pointer): put them back every 1.5 s.
       // Same text = no retyping, so this only redraws what's missing.
       clearInterval(barTimer);
-      barTimer = setInterval(() => { if (lastBar[0]) pageBar(...lastBar); }, 1500);
+      barTimer = setInterval(() => { if (lastBar[0]) pageBar(...lastBar); }, 1000);
     }
     if (e.type === 'finished') { clearInterval(barTimer); barTimer = null; }
     if (e.type === 'log' && e.kind !== 'error') { barLines.push(e.text); if (barLines.length > 40) barLines.shift(); }

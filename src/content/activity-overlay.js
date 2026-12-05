@@ -5,6 +5,7 @@ export function showActivity(text, kind, recent = []) {
   const $$ = (s, r = document) => { const o = [...r.querySelectorAll(s)]; for (const h of r.querySelectorAll('*')) if (h.shadowRoot) o.push(...$$(s, h.shadowRoot)); return o; }; const $1 = (s) => $$(s)[0] || null; // also inside open shadow roots (LinkedIn's Easy Apply)
   const ID = 'sja-activity';
   let bar = document.getElementById(ID);
+  const fresh = !bar; // a new page: show the current line at once (typing it again would look like it vanished)
   if (!text) { bar?.remove(); document.getElementById('sja-cursor')?.remove(); return; }
   if (!bar) {
     bar = document.createElement('div');
@@ -31,7 +32,7 @@ export function showActivity(text, kind, recent = []) {
     const label = document.createElement('span');
     label.className = 'sja-text';
     const style = document.createElement('style');
-    style.textContent = '@keyframes sja-pulse{0%{box-shadow:0 0 0 0 rgba(34,197,94,.7)}70%{box-shadow:0 0 0 10px rgba(34,197,94,0)}100%{box-shadow:0 0 0 0 rgba(34,197,94,0)}}';
+    style.textContent = '@keyframes sja-pulse{0%{box-shadow:0 0 0 0 rgba(34,197,94,.7)}70%{box-shadow:0 0 0 10px rgba(34,197,94,0)}100%{box-shadow:0 0 0 0 rgba(34,197,94,0)}}#sja-activity .sja-past{scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.28) transparent}#sja-activity .sja-past::-webkit-scrollbar{width:6px}#sja-activity .sja-past::-webkit-scrollbar-thumb{background:rgba(255,255,255,.28);border-radius:3px}#sja-activity .sja-past::-webkit-scrollbar-track{background:transparent}';
     row.append(dot, label);
     bar.append(style, past, row);
     document.documentElement.append(bar);
@@ -40,7 +41,8 @@ export function showActivity(text, kind, recent = []) {
   // Each new step types itself out, so the eye goes to what's happening now.
   const label = bar.querySelector('.sja-text');
   const full = `مساعد التقديم: ${String(text).slice(0, 160)}`;
-  if (label.dataset.full !== full) {
+  if (fresh) { label.dataset.full = full; label.textContent = full; }
+  else if (label.dataset.full !== full) {
     label.dataset.full = full;
     clearInterval(window.__sjaTyping);
     let n = 0;
