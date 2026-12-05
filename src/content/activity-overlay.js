@@ -36,7 +36,27 @@ export function showActivity(text, kind, recent = []) {
     document.documentElement.append(bar);
   }
   bar.querySelector('.sja-dot').style.background = kind === 'skipped' ? '#f59e0b' : kind === 'applied' ? '#3b82f6' : '#22c55e';
-  bar.querySelector('.sja-text').textContent = `مساعد التقديم: ${String(text).slice(0, 160)}`;
+  // Each new step types itself out, so the eye goes to what's happening now.
+  const label = bar.querySelector('.sja-text');
+  const full = `مساعد التقديم: ${String(text).slice(0, 160)}`;
+  if (label.dataset.full !== full) {
+    label.dataset.full = full;
+    clearInterval(window.__sjaTyping);
+    let n = 0;
+    window.__sjaTyping = setInterval(() => {
+      n += 2;
+      label.textContent = full.slice(0, n) + (n < full.length ? '▍' : '');
+      if (n >= full.length) clearInterval(window.__sjaTyping);
+    }, 22);
+  }
+  // The pointer stays on the page the whole run (parked by the bar until it moves to a field or button).
+  if (!document.getElementById('sja-cursor')) {
+    const c = document.createElement('div');
+    c.id = 'sja-cursor';
+    c.innerHTML = '<svg width="26" height="26" viewBox="0 0 24 24"><path d="M4 2l15 11-6.5 1.2L16 21l-3 1.4-3.4-6.6L4 20z" fill="#111827" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>';
+    Object.assign(c.style, { position: 'fixed', left: `${innerWidth / 2}px`, top: `${innerHeight - 90}px`, zIndex: '2147483647', pointerEvents: 'none', transition: 'left .45s ease, top .45s ease', filter: 'drop-shadow(0 2px 4px rgba(0,0,0,.35))' });
+    document.documentElement.append(c);
+  }
   bar.querySelector('.sja-past').replaceChildren(...recent.slice(-3).map((t) => {
     const line = document.createElement('div');
     line.textContent = `• ${String(t).slice(0, 110)}`;

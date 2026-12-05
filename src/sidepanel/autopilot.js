@@ -118,7 +118,10 @@ export function createAutopilot(emitToPanel) {
 
   // Everything the panel shows is mirrored on the work tab as a live bar (best effort — the page
   // may be navigating). Pauses that need the user are shown there too.
+  let lastBar = ['', ''];
+  let barTimer = null;
   const pageBar = (text, kind) => {
+    lastBar = [String(text || ''), kind || ''];
     if (workTabId == null) return;
     // undefined isn't a valid executeScript argument; onPage is async, so any error becomes a rejection.
     onPage(showActivity, [String(text || ''), kind || '', barLines.filter((t) => t !== text)]).catch(() => {}); // never let the bar stop the run
@@ -127,7 +130,14 @@ export function createAutopilot(emitToPanel) {
   const emit = (e) => {
     emitToPanel(e);
     debugLog('run', e); // every event of the run (debug bridge, when on)
-    if (e.type === 'started') barLines.length = 0;
+    if (e.type === 'started') {
+      barLines.length = 0;
+      // The page may reload or navigate (and drop the bar and pointer): put them back every 1.5 s.
+      // Same text = no retyping, so this only redraws what's missing.
+      clearInterval(barTimer);
+      barTimer = setInterval(() => { if (lastBar[0]) pageBar(...lastBar); }, 1500);
+    }
+    if (e.type === 'finished') { clearInterval(barTimer); barTimer = null; }
     if (e.type === 'log' && e.kind !== 'error') { barLines.push(e.text); if (barLines.length > 6) barLines.shift(); }
     if (e.type === 'phase') pageBar(e.text);
     else if (e.type === 'log' && e.kind !== 'error') pageBar(e.text, e.kind);
