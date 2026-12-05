@@ -702,7 +702,13 @@ ${(snapshot.text || '').slice(0, 600)}`);
         await waitForLoad(workTabId);
         await sleep(300);
         if (dryRun) { // dev: which button was really pressed, and is the pop-up (e.g. Easy Apply) still open?
-          const after = await onPage(() => ({ dialog: !!document.querySelector('[role="dialog"], [aria-modal="true"]'), url: location.href })).catch(() => null);
+          const after = await onPage(() => {
+            const hosts = [...document.querySelectorAll('*')].filter((e) => e.shadowRoot);
+            const shadowDialog = hosts.some((h) => h.shadowRoot.querySelector('[role="dialog"], [aria-modal="true"], form, input'));
+            const where = (e) => { const c = e.closest('[role="dialog"], [aria-modal="true"], section, aside, header, main, footer'); return c ? `${c.tagName.toLowerCase()}${c.getAttribute('role') ? `[${c.getAttribute('role')}]` : ''}.${String(c.className).split(' ')[0]}` : 'body'; };
+            const nexts = [...document.querySelectorAll('button')].filter((b) => /^(next|التالي|review|مراجعة)$/i.test((b.innerText || '').trim())).map(where);
+            return { dialog: !!document.querySelector('[role="dialog"], [aria-modal="true"]'), shadowHosts: hosts.map((h) => h.tagName.toLowerCase() + (h.id ? `#${h.id}` : '')).slice(0, 5), shadowDialog, nexts, url: location.href };
+          }).catch(() => null);
           debugLog('run', { type: 'click', id: s.clickButton, text, kind: btn?.type || '', ...after });
         }
       }

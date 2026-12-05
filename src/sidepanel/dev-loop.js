@@ -47,5 +47,9 @@ export function startDevLoop(autopilot, onStart) {
     else if (c.name === 'resume') autopilot.resume();
     else if (c.name === 'reload' && !autopilot.running) { await chrome.storage.local.set({ devReopen: true }); chrome.runtime.reload(); }
   };
-  setInterval(() => { tick().catch(() => {}); }, 2000);
+  // One dev tab follows the bridge at a time (a reopened tab next to an old one would double up);
+  // a second tab waits and takes over if the first is closed.
+  navigator.locks.request('sja-dev-loop', () => new Promise(() => {
+    setInterval(() => { tick().catch(() => {}); }, 2000);
+  }));
 }
