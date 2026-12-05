@@ -785,9 +785,9 @@ ${(snapshot.text || '').slice(0, 600)}`);
           && /create (an |your )?account|sign ?up|register|إنشاء حساب|انشاء حساب|تسجيل|سجّل|سجل/i.test(text)
           && !/apply|application|submit|تقديم|قدّم|إرسال الطلب/i.test(text);
         // Multi-page company forms (Workday…): "Save and Continue" / "Next" keeps a draft and moves on; the
-        // application is only sent by the last page's Submit. Never on a review page.
-        const nextPage = policy.allowSignup && /^\s*(save (and|&) continue|save (and|&) next|continue|next|التالي|حفظ ومتابعة|حفظ والتالي|متابعة)\s*$/i.test(text)
-          && !/review|مراجعة/i.test(`${(snapshot.text || '').slice(0, 400)}`);
+        // application is only sent by the last page's Submit (judged by the button: a progress bar listing
+        // "Review" is on every Workday page).
+        const nextPage = policy.allowSignup && /^\s*(save (and|&) continue|save (and|&) next|continue|next|التالي|حفظ ومتابعة|حفظ والتالي|متابعة)\s*$/i.test(text);
         if (dryRun && ((SENDS_OR_SAVES.test(text) && !opensForm && !createsAccount && !nextPage) || confirmsSending)) {
           await onPage(markStopButton, [`[data-sja-btn="${s.clickButton}"]`]).catch(() => {}); // show which button it would press
           return dryStop(job, `زر "${text}"`, history, snapshot.url);
