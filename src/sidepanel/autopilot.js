@@ -702,6 +702,16 @@ export function createAutopilot(emitToPanel) {
       if (s.clickButton) {
         const btn = snapshot.buttons.find((b) => b.id === s.clickButton);
         const text = btn?.text || '';
+        // Cookie banners: only ever the privacy-keeping choice. "Accept / Allow all" is never pressed —
+        // the banner is closed the safe way (reject / necessary only) or left alone.
+        if (/accept|allow( all)?|agree|got it|قبول|اقبل|أقبل|موافق|أوافق|السماح/i.test(text)
+          && /cookie|cookies|كوكيز|ملفات تعريف الارتباط|ملفات الارتباط/i.test(`${text} ${(snapshot.text || '').slice(0, 3000)}`)) {
+          const closed = await onPage(dismissOverlays).catch(() => []);
+          log('step', `${job.company}: ما ضغطت "${text}" — الكوكيز بالخيار اللي يحفظ خصوصيتك بس${closed?.length ? ` (${closed.join('، ')})` : ''}`);
+          history.push({ step: i + 1, did: `ممنوع: "${text}". لا تضغط قبول الكوكيز أبداً — تجاهل البانر أو اختار الرفض / الضرورية فقط` });
+          lastSig = '';
+          continue;
+        }
         // LinkedIn's "Easy Apply" only opens the form (sending is "Submit application"): allowed in a test.
         // On a company's own site, a bare "Apply" with nothing filled yet opens the form too (boards like
         // Bayt keep the strict rule: their "Apply" can send in one click).
