@@ -724,7 +724,7 @@ export function createAutopilot(emitToPanel) {
         // Bayt keep the strict rule: their "Apply" can send in one click).
         const nothingFilled = !s.fills?.length && !s.uploadCvTo && !(form?.fields || []).some((f) => f.kind !== 'select' && (f.checked || (f.value && f.kind !== 'search')));
         const opensForm = (/linkedin\.com$/.test(host) && /^\s*(easy apply|التقديم السهل|تقديم سهل)\s*$/i.test(text))
-          || (policy.allowSignup && nothingFilled && /^\s*(apply|قدّم|قدم|تقدّم|تقدم|التقديم)\b/i.test(text) && text.trim().split(/\s+/).length <= 5
+          || (policy.allowSignup && nothingFilled && /^\s*(apply|قدّم|قدم|تقدّم|تقدم|التقديم)(?=[\s!.]|$)/iu.test(text) && text.trim().split(/\s+/).length <= 5
             && !/submit|send|confirm|إرسال|ارسال|أرسل|تأكيد/i.test(text)); // "Apply", "Apply Now!", "Apply for this Vacancy", "قدّم الآن"
         const confirmsSending = CONFIRMS.test(text) && ABOUT_SENDING.test(`${s.message || ''}
 ${(snapshot.text || '').slice(0, 600)}`);
