@@ -1111,7 +1111,7 @@ ${(snapshot.text || '').slice(0, 600)}`);
     // A known company on a hiring system under a short name (cnx.wd1.myworkdayjobs.com = Concentrix):
     // accepted only if the company's own official site links to that exact host.
     const host = new URL(url).hostname.toLowerCase();
-    if (problem === 'النطاق ما يطابق الشركة' && companies.isAtsHost(host) && verdict.legitimate && verdict.officialDomain
+    if ((problem === 'النطاق ما يطابق الشركة' || problem === 'ما ثبت إنه الموقع الرسمي') && companies.isAtsHost(host) && verdict.legitimate && verdict.officialDomain
       && await officialSiteLinksTo(job, verdict.officialDomain, host)) {
       problem = check({ officialDomain: true, evidence: `موقع ${verdict.officialDomain} الرسمي يربط على ${host}`, linkedFromOfficial: host });
       if (!problem) log('step', `${job.company}: موقعهم الرسمي ${verdict.officialDomain} يربط على ${host} ✓`);
