@@ -44,6 +44,17 @@ export function collectFormFields() {
     return clean(el.getAttribute('placeholder') || el.name || '');
   };
 
+  // An option's own text ("Yes"), never its group's question: some forms (LinkedIn) label every
+  // radio with the question, which made a saved answer read "question -> question".
+  const optionLabel = (el, group) => {
+    const own = labelOf(el);
+    if (own && own !== group) return own;
+    const near = clean(el.parentElement?.innerText);
+    if (near && near !== group && near.length < 80) return near;
+    const v = clean(el.value);
+    return v && !/^(on|true)$/i.test(v) ? v : own;
+  };
+
   // Question text for a checkbox/radio group.
   const groupQuestion = (el) => {
     const fs = el.closest('fieldset');
@@ -82,11 +93,12 @@ export function collectFormFields() {
     if (el.disabled) continue;
 
     if (isBox) {
+      const group = groupQuestion(el);
       fields.push({
         id: idFor(el),
         kind: type,
-        group: groupQuestion(el),
-        label: labelOf(el),
+        group,
+        label: optionLabel(el, group),
         checked: el.checked,
       });
     } else if (el.tagName === 'SELECT') {

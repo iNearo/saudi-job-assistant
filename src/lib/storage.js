@@ -128,13 +128,14 @@ const SENSITIVE_LABEL = /password|كلمة المرور|كلمة السر|otp|ve
 
 export async function getAnswers() {
   const { answers = [] } = await chrome.storage.local.get('answers');
-  return answers;
+  // An "answer" that only repeats its question (an old misread radio) is no answer.
+  return answers.filter((a) => a.answer !== a.question);
 }
 
 export async function addAnswers(list) {
   const answers = await getAnswers();
   for (const { question, answer } of list) {
-    if (!question || !answer || SENSITIVE_LABEL.test(question)) continue;
+    if (!question || !answer || answer === question || SENSITIVE_LABEL.test(question)) continue;
     const key = question.toLowerCase().replace(/\s+/g, ' ').trim();
     const i = answers.findIndex((a) => a.key === key);
     const item = { key, question, answer, at: new Date().toISOString() };
