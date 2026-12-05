@@ -8,6 +8,7 @@ import * as bayt from '../lib/sites/bayt.js';
 import * as jadarat from '../lib/sites/jadarat.js';
 import * as linkedin from '../lib/sites/linkedin.js';
 import * as companies from '../lib/sites/companies.js';
+import { shareLessons, trialLessons, reportWorked } from '../lib/shared-lessons.js';
 import { getSearchProfile, getProfile, getCachedAnalysis, getRunPlan, addAnswers, addLessons, fillQuery, getSettings, getOriginalCv } from '../lib/storage.js';
 import { recordApplication, getApplications, alreadyApplied, rememberSkip, recentlySkipped } from '../lib/applications.js';
 import { buildResumePdf, resumeFileName } from '../lib/resume-pdf.js';
@@ -80,12 +81,16 @@ export function createAutopilot(emitToPanel) {
   const saveTestProgress = () => testSite && chrome.storage.local.set({ devTestProgress: { site: testSite, count: testDone.size, kinds: { ...liKinds }, done: [...testDone] } }).catch(() => {});
   const liKinds = { easy: 0, external: 0 }; // LinkedIn dev tests: DRY_PER_SITE of each — Easy Apply and the company's own site
   let jobLessons = []; // fixes that worked during the current job, saved once it gets through
+  let jobSite = ''; // the site the current job's form is on (for shared lessons)
 
   // A fix only becomes a lesson when the job then got through (sent, or reached the send step in a dry run).
   async function keepLessons() {
+    // Lessons other users shared for this site, in use while the job got through: tell the relay they worked.
+    if (jobSite) trialLessons(jobSite).then((l) => reportWorked(l.map((x) => x.id))).catch(() => {});
     if (!jobLessons.length) return;
     const list = jobLessons; jobLessons = [];
     await addLessons(list).catch(() => {});
+    shareLessons(list.map((l) => ({ ...l, site: l.site || jobSite }))).catch(() => {}); // checked first; nothing personal leaves
     log('step', `تعلّمت ${list.length} درس من اللي صلّحته — بستخدمه في كل المواقع`);
     debugLog('run', { type: 'lessons-learned', lessons: list });
   }
@@ -553,6 +558,7 @@ export function createAutopilot(emitToPanel) {
         continue;
       }
       blank = 0;
+      jobSite = (() => { try { return new URL(snapshot.url).host.replace(/^www./, ''); } catch { return jobSite; } })();
       if (snapshot.isSignup || snapshot.hasPassword) onAccountPage = true;
       else if (onAccountPage) { onAccountPage = false; formFrom = history.length; }
       const sig = `${snapshot.url}|${(snapshot.text || '').slice(0, 400)}`;

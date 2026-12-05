@@ -265,6 +265,8 @@ async function initSettings() {
   const refreshCount = async () => {
     try { setStatus($('training-status'), `عندك ${await countInputs()} مثال`); } catch { /* storage unavailable */ }
   };
+  $('share-lessons').checked = s.shareLessons !== false;
+  $('share-lessons').addEventListener('change', () => saveSettings({ shareLessons: $('share-lessons').checked }));
   $('collect-training').checked = s.collectTraining === true;
   $('collect-training').addEventListener('change', () => saveSettings({ collectTraining: $('collect-training').checked }));
   refreshCount();

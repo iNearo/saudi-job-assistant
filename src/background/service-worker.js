@@ -1,5 +1,6 @@
 // Background service worker: the only place that talks to the Claude API.
 // The API key never leaves this context (content scripts never see it).
+import { approvedLessons, trialLessons, siteOf } from '../lib/shared-lessons.js';
 import {
   extractProfile, extractAddress, generateSearchProfile, analyzeJob, tailorResume, planFormFill,
   decideApplyStep, decideRecovery, screenTitles, extractEducationDoc, findCompanyJobs, verifyEmployer, testConnection, checkAdRedFlags,
@@ -203,6 +204,15 @@ chrome.sidePanel
   .setPanelBehavior({ openPanelOnActionClick: true })
   .catch((err) => console.error('sidePanel behavior:', err));
 
+// This install's lessons first, then ones other users shared: approved for everyone, and a few still on
+// trial for this site (they're reported back when the job gets through).
+async function lessonsFor(url) {
+  const site = siteOf(url || '');
+  const [own, approved, trial] = await Promise.all([getLessons(), approvedLessons().catch(() => []), trialLessons(site).catch(() => [])]);
+  const forSite = (l) => !l.site || l.site === site || site.endsWith('.' + l.site);
+  return [...own, ...approved.filter(forSite).slice(0, 6), ...trial.filter(forSite)];
+}
+
 const handlers = {
   ping: async () => ({ ok: true, version: chrome.runtime.getManifest().version }),
 
@@ -404,7 +414,7 @@ const handlers = {
   // Something went wrong on the page: one recovery action (the strong model, it needs judgement).
   recoverStep: async ({ problem, job, history, snapshot, screenshot }) => {
     const { apiKey, model, fast } = await cfg('applyStep', { strong: true });
-    const lessons = await getLessons();
+    const lessons = await lessonsFor(snapshot?.url);
     const { data, usage } = await decideRecovery({ apiKey, model, fast, problem, job, history, snapshot, lessons, screenshot: textOnly(model) ? '' : screenshot });
     const FORBIDDEN = /log ?out|sign ?out|delete|withdraw|remove|unapply|pay|password|copy|share|print|submit|send|accept|agree|تسجيل الخروج|خروج|حذف|سحب|إلغاء التقديم|دفع|نسخ|مشاركة|طباعة|إرسال|موافق|أوافق|قبول/i;
     const btn = (snapshot?.buttons || []).find((b) => b.id === data.buttonId);
@@ -428,7 +438,7 @@ const handlers = {
     }
     const { apiKey, model, fast, routed } = await cfg('applyStep', { strong });
     const [profile, searchProfile] = await Promise.all([getProfile(), getSearchProfile()]);
-    const [answers, lessons] = await Promise.all([getAnswers(), getLessons()]);
+    const [answers, lessons] = await Promise.all([getAnswers(), lessonsFor(snapshot?.url)]);
     const { data, usage } = await decideApplyStep({ apiKey, model, fast, profile, searchProfile, answers, lessons, job, history, snapshot, fields, screenshot: textOnly(model) ? '' : screenshot });
 
     const FORBIDDEN = /log ?out|sign ?out|delete|withdraw|remove|unapply|un-apply|pay|password|copy|share|print|تسجيل الخروج|خروج|حذف|سحب|إلغاء التقديم|دفع|نسخ|مشاركة|طباعة/i;
