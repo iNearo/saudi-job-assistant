@@ -32,6 +32,9 @@ const SITE_NAMES = { bayt: 'Bayt', jadarat: 'جدارات', linkedin: 'LinkedIn'
 const FINAL_SUBMIT = /submit application|^submit$|send application|إرسال الطلب|تقديم الطلب/i;
 
 class Stopped extends Error {}
+// The model account can't serve any request (no credit, bad key): every next job would fail the same way.
+class AccountProblem extends Stopped {}
+const ACCOUNT_DEAD = /credit balance is too low|purchase credits|insufficient_quota|exceeded your current quota|invalid x-api-key|authentication_error|api key not valid|API_KEY_INVALID|permission_denied/i;
 class TestDone extends Stopped {} // a no-submit test reached its job count (passes through per-job catches like a stop)
 class DrySiteDone extends Stopped {} // dev mode: this site reached its send step — go on to the next site in the plan
 
@@ -147,6 +150,11 @@ export function createAutopilot(emitToPanel) {
       if (!retried && /بطيء جداً.*حجم أصغر/.test(res?.error || '')) {
         log('step', 'النموذج المدمج بطيء — أعيدها بحجم أصغر');
         return send(msg, true);
+      }
+      if (ACCOUNT_DEAD.test(res?.error || '')) {
+        throw new AccountProblem(/credit|quota|purchase/i.test(res.error)
+          ? 'رصيد حساب النموذج خلص — اشحن الرصيد (أو بدّل النموذج من الإعدادات) وبعدها شغّل من جديد.'
+          : 'مفتاح النموذج مرفوض — تأكد منه في الإعدادات وبعدها شغّل من جديد.');
       }
       throw new Error(res?.error || 'خطأ غير معروف');
     }
@@ -1766,7 +1774,7 @@ ${(snapshot.text || '').slice(0, 600)}`);
       try {
         reason = mode === 'profiles' ? await runProfiles() : mode === 'here' ? await runHere(tabId) : mode === 'sandbox' ? await runSandboxTest() : mode === 'site-test' ? await runSiteTest(site) : await run();
       } catch (err) {
-        reason = err instanceof TestDone ? '' : err instanceof Stopped ? 'وقّفت التشغيل.' : `توقف بسبب خطأ: ${err.message}`;
+        reason = err instanceof TestDone ? '' : err instanceof AccountProblem ? err.message : err instanceof Stopped ? 'وقّفت التشغيل.' : `توقف بسبب خطأ: ${err.message}`;
       } finally {
         if (dryRun) reason = `[DRY-RUN] انتهت التجربة — ${dryJobs} وظيفة وصلت لزر الإرسال وما انرسل شي${reason ? ` (${reason})` : ''}`;
         running = false;
