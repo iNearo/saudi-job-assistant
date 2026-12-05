@@ -800,7 +800,7 @@ ${(snapshot.text || '').slice(0, 600)}`);
         const question = [f.group, f.label].filter(Boolean).join(' — ');
         if (!question) continue;
         if (f.kind === 'checkbox' || f.kind === 'radio') {
-          if (f.checked && !prev?.checked) learned.push({ question: f.group || f.label, answer: f.label });
+          if (f.group && f.checked && !prev?.checked) learned.push({ question: f.group, answer: f.label }); // no question text = nothing to reuse
         } else if (f.value && f.value !== prev?.value) {
           learned.push({ question, answer: f.value });
         }

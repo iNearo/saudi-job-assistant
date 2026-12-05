@@ -61,9 +61,55 @@ const PERSONAL_FACT = /هوية|إقامة|اقامة|سجل مدني|national ?
 const NOT_A_GAP = /مغلق|closed|انتهى|expired|خارجي|external|اختبار|assessment|\btest\b|مقدّم|already/i;
 const norm = (t) => String(t || '').toLowerCase().replace(/[*:؟?()\-–—_|/\\.,،]/g, ' ').replace(/\s+/g, ' ').trim();
 
+// A saved answer for this question (exact, or one contains the other when long enough to be specific).
+function savedAnswer(answers, label) {
+  const key = norm(label);
+  if (!key) return null;
+  return answers.find((a) => {
+    const q = norm(a.question);
+    return q && (q === key || (Math.min(q.length, key.length) >= 12 && (q.includes(key) || key.includes(q))));
+  }) || null;
+}
+
+// Every question the user already answered during a pause is filled here from the saved answer,
+// in code, and dropped from "missing" — so the same question never stops the run twice.
+function fillSaved(step, fields, answers) {
+  const filled = new Set(step.fills.map((f) => f.id));
+  const answered = [];
+  const groups = new Map();
+  for (const f of fields) if (f.kind === 'radio' && f.group) groups.set(f.group, [...(groups.get(f.group) || []), f]);
+  for (const [group, opts] of groups) {
+    if (opts.some((o) => o.checked || filled.has(o.id))) continue;
+    const saved = savedAnswer(answers, group);
+    const pick = saved && opts.find((o) => norm(o.label) === norm(saved.answer));
+    if (pick) { step.fills.push({ id: pick.id, value: 'true' }); answered.push(group); }
+  }
+  for (const f of fields) {
+    if (f.kind === 'checkbox' || f.kind === 'radio' || filled.has(f.id)) continue;
+    const unset = !f.value || (f.kind === 'select' && !(f.options || []).slice(1).includes(f.value));
+    if (!unset) continue;
+    const label = [f.group, f.label].filter(Boolean).join(' — ');
+    const saved = savedAnswer(answers, label) || savedAnswer(answers, f.label);
+    if (!saved) continue;
+    if (f.kind === 'select' && !(f.options || []).includes(saved.answer)) continue;
+    step.fills.push({ id: f.id, value: saved.answer });
+    answered.push(f.label || label);
+  }
+  if (!answered.length || !step.missing.length) return;
+  const covered = (m) => answered.some((q) => { const a = norm(q), b = norm(m); return a === b || (Math.min(a.length, b.length) >= 12 && (a.includes(b) || b.includes(a))); });
+  const before = step.missing.length;
+  step.missing = step.missing.filter((m) => !covered(m));
+  // The pause was only for questions now answered: carry on instead of asking again.
+  if (step.status === 'needs_user' && before && !step.missing.length) {
+    step.status = 'continue';
+    step.message = '';
+  }
+}
+
 function fillGaps(step, fields, answers) {
   if (step.status === 'done' || step.status === 'already_applied') return;
   if (step.status === 'cannot_apply' && NOT_A_GAP.test(step.message || '')) return;
+  fillSaved(step, fields, answers);
   // A login / OTP / CAPTCHA pause (needs_user with nothing missing) stays as it is.
   if (step.status === 'needs_user' && !step.missing.length) return;
   const filled = new Set(step.fills.map((f) => f.id));
