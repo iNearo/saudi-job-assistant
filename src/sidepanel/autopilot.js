@@ -584,7 +584,9 @@ export function createAutopilot(emitToPanel) {
         continue;
       }
       if (snapshot.hasPassword) {
-        if (dryRun && snapshot.isSignup) return dryStop(job, 'إنشاء حساب في الموقع', history, snapshot.url); // counts as sending
+        // Dev tests create the account too (the user asked: it's how the tool learns new sites) — only on a
+        // company site that passed the trust check (allowSignup); boards keep the stop.
+        if (dryRun && snapshot.isSignup && !policy.allowSignup) return dryStop(job, 'إنشاء حساب في الموقع', history, snapshot.url);
         if (snapshot.isSignup && policy.allowSignup) {
           if (!snapshot.passwordsFilled) {
             const cred = (await getCredential(site)) || { username: profile.email, password: generatePassword() };
@@ -776,7 +778,12 @@ export function createAutopilot(emitToPanel) {
             && !/submit|send|confirm|إرسال|ارسال|أرسل|تأكيد/i.test(text)); // "Apply", "Apply Now!", "Apply for this Vacancy", "قدّم الآن"
         const confirmsSending = CONFIRMS.test(text) && ABOUT_SENDING.test(`${s.message || ''}
 ${(snapshot.text || '').slice(0, 600)}`);
-        if (dryRun && ((SENDS_OR_SAVES.test(text) && !opensForm) || confirmsSending)) {
+        // The sign-up form's own button creates the account (allowed in tests on trusted company sites),
+        // never one that also sends the application.
+        const createsAccount = policy.allowSignup && snapshot.isSignup
+          && /create (an |your )?account|sign ?up|register|إنشاء حساب|انشاء حساب|تسجيل|سجّل|سجل/i.test(text)
+          && !/apply|application|submit|تقديم|قدّم|إرسال الطلب/i.test(text);
+        if (dryRun && ((SENDS_OR_SAVES.test(text) && !opensForm && !createsAccount) || confirmsSending)) {
           await onPage(markStopButton, [`[data-sja-btn="${s.clickButton}"]`]).catch(() => {}); // show which button it would press
           return dryStop(job, `زر "${text}"`, history, snapshot.url);
         }
