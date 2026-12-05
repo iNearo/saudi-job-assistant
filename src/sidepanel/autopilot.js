@@ -497,6 +497,8 @@ export function createAutopilot(emitToPanel) {
     let loginTried = false;
     let signupTried = false;
     let accountChecked = false;
+    let onAccountPage = false;
+    let formFrom = 0; // history index after the last sign-in / sign-up page: fills before it were the account, not the application
     let captchaCleared = false;
     // Smart mix: form steps start on the cheap model and move to the strong one when stuck
     // (the cheap model gave up, or a click left the page unchanged).
@@ -528,6 +530,8 @@ export function createAutopilot(emitToPanel) {
         continue;
       }
       blank = 0;
+      if (snapshot.isSignup || snapshot.hasPassword) onAccountPage = true;
+      else if (onAccountPage) { onAccountPage = false; formFrom = history.length; }
       const sig = `${snapshot.url}|${(snapshot.text || '').slice(0, 400)}`;
       if (sig !== lastSig) {
         strong = false;
@@ -810,7 +814,7 @@ export function createAutopilot(emitToPanel) {
         // Bayt keep the strict rule: their "Apply" can send in one click).
         // "Nothing filled" = this tool hasn't entered anything for this job yet (pages often carry their own
         // pre-filled bits: a newsletter box, a language picker, a ticked cookie toggle).
-        const nothingFilled = !s.fills?.length && !s.uploadCvTo && !history.some((h) => /عبّيت|رفعت|كلمة المرور|المستخدم كتب/.test(h.did || ''));
+        const nothingFilled = !s.fills?.length && !s.uploadCvTo && !history.slice(formFrom).some((h) => /عبّيت|رفعت|المستخدم كتب/.test(h.did || ''));
         const opensForm = (/linkedin\.com$/.test(host) && /^\s*(easy apply|التقديم السهل|تقديم سهل)\s*$/i.test(text))
           || (policy.allowSignup && nothingFilled && /^\s*(apply|قدّم|قدم|تقدّم|تقدم|التقديم)(?=[\s!.]|$)/iu.test(text) && text.trim().split(/\s+/).length <= 5
             && !/submit|send|confirm|إرسال|ارسال|أرسل|تأكيد/i.test(text)); // "Apply", "Apply Now!", "Apply for this Vacancy", "قدّم الآن"
