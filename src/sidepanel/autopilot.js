@@ -14,7 +14,7 @@ import { buildResumePdf, resumeFileName } from '../lib/resume-pdf.js';
 import { readJobPage } from '../content/adapters/generic.js';
 import { collectFormFields, applyFormFill } from '../content/form-fill.js';
 import { snapshotPage, clickButton, clickSignupLink, uploadFile, loginWithCredentials, fillNewPassword, loginState, findProfileLink, collectJobLinks, findNextPage, findSearchTemplate } from '../content/page-agent.js';
-import { getCredential, saveCredential, generatePassword, siteKey } from '../lib/vault.js';
+import { getCredential, saveCredential, deleteCredential, generatePassword, siteKey } from '../lib/vault.js';
 import { MIN_APPLY_SCORE } from '../lib/fit.js';
 import { showActivity, highlightTarget, pointAtFields, scrollToMain, markButtons, pageHtml, dismissOverlays, scrollPage, markStopButton } from '../content/activity-overlay.js';
 import { pageFuncName, sandboxJobs, sandboxOpenApply } from '../content/page-funcs.js';
@@ -496,6 +496,7 @@ export function createAutopilot(emitToPanel) {
     const history = policy.firstStep ? [{ step: 0, did: policy.firstStep }] : [];
     let loginTried = false;
     let signupTried = false;
+    let accountChecked = false;
     let captchaCleared = false;
     // Smart mix: form steps start on the cheap model and move to the strong one when stuck
     // (the cheap model gave up, or a click left the page unchanged).
@@ -590,7 +591,8 @@ export function createAutopilot(emitToPanel) {
         if (snapshot.isSignup && policy.allowSignup) {
           if (!snapshot.passwordsFilled) {
             const cred = (await getCredential(site)) || { username: profile.email, password: generatePassword() };
-            await saveCredential(site, { ...cred, createdFor: job.company });
+            // Not a real account until a sign-in with it works (the sign-up may still stop half-way).
+            await saveCredential(site, { ...cred, createdFor: job.company, confirmed: !!cred.confirmed });
             await onPage(fillNewPassword, [site, cred.password]);
             history.push({ step: i + 1, did: 'النظام عبّى كلمة المرور (مخفية) وحفظها مشفّرة' });
             log('step', `${job.company}: أنشأت كلمة مرور للحساب وحفظتها مشفّرة`);
@@ -598,7 +600,13 @@ export function createAutopilot(emitToPanel) {
           }
           // passwords filled -> let the agent fill the rest of the sign-up form
         } else if (!snapshot.isSignup) {
-          const cred = policy.allowSignup ? await getCredential(site) : null;
+          let cred = policy.allowSignup ? await getCredential(site) : null;
+          // A password saved during a sign-up that never finished doesn't open anything: drop it and make the account.
+          if (cred && loginTried && !cred.confirmed) {
+            await deleteCredential(site);
+            log('step', `${job.company}: الحساب ما انشأ فعلياً المرة اللي فاتت — أنشئه من جديد`);
+            cred = null;
+          }
           if (cred && !loginTried) {
             loginTried = true;
             await onPage(loginWithCredentials, [site, cred.username, cred.password]);
@@ -649,6 +657,12 @@ export function createAutopilot(emitToPanel) {
       }
 
       const form = await onPage(collectFormFields);
+      // Signed in with the saved password and now on an application form: the account is real.
+      if (loginTried && !accountChecked && !snapshot.hasPassword && (form?.fields || []).length >= 3) {
+        accountChecked = true;
+        const c = await getCredential(site);
+        if (c && !c.confirmed) await saveCredential(site, { ...c, confirmed: true });
+      }
       const screenshot = await look();
       const { step: s } = await send({
         type: 'applyStep',
