@@ -74,7 +74,7 @@ export function showActivity(text, kind, recent = []) {
           c.style.top = `${Math.round(r.top + r.height / 2)}px`;
           const ring = document.createElement('div');
           Object.assign(ring.style, { position: 'fixed', left: `${r.left - 6}px`, top: `${r.top - 6}px`, width: `${r.width + 12}px`, height: `${r.height + 12}px`, border: '3px solid #22c55e', borderRadius: '10px', zIndex: '2147483646', pointerEvents: 'none', transition: 'opacity .6s' });
-          document.documentElement.append(ring);
+          document.documentElement.append(ring); try { ring.popover = 'manual'; Object.assign(ring.style, { inset: 'auto', margin: '0', padding: '0', background: 'transparent', overflow: 'visible' }); ring.showPopover(); } catch { /* plain layer */ }
           setTimeout(() => { ring.style.opacity = '0'; setTimeout(() => ring.remove(), 650); }, 400);
         }
       } catch { /* the click itself must still happen */ }
@@ -88,6 +88,31 @@ export function showActivity(text, kind, recent = []) {
     c.innerHTML = '<svg width="26" height="26" viewBox="0 0 24 24"><path d="M4 2l15 11-6.5 1.2L16 21l-3 1.4-3.4-6.6L4 20z" fill="#111827" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>';
     Object.assign(c.style, { position: 'fixed', left: `${innerWidth / 2}px`, top: `${innerHeight - 90}px`, zIndex: '2147483647', pointerEvents: 'none', transition: 'left .45s ease, top .45s ease', filter: 'drop-shadow(0 2px 4px rgba(0,0,0,.35))' });
     document.documentElement.append(c);
+  }
+  // Above everything, the site's own pop-ups too: a site dialog (LinkedIn's Easy Apply) sits in the
+  // browser's top layer, over any z-index. The bar and pointer go there as well, and are lifted back
+  // on top whenever a newer dialog or pop-up opens.
+  const cursor = document.getElementById('sja-cursor');
+  const others = [...document.querySelectorAll(':modal, :popover-open')].filter((el) => el !== bar && el !== cursor);
+  const sig = others.length + '|' + others.map((el) => el.id || el.className || el.tagName).join(',');
+  for (const el of [bar, cursor]) {
+    if (!el) continue;
+    try {
+      if (!el.popover) {
+        el.popover = 'manual';
+        // the browser's pop-up look (centered box, border, white) is not wanted
+        Object.assign(el.style, { inset: 'auto', margin: '0', border: 'none', overflow: 'visible' });
+        if (el === bar) Object.assign(el.style, { left: '50%', bottom: '18px', padding: '10px 16px 10px 14px', background: 'rgba(17, 24, 39, 0.92)', color: '#fff' });
+        else Object.assign(el.style, { left: el.style.left || `${innerWidth / 2}px`, top: el.style.top || `${innerHeight - 90}px`, padding: '0', background: 'transparent' });
+      }
+      if (!el.matches(':popover-open')) el.showPopover();
+      else if (el.dataset.top !== sig && others.length) {
+        const keep = el.querySelector('.sja-past')?.scrollTop;
+        el.hidePopover(); el.showPopover();
+        if (keep != null) el.querySelector('.sja-past').scrollTop = keep;
+      }
+      el.dataset.top = sig;
+    } catch { /* no popover support: stays a plain fixed layer */ }
   }
   const past = bar.querySelector('.sja-past');
   const lines = recent.map((t) => `• ${String(t).slice(0, 220)}`);
@@ -133,7 +158,7 @@ export async function highlightTarget(selector, ms = 650) {
     border: '3px solid #22c55e', borderRadius: '10px', boxShadow: '0 0 0 4px rgba(34,197,94,.25)',
     zIndex: '2147483646', pointerEvents: 'none', transition: 'opacity .25s',
   });
-  document.documentElement.append(ring);
+  document.documentElement.append(ring); try { ring.popover = 'manual'; Object.assign(ring.style, { inset: 'auto', margin: '0', padding: '0', background: 'transparent', overflow: 'visible' }); ring.showPopover(); } catch { /* plain layer */ }
   await new Promise((res) => setTimeout(res, ms));
   ring.style.opacity = '0';
   setTimeout(() => ring.remove(), 300);
