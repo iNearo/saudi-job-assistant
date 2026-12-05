@@ -54,6 +54,7 @@ export function createAutopilot(emitToPanel) {
   let dryLimit = Infinity; // jobs that reach the send step before the run ends
   let dryNextSite = false; // dev run of the plan: DRY_PER_SITE send steps reached = this site works, move on
   let siteDry = 0; // send steps reached on the current site
+  const liKinds = { easy: 0, external: 0 }; // LinkedIn dev tests: DRY_PER_SITE of each — Easy Apply and the company's own site
   let jobLessons = []; // fixes that worked during the current job, saved once it gets through
 
   // A fix only becomes a lesson when the job then got through (sent, or reached the send step in a dry run).
@@ -77,11 +78,13 @@ export function createAutopilot(emitToPanel) {
     emit({ type: 'counts', ...counts });
     results.push({ site: job.site, siteName: SITE_NAMES[job.site], title: `${job.title} — تجربة (ما انرسل)`, company: job.company, url: job.url });
     await keepLessons();
+    if (job.applyKind) liKinds[job.applyKind]++;
+    const perSite = job.applyKind ? 2 * DRY_PER_SITE : DRY_PER_SITE;
     if (++dryJobs >= dryLimit) throw new TestDone();
     if (dryNextSite) {
       siteDry++;
-      log('step', `[DRY-RUN] ${SITE_NAMES[job.site] || job.site || ''}: ${siteDry} من ${DRY_PER_SITE} وصلت لزر الإرسال`);
-      if (siteDry >= DRY_PER_SITE) throw new DrySiteDone();
+      log('step', `[DRY-RUN] ${SITE_NAMES[job.site] || job.site || ''}: ${siteDry} من ${perSite} وصلت لزر الإرسال${job.applyKind ? ` (Easy Apply ${liKinds.easy}، موقع الشركة ${liKinds.external})` : ''}`);
+      if (siteDry >= perSite) throw new DrySiteDone();
     }
     return 'dry';
   }
@@ -1331,6 +1334,12 @@ ${(snapshot.text || '').slice(0, 600)}`);
             if (!(await employerOk(job, page?.text || ''))) continue;
 
             const info = await onPage(linkedin.applyInfo);
+            // Dev tests try both ways of applying: DRY_PER_SITE Easy Apply and DRY_PER_SITE on the company's site.
+            if (dryRun && info?.kind && liKinds[info.kind] >= DRY_PER_SITE) {
+              log('step', `[DRY-RUN] ${job.title}: ${info.kind === 'easy' ? 'Easy Apply' : 'موقع الشركة'} — جربت ${DRY_PER_SITE} منها، أدوّر على النوع الثاني`);
+              continue;
+            }
+            if (info?.kind) job.applyKind = info.kind;
             if (info?.kind === 'easy') {
               const pdf = await tailoredPdf(job, page?.text || '');
               stepper('open', 'done');
@@ -1477,7 +1486,7 @@ ${(snapshot.text || '').slice(0, 600)}`);
     plan = await getRunPlan();
     isTargetTitle = makeTargetMatcher(searchProfile);
     isRelatedTitle = makeRelatedMatcher(searchProfile);
-    log('step', `تجربة على ${SITE_NAMES[siteId]} بدون إرسال — نوقف قبل أي زر يرسل أو يحفظ (${TEST_JOBS} وظايف)`);
+    log('step', `تجربة على ${SITE_NAMES[siteId]} بدون إرسال — نوقف قبل أي زر يرسل أو يحفظ (${siteId === 'linkedin' ? `${DRY_PER_SITE} Easy Apply و${DRY_PER_SITE} على موقع الشركة` : `${TEST_JOBS} وظايف`})`);
     try {
       await SITE_RUNNERS[siteId](searchTerms(searchProfile), 99);
     } catch (err) {
@@ -1701,6 +1710,7 @@ ${(snapshot.text || '').slice(0, 600)}`);
       emit({ type: 'phase', text: `${SITE_NAMES[id]}: الهدف ${quota}` });
       let done = 0;
       siteDry = 0;
+      liKinds.easy = 0; liKinds.external = 0;
       try {
         done = await fn(terms, quota);
       } catch (err) {
@@ -1743,7 +1753,8 @@ ${(snapshot.text || '').slice(0, 600)}`);
       // The simulator is fake, so it's sent there to test the whole flow.
       dryRun = mode === 'site-test' || (dry && mode !== 'sandbox' && mode !== 'profiles');
       dryJobs = 0;
-      dryLimit = mode === 'site-test' ? TEST_JOBS : mode === 'here' ? 1 : Infinity;
+      dryLimit = mode === 'site-test' ? (site === 'linkedin' ? 2 * DRY_PER_SITE : TEST_JOBS) : mode === 'here' ? 1 : Infinity;
+      liKinds.easy = 0; liKinds.external = 0;
       dryNextSite = dryRun && mode === 'apply'; // the dev tab's plan run: one send step per site, then the next site
       chrome.storage.local.set({ runActive: Date.now() }).catch(() => {}); // the dev loop won't reload mid-run
       Object.assign(counts, { applied: 0, skipped: 0, review: 0 });
