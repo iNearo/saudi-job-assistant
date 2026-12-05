@@ -16,7 +16,7 @@ import { collectFormFields, applyFormFill } from '../content/form-fill.js';
 import { snapshotPage, clickButton, uploadFile, loginWithCredentials, fillNewPassword, loginState, findProfileLink, collectJobLinks, findNextPage, findSearchTemplate } from '../content/page-agent.js';
 import { getCredential, saveCredential, generatePassword, siteKey } from '../lib/vault.js';
 import { MIN_APPLY_SCORE } from '../lib/fit.js';
-import { showActivity, highlightTarget, scrollToMain, markButtons, pageHtml, dismissOverlays, scrollPage, markStopButton } from '../content/activity-overlay.js';
+import { showActivity, highlightTarget, pointAtFields, scrollToMain, markButtons, pageHtml, dismissOverlays, scrollPage, markStopButton } from '../content/activity-overlay.js';
 import { pageFuncName, sandboxJobs, sandboxOpenApply } from '../content/page-funcs.js';
 import { searchUrl, verifyQueries, companyJobQueries, readSearchResults, formatNotes, JOB_BOARDS } from '../lib/web-search.js';
 import { debugLog } from '../lib/debug-log.js';
@@ -99,11 +99,14 @@ export function createAutopilot(emitToPanel) {
   const pageBar = (text, kind) => {
     if (workTabId == null) return;
     // undefined isn't a valid executeScript argument; onPage is async, so any error becomes a rejection.
-    onPage(showActivity, [String(text || ''), kind || '']).catch(() => {}); // never let the bar stop the run
+    onPage(showActivity, [String(text || ''), kind || '', barLines.filter((t) => t !== text)]).catch(() => {}); // never let the bar stop the run
   };
+  const barLines = []; // the bar's short live log (kept here, so it survives page changes)
   const emit = (e) => {
     emitToPanel(e);
     debugLog('run', e); // every event of the run (debug bridge, when on)
+    if (e.type === 'started') barLines.length = 0;
+    if (e.type === 'log' && e.kind !== 'error') { barLines.push(e.text); if (barLines.length > 6) barLines.shift(); }
     if (e.type === 'phase') pageBar(e.text);
     else if (e.type === 'log' && e.kind !== 'error') pageBar(e.text, e.kind);
     else if (e.type === 'needs_user') pageBar(`محتاجك: ${e.message}`, 'skipped');
@@ -649,6 +652,7 @@ export function createAutopilot(emitToPanel) {
           const byId = new Map((form?.fields || []).map((f) => [f.id, f]));
           const changes = s.fills.map((f) => ({ id: f.id, kind: byId.get(f.id)?.kind || 'text', value: f.value }));
           pageBar(`أعبّي ${changes.length} حقول…`);
+          await onPage(pointAtFields, [changes.map((c) => `[data-sja-id="${c.id}"]`)]).catch(() => {});
           const res = await onPage(applyFormFill, [changes]);
           out.push(`عبّيت ${(res || []).filter((r) => r.ok).length}/${changes.length} حقول`);
         }

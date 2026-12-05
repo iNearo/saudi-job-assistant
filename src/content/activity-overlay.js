@@ -1,10 +1,11 @@
 // Live "what the assistant is doing" bar on the work tab (injected with chrome.scripting).
 // Self-contained: executeScript serializes only this function.
-export function showActivity(text, kind) {
+// recent: the run's last few lines (oldest first), shown faded above the current one — a short live log.
+export function showActivity(text, kind, recent = []) {
   const $$ = (s, r = document) => { const o = [...r.querySelectorAll(s)]; for (const h of r.querySelectorAll('*')) if (h.shadowRoot) o.push(...$$(s, h.shadowRoot)); return o; }; const $1 = (s) => $$(s)[0] || null; // also inside open shadow roots (LinkedIn's Easy Apply)
   const ID = 'sja-activity';
   let bar = document.getElementById(ID);
-  if (!text) { bar?.remove(); return; }
+  if (!text) { bar?.remove(); document.getElementById('sja-cursor')?.remove(); return; }
   if (!bar) {
     bar = document.createElement('div');
     bar.id = ID;
@@ -16,8 +17,13 @@ export function showActivity(text, kind) {
       zIndex: '2147483647', maxWidth: 'min(640px, 92vw)', padding: '10px 16px 10px 14px',
       borderRadius: '14px', background: 'rgba(17, 24, 39, 0.92)', color: '#fff',
       font: '600 14px/1.5 system-ui, "Segoe UI", Tahoma, sans-serif', boxShadow: '0 8px 30px rgba(0,0,0,.25)',
-      display: 'flex', alignItems: 'center', gap: '10px', pointerEvents: 'none', transition: 'opacity .2s',
+      display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: '4px', pointerEvents: 'none', transition: 'opacity .2s',
     });
+    const past = document.createElement('div');
+    past.className = 'sja-past';
+    Object.assign(past.style, { font: '500 12px/1.45 system-ui, "Segoe UI", Tahoma, sans-serif', color: 'rgba(255,255,255,.62)', display: 'flex', flexDirection: 'column', gap: '1px' });
+    const row = document.createElement('div');
+    Object.assign(row.style, { display: 'flex', alignItems: 'center', gap: '10px' });
     const dot = document.createElement('span');
     dot.className = 'sja-dot';
     Object.assign(dot.style, { width: '10px', height: '10px', borderRadius: '50%', background: '#22c55e', flex: 'none', boxShadow: '0 0 0 0 rgba(34,197,94,.7)', animation: 'sja-pulse 1.4s infinite' });
@@ -25,20 +31,45 @@ export function showActivity(text, kind) {
     label.className = 'sja-text';
     const style = document.createElement('style');
     style.textContent = '@keyframes sja-pulse{0%{box-shadow:0 0 0 0 rgba(34,197,94,.7)}70%{box-shadow:0 0 0 10px rgba(34,197,94,0)}100%{box-shadow:0 0 0 0 rgba(34,197,94,0)}}';
-    bar.append(style, dot, label);
+    row.append(dot, label);
+    bar.append(style, past, row);
     document.documentElement.append(bar);
   }
   bar.querySelector('.sja-dot').style.background = kind === 'skipped' ? '#f59e0b' : kind === 'applied' ? '#3b82f6' : '#22c55e';
   bar.querySelector('.sja-text').textContent = `مساعد التقديم: ${String(text).slice(0, 160)}`;
+  bar.querySelector('.sja-past').replaceChildren(...recent.slice(-3).map((t) => {
+    const line = document.createElement('div');
+    line.textContent = `• ${String(t).slice(0, 110)}`;
+    Object.assign(line.style, { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' });
+    return line;
+  }));
 }
 
 // Ring around the element we're about to touch, so the user sees it before it happens.
 export async function highlightTarget(selector, ms = 650) {
   const $$ = (s, r = document) => { const o = [...r.querySelectorAll(s)]; for (const h of r.querySelectorAll('*')) if (h.shadowRoot) o.push(...$$(s, h.shadowRoot)); return o; }; const $1 = (s) => $$(s)[0] || null; // also inside open shadow roots (LinkedIn's Easy Apply)
+  // A visible pointer (not the real mouse) that glides to what the assistant is about to touch.
+  const glide = async (el) => {
+    let c = document.getElementById('sja-cursor');
+    if (!c) {
+      c = document.createElement('div');
+      c.id = 'sja-cursor';
+      c.innerHTML = '<svg width="26" height="26" viewBox="0 0 24 24"><path d="M4 2l15 11-6.5 1.2L16 21l-3 1.4-3.4-6.6L4 20z" fill="#111827" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>';
+      Object.assign(c.style, { position: 'fixed', left: `${innerWidth / 2}px`, top: `${innerHeight - 90}px`, zIndex: '2147483647', pointerEvents: 'none', transition: 'left .45s ease, top .45s ease', filter: 'drop-shadow(0 2px 4px rgba(0,0,0,.35))' });
+      document.documentElement.append(c);
+      await new Promise((r) => setTimeout(r, 30));
+    }
+    const r = el.getBoundingClientRect();
+    c.style.left = `${Math.round(r.left + Math.min(r.width / 2, 40))}px`;
+    c.style.top = `${Math.round(r.top + r.height / 2)}px`;
+    await new Promise((res) => setTimeout(res, 480));
+    return c;
+  };
   const el = $1(selector);
   if (!el) return false;
   el.scrollIntoView({ block: 'center', behavior: 'smooth' });
   await new Promise((r) => setTimeout(r, 250));
+  await glide(el);
   const r = el.getBoundingClientRect();
   const ring = document.createElement('div');
   Object.assign(ring.style, {
@@ -50,6 +81,38 @@ export async function highlightTarget(selector, ms = 650) {
   await new Promise((res) => setTimeout(res, ms));
   ring.style.opacity = '0';
   setTimeout(() => ring.remove(), 300);
+  return true;
+}
+
+// The pointer visits each field about to be filled, in order (at most 8), so the user can follow along.
+export async function pointAtFields(selectors) {
+  const $$ = (s, r = document) => { const o = [...r.querySelectorAll(s)]; for (const h of r.querySelectorAll('*')) if (h.shadowRoot) o.push(...$$(s, h.shadowRoot)); return o; }; const $1 = (s) => $$(s)[0] || null; // also inside open shadow roots (LinkedIn's Easy Apply)
+  // A visible pointer (not the real mouse) that glides to what the assistant is about to touch.
+  const glide = async (el) => {
+    let c = document.getElementById('sja-cursor');
+    if (!c) {
+      c = document.createElement('div');
+      c.id = 'sja-cursor';
+      c.innerHTML = '<svg width="26" height="26" viewBox="0 0 24 24"><path d="M4 2l15 11-6.5 1.2L16 21l-3 1.4-3.4-6.6L4 20z" fill="#111827" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>';
+      Object.assign(c.style, { position: 'fixed', left: `${innerWidth / 2}px`, top: `${innerHeight - 90}px`, zIndex: '2147483647', pointerEvents: 'none', transition: 'left .45s ease, top .45s ease', filter: 'drop-shadow(0 2px 4px rgba(0,0,0,.35))' });
+      document.documentElement.append(c);
+      await new Promise((r) => setTimeout(r, 30));
+    }
+    const r = el.getBoundingClientRect();
+    c.style.left = `${Math.round(r.left + Math.min(r.width / 2, 40))}px`;
+    c.style.top = `${Math.round(r.top + r.height / 2)}px`;
+    await new Promise((res) => setTimeout(res, 480));
+    return c;
+  };
+  for (const sel of selectors.slice(0, 8)) {
+    const el = $1(sel);
+    if (!el) continue;
+    const target = el.getClientRects().length ? el : (el.closest('label') || el.parentElement);
+    if (!target) continue;
+    target.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    await new Promise((r) => setTimeout(r, 200));
+    await glide(target);
+  }
   return true;
 }
 
