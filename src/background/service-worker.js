@@ -373,6 +373,11 @@ const handlers = {
     const fresh = cached && Date.now() - cached.at < 30 * 24 * 3600 * 1000;
     // Verdicts saved before the scam check existed are redone (an unknown-but-real company may now pass).
     if (fresh && !applyUrl && typeof cached.verdict.scam === 'boolean') return { ok: true, verdict: cached.verdict, cached: true };
+    // The same company with the same apply-link host: its link verdict was already researched (30 days).
+    let linkHost = '';
+    try { linkHost = new URL(applyUrl).hostname.toLowerCase(); } catch { /* no link */ }
+    const seenLink = fresh && linkHost && cached.links?.[linkHost];
+    if (seenLink && typeof cached.verdict.scam === 'boolean') return { ok: true, verdict: { ...cached.verdict, ...seenLink }, cached: true };
 
     // Engines that can't search: the side panel searches Google and calls again with the results.
     if (free && searchNotes === undefined) return { ok: true, needsSearch: true };
@@ -388,7 +393,9 @@ const handlers = {
     }
     // Cache real conclusions only — a failed/empty research shouldn't block the company for 30 days.
     if (data.evidence?.trim()) {
-      employers[key] = { at: Date.now(), verdict: { ...data, applyUrlIsOfficial: false } }; // URL verdicts aren't reused
+      // The company verdict is kept without a link; each link host's verdict is kept beside it.
+      const links = { ...(fresh ? cached.links : {}), ...(linkHost ? { [linkHost]: { applyUrlIsOfficial: !!data.applyUrlIsOfficial, evidence: data.evidence } } : {}) };
+      employers[key] = { at: Date.now(), verdict: { ...data, applyUrlIsOfficial: false }, links };
       await chrome.storage.local.set({ employers });
     }
     return { ok: true, verdict: data };

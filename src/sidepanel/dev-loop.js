@@ -3,7 +3,7 @@
 //  - a new build in dist/ -> the extension reloads itself and the worker reopens this tab;
 //  - a queued command -> run the simulator, a NO-SUBMIT test on LinkedIn / Bayt (stops before any
 //    button that sends or saves; nothing is applied or recorded), stop, skip, resume, or reload.
-// A real application can't be started from here. Keys never leave the browser.
+// A real application can't be started from here: run-plan is forced to a no-submit test (dry). Keys never leave the browser.
 import { debugLog } from '../lib/debug-log.js';
 
 const STATE = 'http://127.0.0.1:47321/state';
@@ -42,6 +42,8 @@ export function startDevLoop(autopilot, onStart) {
     if (c.name === 'run-sandbox' && !autopilot.running) onStart({ mode: 'sandbox' });
     // Real sites: a no-submit test only (stops before any button that sends or saves).
     else if (/^test-(linkedin|bayt)$/.test(c.name) && !autopilot.running) onStart({ mode: 'site-test', site: c.name.slice(5) });
+    // The run plan (every enabled site), always as a no-submit test: dry is forced here.
+    else if (c.name === 'run-plan' && !autopilot.running) onStart({ mode: 'apply', dry: true });
     else if (c.name === 'stop') autopilot.stop();
     else if (c.name === 'skip') autopilot.skip();
     else if (c.name === 'resume') autopilot.resume();

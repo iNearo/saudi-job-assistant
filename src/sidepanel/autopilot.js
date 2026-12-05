@@ -35,7 +35,12 @@ class Stopped extends Error {}
 // The model account can't serve any request (no credit, bad key): every next job would fail the same way.
 class AccountProblem extends Stopped {}
 const ACCOUNT_DEAD = /credit balance is too low|purchase credits|insufficient_quota|exceeded your current quota|invalid x-api-key|authentication_error|api key not valid|API_KEY_INVALID|permission_denied/i;
-class TestDone extends Stopped {} // a no-submit test reached its job count (passes through per-job catches like a stop)
+class TestDone extends Stopped {}
+// Dev tests have a ceiling on paid model calls, so a stuck test can't keep spending.
+class SpendCap extends Stopped {}
+const MODEL_CALLS = new Set(['analyzeJob', 'applyStep', 'recoverStep', 'verifyEmployer', 'tailorResume', 'screenTitles', 'findCompanyJobs', 'planFormFill']);
+const CAP_SITE_TEST = 60;
+const CAP_PLAN_TEST = 150; // a no-submit test reached its job count (passes through per-job catches like a stop)
 class DrySiteDone extends Stopped {} // dev mode: this site reached its send step — go on to the next site in the plan
 
 // No-submit test on a real site (self-debugging loop): everything runs — search, analysis, opening,
@@ -54,6 +59,8 @@ export function createAutopilot(emitToPanel) {
   let running = false;
   let dryRun = false; // no-submit run (dev mode / tests): everything happens except sending
   let dryJobs = 0;
+  let modelCalls = 0; // paid model calls this run (cached answers don't count)
+  let callCap = Infinity;
   let dryLimit = Infinity; // jobs that reach the send step before the run ends
   let dryNextSite = false; // dev run of the plan: DRY_PER_SITE send steps reached = this site works, move on
   let siteDry = 0; // send steps reached on the current site
@@ -166,6 +173,9 @@ export function createAutopilot(emitToPanel) {
           : 'مفتاح النموذج مرفوض — تأكد منه في الإعدادات وبعدها شغّل من جديد.');
       }
       throw new Error(res?.error || 'خطأ غير معروف');
+    }
+    if (MODEL_CALLS.has(msg.type) && !res.cached && ++modelCalls >= callCap) {
+      throw new SpendCap(`وصلت الحد الأعلى للتجربة: ${callCap} طلب للنموذج — وقّفت عشان ما يزيد الصرف`);
     }
     return res;
   }
@@ -1839,6 +1849,8 @@ ${(snapshot.text || '').slice(0, 600)}`);
       dryLimit = mode === 'site-test' ? (site === 'linkedin' ? 2 * DRY_PER_SITE : TEST_JOBS) : mode === 'here' ? 1 : Infinity;
       liKinds.easy = 0; liKinds.external = 0;
       dryNextSite = dryRun && mode === 'apply'; // the dev tab's plan run: one send step per site, then the next site
+      modelCalls = 0;
+      callCap = mode === 'site-test' ? CAP_SITE_TEST : dryNextSite ? CAP_PLAN_TEST : Infinity;
       chrome.storage.local.set({ runActive: Date.now() }).catch(() => {}); // the dev loop won't reload mid-run
       Object.assign(counts, { applied: 0, skipped: 0, review: 0 });
       results.length = 0;
@@ -1849,9 +1861,9 @@ ${(snapshot.text || '').slice(0, 600)}`);
       try {
         reason = mode === 'profiles' ? await runProfiles() : mode === 'here' ? await runHere(tabId) : mode === 'sandbox' ? await runSandboxTest() : mode === 'site-test' ? await runSiteTest(site) : await run();
       } catch (err) {
-        reason = err instanceof TestDone ? '' : err instanceof AccountProblem ? err.message : err instanceof Stopped ? 'وقّفت التشغيل.' : `توقف بسبب خطأ: ${err.message}`;
+        reason = err instanceof TestDone ? '' : err instanceof AccountProblem || err instanceof SpendCap ? err.message : err instanceof Stopped ? 'وقّفت التشغيل.' : `توقف بسبب خطأ: ${err.message}`;
       } finally {
-        if (dryRun) reason = `[DRY-RUN] انتهت التجربة — ${dryJobs} وظيفة وصلت لزر الإرسال وما انرسل شي${reason ? ` (${reason})` : ''}`;
+        if (dryRun) reason = `[DRY-RUN] انتهت التجربة — ${dryJobs} وظيفة وصلت لزر الإرسال وما انرسل شي، ${modelCalls} طلب للنموذج${reason ? ` (${reason})` : ''}`;
         running = false;
         chrome.storage.local.remove('runActive').catch(() => {});
         emit({ type: 'finished', reason, counts: { ...counts }, results: [...results] });
