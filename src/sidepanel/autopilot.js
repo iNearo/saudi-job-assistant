@@ -832,6 +832,7 @@ ${(snapshot.text || '').slice(0, 600)}`);
     stepper('submit', 'skip');
     bump('skipped');
     log('skipped', `${job.title} — ${why}`, { url: job.url });
+    remember(job, `تخطيتها بنفسك: ${why}`); // the user chose to pass on it: don't bring it back next run
   }
 
   // ---------- sign in first (results then match the user's account) ----------
