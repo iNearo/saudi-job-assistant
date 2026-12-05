@@ -808,7 +808,7 @@ ${(snapshot.text || '').slice(0, 600)}`);
           learned.push({ question, answer: f.value });
         }
       }
-      if (learned.length) debugLog('run', { type: 'answers-learned', learned });
+      if (learned.length) debugLog('run', { type: 'answers-learned', learned, ...(dryRun ? { read: (after?.fields || []).filter((f) => f.kind !== 'text' || f.value).slice(0, 25).map(({ id, kind, group, label, value, checked, options }) => ({ id, kind, group, label, value, checked, options: options?.slice(0, 6) })) } : {}) });
       if (learned.length) {
         await addAnswers(learned);
         log('step', `تعلّمت ${learned.length} إجابة — المرة الجاية ما أوقفك عليها`);

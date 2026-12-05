@@ -26,7 +26,7 @@ export function collectFormFields() {
     if (aria) return clean(aria);
     const by = el.getAttribute('aria-labelledby');
     if (by) {
-      const t = by.split(/\s+/).map((id) => document.getElementById(id)?.innerText || '').join(' ');
+      const t = by.split(/\s+/).map((id) => (el.getRootNode().getElementById?.(id) || document.getElementById(id))?.innerText || '').join(' ');
       if (clean(t)) return clean(t);
     }
     const wrapping = el.closest('label');
