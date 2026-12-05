@@ -1,6 +1,7 @@
 // Live "what the assistant is doing" bar on the work tab (injected with chrome.scripting).
 // Self-contained: executeScript serializes only this function.
 export function showActivity(text, kind) {
+  const $$ = (s, r = document) => { const o = [...r.querySelectorAll(s)]; for (const h of r.querySelectorAll('*')) if (h.shadowRoot) o.push(...$$(s, h.shadowRoot)); return o; }; const $1 = (s) => $$(s)[0] || null; // also inside open shadow roots (LinkedIn's Easy Apply)
   const ID = 'sja-activity';
   let bar = document.getElementById(ID);
   if (!text) { bar?.remove(); return; }
@@ -33,7 +34,8 @@ export function showActivity(text, kind) {
 
 // Ring around the element we're about to touch, so the user sees it before it happens.
 export async function highlightTarget(selector, ms = 650) {
-  const el = document.querySelector(selector);
+  const $$ = (s, r = document) => { const o = [...r.querySelectorAll(s)]; for (const h of r.querySelectorAll('*')) if (h.shadowRoot) o.push(...$$(s, h.shadowRoot)); return o; }; const $1 = (s) => $$(s)[0] || null; // also inside open shadow roots (LinkedIn's Easy Apply)
+  const el = $1(selector);
   if (!el) return false;
   el.scrollIntoView({ block: 'center', behavior: 'smooth' });
   await new Promise((r) => setTimeout(r, 250));
@@ -53,8 +55,9 @@ export async function highlightTarget(selector, ms = 650) {
 
 // Bring the job itself into view (title / description), past banners and ads.
 export function scrollToMain() {
-  const main = document.querySelector('main, [role="main"], article') || document.body;
-  const target = main.querySelector('h1') || document.querySelector('h1') || main;
+  const $$ = (s, r = document) => { const o = [...r.querySelectorAll(s)]; for (const h of r.querySelectorAll('*')) if (h.shadowRoot) o.push(...$$(s, h.shadowRoot)); return o; }; const $1 = (s) => $$(s)[0] || null; // also inside open shadow roots (LinkedIn's Easy Apply)
+  const main = $1('main, [role="main"], article') || document.body;
+  const target = main.querySelector('h1') || $1('h1') || main;
   target.scrollIntoView({ block: 'start', behavior: 'smooth' });
   setTimeout(() => window.scrollBy({ top: -80, behavior: 'smooth' }), 400); // room under sticky headers
 }
@@ -65,6 +68,7 @@ export function scrollToMain() {
  * Self-contained: executeScript serializes only this function.
  */
 export function markButtons(show) {
+  const $$ = (s, r = document) => { const o = [...r.querySelectorAll(s)]; for (const h of r.querySelectorAll('*')) if (h.shadowRoot) o.push(...$$(s, h.shadowRoot)); return o; }; const $1 = (s) => $$(s)[0] || null; // also inside open shadow roots (LinkedIn's Easy Apply)
   const LAYER = 'sja-marks';
   document.getElementById(LAYER)?.remove();
   const bar = document.getElementById('sja-activity');
@@ -74,7 +78,7 @@ export function markButtons(show) {
   layer.id = LAYER;
   Object.assign(layer.style, { position: 'fixed', inset: '0', pointerEvents: 'none', zIndex: '2147483646' });
   let n = 0;
-  for (const el of document.querySelectorAll('[data-sja-btn]')) {
+  for (const el of $$('[data-sja-btn]')) {
     const r = el.getBoundingClientRect();
     if (r.width < 2 || r.height < 2 || r.bottom < 0 || r.top > innerHeight || r.right < 0 || r.left > innerWidth) continue;
     const box = document.createElement('div');
@@ -98,6 +102,7 @@ export function markButtons(show) {
 
 /** The page as a person sees it after it loaded (for sites that refuse background requests). */
 export function pageHtml() {
+  const $$ = (s, r = document) => { const o = [...r.querySelectorAll(s)]; for (const h of r.querySelectorAll('*')) if (h.shadowRoot) o.push(...$$(s, h.shadowRoot)); return o; }; const $1 = (s) => $$(s)[0] || null; // also inside open shadow roots (LinkedIn's Easy Apply)
   return { html: document.documentElement.outerHTML, title: document.title, text: document.body?.innerText || '' };
 }
 
@@ -108,6 +113,7 @@ export function pageHtml() {
  * Self-contained: executeScript serializes only this function.
  */
 export function dismissOverlays() {
+  const $$ = (s, r = document) => { const o = [...r.querySelectorAll(s)]; for (const h of r.querySelectorAll('*')) if (h.shadowRoot) o.push(...$$(s, h.shadowRoot)); return o; }; const $1 = (s) => $$(s)[0] || null; // also inside open shadow roots (LinkedIn's Easy Apply)
   const REJECT = /^(reject( all)?|decline( all)?|necessary only|only necessary|essential only|use necessary cookies only|refuse|رفض( الكل)?|الضرورية فقط|ملفات الضرورية فقط)$/i;
   const CLOSE = /^(×|✕|✖|x|close|dismiss|not now|no,? thanks|maybe later|skip|later|إغلاق|اغلاق|أغلق|ليس الآن|لاحقاً|لاحقا|لا شكراً|لا شكرا|تخطي)$/i;
   const NEVER = /accept|agree|allow|موافق|أوافق|قبول|اقبل|subscribe|اشترك|sign ?up|log ?in|apply|تقديم|submit|إرسال/i;
@@ -122,7 +128,7 @@ export function dismissOverlays() {
   const visible = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden'; };
   const label = (el) => (el.innerText || el.getAttribute('aria-label') || el.getAttribute('title') || '').replace(/\s+/g, ' ').trim();
   const closed = [];
-  const buttons = [...document.querySelectorAll('button, [role="button"], a[href="#"], a:not([href])')].filter(visible);
+  const buttons = [...$$('button, [role="button"], a[href="#"], a:not([href])')].filter(visible);
   for (const pass of [REJECT, CLOSE]) {
     for (const el of buttons) {
       const t = label(el);
@@ -143,13 +149,15 @@ export function dismissOverlays() {
 
 /** Scroll the page like a person looking for the rest of the form. */
 export function scrollPage(direction) {
+  const $$ = (s, r = document) => { const o = [...r.querySelectorAll(s)]; for (const h of r.querySelectorAll('*')) if (h.shadowRoot) o.push(...$$(s, h.shadowRoot)); return o; }; const $1 = (s) => $$(s)[0] || null; // also inside open shadow roots (LinkedIn's Easy Apply)
   window.scrollBy({ top: (direction === 'up' ? -1 : 1) * Math.round(innerHeight * 0.8), behavior: 'smooth' });
   return { y: scrollY };
 }
 
 /** Dev-mode stop: a lasting red outline + tag on the send button that was NOT pressed (doesn't block). */
 export function markStopButton(selector) {
-  const el = document.querySelector(selector);
+  const $$ = (s, r = document) => { const o = [...r.querySelectorAll(s)]; for (const h of r.querySelectorAll('*')) if (h.shadowRoot) o.push(...$$(s, h.shadowRoot)); return o; }; const $1 = (s) => $$(s)[0] || null; // also inside open shadow roots (LinkedIn's Easy Apply)
+  const el = $1(selector);
   if (!el) return false;
   el.scrollIntoView({ block: 'center', behavior: 'smooth' });
   el.style.outline = '3px dashed #ef4444';

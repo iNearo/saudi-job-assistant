@@ -4,6 +4,7 @@
 // Snapshot of the page for Claude: buttons, file inputs, blockers, short text.
 // (Form fields come from collectFormFields in form-fill.js.)
 export function snapshotPage() {
+  const $$ = (s, r = document) => { const o = [...r.querySelectorAll(s)]; for (const h of r.querySelectorAll('*')) if (h.shadowRoot) o.push(...$$(s, h.shadowRoot)); return o; }; const $1 = (s) => $$(s)[0] || null; // also inside open shadow roots (LinkedIn's Easy Apply)
   const clean = (s) => (s || '').replace(/\s+/g, ' ').trim();
   const visible = (el) => {
     const r = el.getBoundingClientRect();
@@ -13,14 +14,14 @@ export function snapshotPage() {
 
   // Number buttons afresh each time: ids left from an earlier snapshot would collide with the new
   // numbering (e.g. a confirm dialog's button getting the same id as an apply button behind it).
-  document.querySelectorAll('[data-sja-btn]').forEach((el) => el.removeAttribute('data-sja-btn'));
+  $$('[data-sja-btn]').forEach((el) => el.removeAttribute('data-sja-btn'));
   let b = 0;
   const buttons = [];
   // An open pop-up (LinkedIn's Easy Apply, a confirm box) comes first, the way a person looks at it —
   // otherwise its buttons can fall past the limit behind the page's own dozens of buttons.
   const BTN = 'button, input[type="submit"], input[type="button"], a[role="button"], a.btn, a[class*="button"], [role="button"]';
-  const openDialogs = [...document.querySelectorAll('[role="dialog"], [aria-modal="true"]')].filter(visible);
-  const ordered = [...new Set([...openDialogs.flatMap((d) => [...d.querySelectorAll(BTN)]), ...document.querySelectorAll(BTN)])];
+  const openDialogs = [...$$('[role="dialog"], [aria-modal="true"]')].filter(visible);
+  const ordered = [...new Set([...openDialogs.flatMap((d) => [...d.querySelectorAll(BTN)]), ...$$(BTN)])];
   for (const el of ordered) {
     if (!visible(el) || el.disabled) continue;
     const text = clean(el.innerText || el.value || el.getAttribute('aria-label'));
@@ -31,7 +32,7 @@ export function snapshotPage() {
     if (buttons.length >= 25) break;
   }
   // Plain links that lead to the profile / CV (sites ask to complete it before applying).
-  for (const el of document.querySelectorAll('a[href]')) {
+  for (const el of $$('a[href]')) {
     if (buttons.length >= 30) break;
     if (el.getAttribute('data-sja-btn') || !visible(el)) continue;
     const text = clean(el.innerText || el.getAttribute('aria-label'));
@@ -43,13 +44,13 @@ export function snapshotPage() {
 
   let f = 0;
   const fileInputs = [];
-  for (const el of document.querySelectorAll('input[type="file"]')) {
+  for (const el of $$('input[type="file"]')) {
     if (!el.getAttribute('data-sja-file')) el.setAttribute('data-sja-file', `u${++f}`);
     const label = clean(el.closest('label')?.innerText || el.getAttribute('aria-label') || el.name || el.parentElement?.innerText);
     fileInputs.push({ id: el.getAttribute('data-sja-file'), label: label.slice(0, 100), accept: el.accept || '', hasFile: el.files?.length > 0 });
   }
 
-  const passwordFields = [...document.querySelectorAll('input[type="password"]')].filter(visible);
+  const passwordFields = [...$$('input[type="password"]')].filter(visible);
   const hasPassword = passwordFields.length > 0;
   // Sign-up vs. login, judged on the password's own form (login pages often link to "Register"):
   // sign-up = two password boxes (password + confirm), or a register-type submit button,
@@ -67,7 +68,7 @@ export function snapshotPage() {
   const passwordsFilled = hasPassword && passwordFields.every((p) => p.value.length > 0);
   // A CAPTCHA the user must actually solve: a VISIBLE checkbox/challenge widget. Invisible reCAPTCHA
   // (v3 / size=invisible, used by many sites and ad scripts) and its corner badge don't count.
-  const hasCaptcha = [...document.querySelectorAll('iframe[src*="recaptcha"], iframe[src*="hcaptcha"], iframe[src*="turnstile"], iframe[src*="challenges.cloudflare"]')]
+  const hasCaptcha = [...$$('iframe[src*="recaptcha"], iframe[src*="hcaptcha"], iframe[src*="turnstile"], iframe[src*="challenges.cloudflare"]')]
     .some((f) => {
       const src = f.getAttribute('src') || '';
       if (/size=invisible/.test(src) || f.closest('.grecaptcha-badge')) return false;
@@ -82,8 +83,8 @@ export function snapshotPage() {
     title: document.title,
     // Main content only, trimmed: enough to read the step/question, not the whole site chrome.
     // Open dialogs first (confirmations, Easy Apply steps), then the main content.
-    text: clean([...document.querySelectorAll('[role="dialog"], [aria-modal="true"]')].filter(visible).map((d) => d.innerText).join('\n')
-      + '\n' + (document.querySelector('main, [role="main"]') || document.body)?.innerText).slice(0, 2500),
+    text: clean([...$$('[role="dialog"], [aria-modal="true"]')].filter(visible).map((d) => d.innerText).join('\n')
+      + '\n' + ($1('main, [role="main"]') || document.body)?.innerText).slice(0, 2500),
     buttons,
     fileInputs,
     hasPassword,
@@ -95,18 +96,19 @@ export function snapshotPage() {
 
 // Is the user signed in on this job board? true / false (null = can't tell).
 export async function loginState() {
+  const $$ = (s, r = document) => { const o = [...r.querySelectorAll(s)]; for (const h of r.querySelectorAll('*')) if (h.shadowRoot) o.push(...$$(s, h.shadowRoot)); return o; }; const $1 = (s) => $$(s)[0] || null; // also inside open shadow roots (LinkedIn's Easy Apply)
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await sleep(800); // let client-rendered headers appear
   const host = location.hostname;
   const visible = (el) => el.getClientRects().length > 0;
-  const texts = [...document.querySelectorAll('a, button')].filter(visible).map((e) => (e.innerText || '').trim());
-  const hrefs = [...document.querySelectorAll('a[href]')].filter(visible).map((a) => a.getAttribute('href'));
+  const texts = [...$$('a, button')].filter(visible).map((e) => (e.innerText || '').trim());
+  const hrefs = [...$$('a[href]')].filter(visible).map((a) => a.getAttribute('href'));
   if (/jadarat\.sa$/.test(host)) {
     // The header login is an icon; the reliable signal is the job cards' button ("سجل الدخول للتقديم"
     // when logged out), and the cards render a few seconds late. Wait for them before deciding.
     const LOGGED_OUT = /^(تسجيل دخول|تسجيل الدخول|سجل الدخول للتقديم|سجل الدخول)$/;
     for (let waited = 0; waited < 14000; waited += 500) {
-      const now = [...document.querySelectorAll('a, button')].filter(visible).map((e) => (e.innerText || '').trim());
+      const now = [...$$('a, button')].filter(visible).map((e) => (e.innerText || '').trim());
       if (now.some((t) => LOGGED_OUT.test(t))) return false;
       if (now.some((t) => t === 'التفاصيل')) return true; // cards are there and none asks to log in
       await sleep(500);
@@ -127,10 +129,11 @@ export async function loginState() {
 
 // Job postings linked from a search-results page on any job site: [{ id, url, title, company }].
 export async function collectJobLinks() {
+  const $$ = (s, r = document) => { const o = [...r.querySelectorAll(s)]; for (const h of r.querySelectorAll('*')) if (h.shadowRoot) o.push(...$$(s, h.shadowRoot)); return o; }; const $1 = (s) => $$(s)[0] || null; // also inside open shadow roots (LinkedIn's Easy Apply)
   // Client-rendered result lists: wait until the number of links stops growing (max ~3s).
   let prev = -1;
   for (let i = 0; i < 6; i++) {
-    const n = document.querySelectorAll('a[href]').length;
+    const n = $$('a[href]').length;
     if (n === prev && n > 20) break;
     prev = n;
     await new Promise((r) => setTimeout(r, 500));
@@ -140,7 +143,7 @@ export async function collectJobLinks() {
   const visible = (el) => el.getClientRects().length > 0;
   const seen = new Set();
   const out = [];
-  for (const a of document.querySelectorAll('a[href]')) {
+  for (const a of $$('a[href]')) {
     if (!visible(a) || !a.href.startsWith(location.origin)) continue;
     if (a.closest('header, nav, footer, [role="navigation"]')) continue; // site menus, not results
     const u = new URL(a.href);
@@ -162,7 +165,8 @@ export async function collectJobLinks() {
 // The site's own search box as a link template with {q} ('' if none / not a GET form).
 // Lets a user-added site be searched title by title even when its saved link is a plain listing.
 export function findSearchTemplate() {
-  const forms = [...document.querySelectorAll('form')].filter((f) => (f.getAttribute('method') || 'get').toLowerCase() === 'get');
+  const $$ = (s, r = document) => { const o = [...r.querySelectorAll(s)]; for (const h of r.querySelectorAll('*')) if (h.shadowRoot) o.push(...$$(s, h.shadowRoot)); return o; }; const $1 = (s) => $$(s)[0] || null; // also inside open shadow roots (LinkedIn's Easy Apply)
+  const forms = [...$$('form')].filter((f) => (f.getAttribute('method') || 'get').toLowerCase() === 'get');
   const form = forms.find((f) => f.matches('[role="search"]') || f.querySelector('input[type="search"]'))
     || forms.find((f) => f.querySelector('input[name="q"], input[name="query"], input[name="keyword"], input[name="keywords"], input[name="search"], input[name="s"]'));
   if (!form) return '';
@@ -179,11 +183,12 @@ export function findSearchTemplate() {
 
 // Link to the next page of search results on any site ('' if there is none).
 export function findNextPage() {
+  const $$ = (s, r = document) => { const o = [...r.querySelectorAll(s)]; for (const h of r.querySelectorAll('*')) if (h.shadowRoot) o.push(...$$(s, h.shadowRoot)); return o; }; const $1 = (s) => $$(s)[0] || null; // also inside open shadow roots (LinkedIn's Easy Apply)
   const visible = (el) => el.getClientRects().length > 0;
-  const rel = document.querySelector('a[rel="next"][href], link[rel="next"][href]');
+  const rel = $1('a[rel="next"][href], link[rel="next"][href]');
   if (rel) return rel.href;
   const NEXT = /^(next|next page|التالي|الصفحة التالية|›|»|>|→|←)$/i;
-  for (const a of document.querySelectorAll('a[href]')) {
+  for (const a of $$('a[href]')) {
     if (!visible(a) || !a.href.startsWith(location.origin) || a.href === location.href) continue;
     const label = `${(a.innerText || '').trim()}|${a.getAttribute('aria-label') || ''}|${a.title || ''}`;
     const [text, aria, title] = label.split('|');
@@ -194,10 +199,11 @@ export function findNextPage() {
 
 // Find the link to the signed-in user's own profile / CV page on this site ('' if none).
 export function findProfileLink() {
+  const $$ = (s, r = document) => { const o = [...r.querySelectorAll(s)]; for (const h of r.querySelectorAll('*')) if (h.shadowRoot) o.push(...$$(s, h.shadowRoot)); return o; }; const $1 = (s) => $$(s)[0] || null; // also inside open shadow roots (LinkedIn's Easy Apply)
   const TEXT = /(my ?profile|edit (my )?profile|my cv|my resume|view profile|الملف المهني|ملفي المهني|الملف الشخصي|ملفي الشخصي|ملفي|السيرة الذاتية|سيرتي الذاتية|سيرتي|بياناتي|حسابي)/i;
   const HREF = /(profile|\/cv\b|resume|myworkspace|personal|professional|career-?file|individual)/i;
   const BAD = /(log ?out|sign ?out|خروج|company|employer|\/jobs?\/|search)/i;
-  const scored = [...document.querySelectorAll('a[href]')]
+  const scored = [...$$('a[href]')]
     .filter((a) => a.href.startsWith(location.origin) && !BAD.test(`${a.pathname} ${a.textContent}`))
     .map((a) => {
       const words = `${a.textContent || ''} ${a.getAttribute('aria-label') || ''} ${a.title || ''}`;
@@ -211,10 +217,11 @@ export function findProfileLink() {
 // Sign-up: type the generated password into every visible password box (password + confirm).
 // Refuses unless the page is on the expected site.
 export function fillNewPassword(expectedSite, password) {
+  const $$ = (s, r = document) => { const o = [...r.querySelectorAll(s)]; for (const h of r.querySelectorAll('*')) if (h.shadowRoot) o.push(...$$(s, h.shadowRoot)); return o; }; const $1 = (s) => $$(s)[0] || null; // also inside open shadow roots (LinkedIn's Easy Apply)
   const host = location.hostname.toLowerCase();
   if (!(host === expectedSite || host.endsWith(`.${expectedSite}`))) return { ok: false, error: 'wrong-site' };
   const visible = (el) => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
-  const fields = [...document.querySelectorAll('input[type="password"]')].filter(visible);
+  const fields = [...$$('input[type="password"]')].filter(visible);
   for (const el of fields) {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, password);
     el.dispatchEvent(new Event('input', { bubbles: true }));
@@ -225,7 +232,8 @@ export function fillNewPassword(expectedSite, password) {
 }
 
 export function clickButton(id) {
-  const el = document.querySelector(`[data-sja-btn="${id}"]`);
+  const $$ = (s, r = document) => { const o = [...r.querySelectorAll(s)]; for (const h of r.querySelectorAll('*')) if (h.shadowRoot) o.push(...$$(s, h.shadowRoot)); return o; }; const $1 = (s) => $$(s)[0] || null; // also inside open shadow roots (LinkedIn's Easy Apply)
+  const el = $1(`[data-sja-btn="${id}"]`);
   if (!el) return { ok: false, error: 'الزر اختفى' };
   el.scrollIntoView({ block: 'center' });
   el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
@@ -237,10 +245,11 @@ export function clickButton(id) {
 // Types saved credentials (created earlier by fillNewPassword) into a login form and submits it.
 // Refuses to run unless the page is on the credential's own site.
 export function loginWithCredentials(expectedSite, username, password) {
+  const $$ = (s, r = document) => { const o = [...r.querySelectorAll(s)]; for (const h of r.querySelectorAll('*')) if (h.shadowRoot) o.push(...$$(s, h.shadowRoot)); return o; }; const $1 = (s) => $$(s)[0] || null; // also inside open shadow roots (LinkedIn's Easy Apply)
   const host = location.hostname.toLowerCase();
   if (!(host === expectedSite || host.endsWith(`.${expectedSite}`))) return { ok: false, error: 'wrong-site' };
   const visible = (el) => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
-  const pass = [...document.querySelectorAll('input[type="password"]')].find(visible);
+  const pass = [...$$('input[type="password"]')].find(visible);
   if (!pass) return { ok: false, error: 'no-password-field' };
   const scope = pass.form || pass.closest('form, [role="dialog"], main, body');
   const user = [...scope.querySelectorAll('input[type="email"], input[type="text"], input:not([type])')]
@@ -267,7 +276,8 @@ export function loginWithCredentials(expectedSite, username, password) {
 }
 
 export function uploadFile(id, base64, fileName) {
-  const el = document.querySelector(`[data-sja-file="${id}"]`);
+  const $$ = (s, r = document) => { const o = [...r.querySelectorAll(s)]; for (const h of r.querySelectorAll('*')) if (h.shadowRoot) o.push(...$$(s, h.shadowRoot)); return o; }; const $1 = (s) => $$(s)[0] || null; // also inside open shadow roots (LinkedIn's Easy Apply)
+  const el = $1(`[data-sja-file="${id}"]`);
   if (!el) return { ok: false, error: 'حقل الرفع اختفى' };
   const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
   const file = new File([bytes], fileName, { type: 'application/pdf' });

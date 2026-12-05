@@ -6,6 +6,7 @@
 // submit/apply/next buttons. The user always reviews and submits.
 
 export function collectFormFields() {
+  const $$ = (s, r = document) => { const o = [...r.querySelectorAll(s)]; for (const h of r.querySelectorAll('*')) if (h.shadowRoot) o.push(...$$(s, h.shadowRoot)); return o; }; const $1 = (s) => $$(s)[0] || null; // also inside open shadow roots (LinkedIn's Easy Apply)
   const ATTR = 'data-sja-id';
   const clean = (s) => (s || '').replace(/\s+/g, ' ').replace(/\*/g, '').trim();
   const visible = (el) => {
@@ -18,7 +19,7 @@ export function collectFormFields() {
   // Best human-readable label for an element.
   const labelOf = (el) => {
     if (el.id) {
-      const l = document.querySelector(`label[for="${CSS.escape(el.id)}"]`);
+      const l = $1(`label[for="${CSS.escape(el.id)}"]`);
       if (l && clean(l.innerText)) return clean(l.innerText);
     }
     const aria = el.getAttribute('aria-label');
@@ -60,7 +61,7 @@ export function collectFormFields() {
   };
 
   // Continue numbering after ids from earlier reads, so new fields never reuse an id.
-  let n = Math.max(0, ...[...document.querySelectorAll(`[${ATTR}]`)].map((e) => Number(e.getAttribute(ATTR).slice(1)) || 0));
+  let n = Math.max(0, ...[...$$(`[${ATTR}]`)].map((e) => Number(e.getAttribute(ATTR).slice(1)) || 0));
   const idFor = (el) => {
     if (!el.getAttribute(ATTR)) el.setAttribute(ATTR, `f${++n}`);
     return el.getAttribute(ATTR);
@@ -70,7 +71,7 @@ export function collectFormFields() {
   const skipTypes = new Set(['password', 'hidden', 'file', 'submit', 'button', 'reset', 'image']);
   const seenCombos = new Set();
 
-  for (const el of document.querySelectorAll('input, textarea, select, [role="combobox"], [aria-haspopup="listbox"]')) {
+  for (const el of $$('input, textarea, select, [role="combobox"], [aria-haspopup="listbox"]')) {
     const type = (el.getAttribute('type') || '').toLowerCase();
     if (skipTypes.has(type)) continue;
     if (/pass(word)?|otp|captcha/i.test(`${el.name} ${el.id} ${el.autocomplete}`)) continue;
@@ -122,6 +123,7 @@ export function collectFormFields() {
 
 // `changes`: [{ id, kind, value }] — value is a string; for checkbox/radio "true"/"false".
 export async function applyFormFill(changes) {
+  const $$ = (s, r = document) => { const o = [...r.querySelectorAll(s)]; for (const h of r.querySelectorAll('*')) if (h.shadowRoot) o.push(...$$(s, h.shadowRoot)); return o; }; const $1 = (s) => $$(s)[0] || null; // also inside open shadow roots (LinkedIn's Easy Apply)
   const ATTR = 'data-sja-id';
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const norm = (s) => (s || '').toLowerCase().replace(/\s+/g, ' ').trim();
@@ -143,7 +145,7 @@ export async function applyFormFill(changes) {
 
   const findOption = (value) => {
     const want = norm(value);
-    const opts = [...document.querySelectorAll('[role="option"], [role="listbox"] li, ul[class*="option"] li, li[class*="option"], div[class*="option"]')]
+    const opts = [...$$('[role="option"], [role="listbox"] li, ul[class*="option"] li, li[class*="option"], div[class*="option"]')]
       .filter((o) => o.offsetParent !== null && norm(o.innerText));
     return opts.find((o) => norm(o.innerText) === want)
       || opts.find((o) => norm(o.innerText).startsWith(want))
@@ -152,7 +154,7 @@ export async function applyFormFill(changes) {
 
   const results = [];
   for (const c of changes) {
-    const el = document.querySelector(`[${ATTR}="${c.id}"]`);
+    const el = $1(`[${ATTR}="${c.id}"]`);
     if (!el) { results.push({ id: c.id, ok: false, error: 'الحقل اختفى من الصفحة' }); continue; }
     // Let the user follow along: bring each field into view before filling it.
     el.scrollIntoView({ block: 'center' });
@@ -161,7 +163,7 @@ export async function applyFormFill(changes) {
       if (c.kind === 'checkbox' || c.kind === 'radio') {
         const want = c.value === 'true';
         if (el.checked !== want) {
-          const lbl = el.closest('label') || (el.id && document.querySelector(`label[for="${CSS.escape(el.id)}"]`));
+          const lbl = el.closest('label') || (el.id && $1(`label[for="${CSS.escape(el.id)}"]`));
           clickLike(lbl || el);
           await sleep(50);
           if (el.checked !== want) clickLike(el);
