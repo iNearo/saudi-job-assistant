@@ -720,6 +720,10 @@ export function createAutopilot(emitToPanel) {
           pageBar(`أعبّي ${changes.length} حقول…`);
           await onPage(pointAtFields, [changes.map((c) => `[data-sja-id="${c.id}"]`)]).catch(() => {});
           const res = await onPage(applyFormFill, [changes]);
+          const failed = (res || []).filter((r) => !r.ok);
+          if (dryRun && failed.length) { // dev: which fields didn't take, and why (kind, label, error)
+            debugLog('run', { type: 'fill-failed', url: snapshot.url, failed: failed.map((r) => ({ ...r, kind: byId.get(r.id)?.kind, label: byId.get(r.id)?.label })) });
+          }
           out.push(`عبّيت ${(res || []).filter((r) => r.ok).length}/${changes.length} حقول`);
         }
         if (s.uploadCvTo && policy.pdf) {
