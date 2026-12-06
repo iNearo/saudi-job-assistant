@@ -303,13 +303,13 @@ export function scrollPage(direction) {
 }
 
 /** Dev-mode stop: a lasting red outline + tag on the send button that was NOT pressed (doesn't block). */
-export function markStopButton(selector) {
+export function markStopButton(selector, tip = 'تجربة: هنا وقفت الأداة وما ضغطت') {
   const $$ = (s, r = document) => { const o = [...r.querySelectorAll(s)]; for (const h of r.querySelectorAll('*')) if (h.shadowRoot) o.push(...$$(s, h.shadowRoot)); return o; }; const $1 = (s) => $$(s)[0] || null; // also inside open shadow roots (LinkedIn's Easy Apply)
   const el = $1(selector);
   if (!el) return false;
   el.scrollIntoView({ block: 'center', behavior: 'smooth' });
   el.style.outline = '3px dashed #ef4444';
   el.style.outlineOffset = '4px';
-  el.setAttribute('title', 'تجربة: هنا وقفت الأداة وما ضغطت');
+  el.setAttribute('title', tip);
   return true;
 }

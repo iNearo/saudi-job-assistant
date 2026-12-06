@@ -12,6 +12,32 @@ export function snapshotPage() {
     return el.getClientRects().length > 0 && (r.width > 0 || r.height > 0) && st.visibility !== 'hidden' && st.display !== 'none';
   };
 
+  // Text a person can't see (see-through, tiny, off-screen, same colour as the page) but a model
+  // would read: an ad can hide instructions for AI tools there. Left out of what we read.
+  const hiddenTexts = (root) => {
+    const out = [];
+    if (!root) return out;
+    const W = document.documentElement.scrollWidth;
+    const opaque = (c) => c && c !== 'transparent' && !/rgba\(.*,\s*0\)$/.test(c);
+    const bgOf = (el) => { for (let e = el; e; e = e.parentElement) { const s = getComputedStyle(e); if (s.backgroundImage !== 'none') return ''; if (opaque(s.backgroundColor)) return s.backgroundColor; } return 'rgb(255, 255, 255)'; }; // '' = a picture behind: can't tell
+    for (const el of root.querySelectorAll('*')) {
+      if (out.length >= 40) break;
+      if (/^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE|SVG|OPTION)$/i.test(el.tagName)) continue;
+      const own = [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join(' ').replace(/\s+/g, ' ').trim();
+      if (own.length < 25) continue;
+      if (el.checkVisibility && !el.checkVisibility()) continue; // display:none — never read anyway
+      const st = getComputedStyle(el);
+      const r = el.getBoundingClientRect();
+      const seeThrough = el.checkVisibility && !el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+      const tiny = parseFloat(st.fontSize) < 4 || ((r.width <= 2 || r.height <= 2) && st.overflow !== 'visible');
+      const away = r.right + scrollX < 0 || r.bottom + scrollY < 0 || r.left + scrollX > W + 50;
+      const blank = !opaque(st.color) || st.color === bgOf(el);
+      if (seeThrough || tiny || away || blank) out.push(own);
+    }
+    return out;
+  };
+  const stripHidden = (text, list) => list.reduce((t, h) => t.replace(new RegExp(h.split(' ').map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s+'), 'g'), ''), text);
+
   // Number buttons afresh each time: ids left from an earlier snapshot would collide with the new
   // numbering (e.g. a confirm dialog's button getting the same id as an apply button behind it).
   $$('[data-sja-btn]').forEach((el) => el.removeAttribute('data-sja-btn'));
@@ -94,8 +120,8 @@ export function snapshotPage() {
     title: document.title,
     // Main content only, trimmed: enough to read the step/question, not the whole site chrome.
     // Open dialogs first (confirmations, Easy Apply steps), then the main content.
-    text: clean([...$$('[role="dialog"], [aria-modal="true"]')].filter(visible).map((d) => d.innerText).join('\n')
-      + '\n' + ($1('main, [role="main"]') || document.body)?.innerText).slice(0, 2500),
+    text: clean(stripHidden([...$$('[role="dialog"], [aria-modal="true"]')].filter(visible).map((d) => d.innerText).join('\n')
+      + '\n' + ($1('main, [role="main"]') || document.body)?.innerText, hiddenTexts(document.body))).slice(0, 2500),
     buttons,
     fileInputs,
     hasPassword,

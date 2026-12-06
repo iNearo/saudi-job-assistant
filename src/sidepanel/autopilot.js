@@ -13,7 +13,8 @@ import { getSearchProfile, getProfile, getCachedAnalysis, getRunPlan, addAnswers
 import { recordApplication, getApplications, alreadyApplied, rememberSkip, recentlySkipped } from '../lib/applications.js';
 import { buildResumePdf, resumeFileName } from '../lib/resume-pdf.js';
 import { readJobPage } from '../content/adapters/generic.js';
-import { collectFormFields, applyFormFill } from '../content/form-fill.js';
+import { collectFormFields, applyFormFill, markFieldStates } from '../content/form-fill.js';
+import { optionAlternatives } from '../lib/option-match.js';
 import { snapshotPage, clickButton, clickSignupLink, uploadFile, loginWithCredentials, fillNewPassword, loginState, findProfileLink, collectJobLinks, findNextPage, findSearchTemplate } from '../content/page-agent.js';
 import { getCredential, saveCredential, deleteCredential, generatePassword, siteKey } from '../lib/vault.js';
 import { MIN_APPLY_SCORE } from '../lib/fit.js';
@@ -520,6 +521,15 @@ export function createAutopilot(emitToPanel) {
   // policy: { siteId, startUrl, pdf, allowSignup, userSubmits, boardName }
   async function applyLoop(job, analysis, policy) {
     const profile = await getProfile();
+    // The ad hides text or talks to AI tools (posting-guard.js): apply, but without sensitive details.
+    if (analysis?.suspicious && !job.limited) {
+      job.limited = true;
+      log('step', `${job.title}: الإعلان فيه نص مخفي أو تعليمات موجّهة للذكاء الاصطناعي — تجاهلتها، وبقدّم بدون معلومات حساسة`, { url: job.url });
+      debugLog('run', { type: 'suspicious-posting', job: job.url, ...analysis.suspicious });
+    }
+    const filledIds = new Set(); // fields this tool filled on the current page (blue)
+    let trapIds = []; // questions about using AI (red): the user answers them
+    const paintFields = () => onPage(markFieldStates, [{ filled: [...filledIds], traps: trapIds }]).catch(() => null);
     stepper('fill', 'active');
     const history = policy.firstStep ? [{ step: 0, did: policy.firstStep }] : [];
     let loginTried = false;
@@ -582,6 +592,7 @@ export function createAutopilot(emitToPanel) {
           if (await tryRecover('الضغط ما غيّر شي في الصفحة')) { lastSig = ''; lastClicked = false; continue; }
         }
       }
+      if (sig !== lastSig) filledIds.clear(); // a new page: its own colours
       lastSig = sig;
       lastClicked = false;
       const host = new URL(snapshot.url).hostname;
@@ -707,6 +718,7 @@ export function createAutopilot(emitToPanel) {
         strong,
       });
       checkStop();
+      trapIds = s.aiTraps || [];
 
       // Before bothering the user, let the strong model try the same page once.
       if (s.status === 'needs_user' && s.routed && !s.forced && !strong) {
@@ -763,7 +775,12 @@ export function createAutopilot(emitToPanel) {
         const out = [];
         if (s.fills?.length) {
           const byId = new Map((form?.fields || []).map((f) => [f.id, f]));
-          const changes = s.fills.map((f) => ({ id: f.id, kind: byId.get(f.id)?.kind || 'text', value: f.value }));
+          // alts: the same answer in other words, for lists that word it differently ("ذكر" / "Male").
+          const changes = s.fills.map((f) => {
+            const kind = byId.get(f.id)?.kind || 'text';
+            const alts = kind === 'checkbox' || kind === 'radio' ? [] : optionAlternatives(f.value).slice(1);
+            return { id: f.id, kind, value: f.value, ...(alts.length ? { alts } : {}) };
+          });
           pageBar(`أعبّي ${changes.length} حقول…`);
           await onPage(pointAtFields, [changes.map((c) => `[data-sja-id="${c.id}"]`)]).catch(() => {});
           const res = await onPage(applyFormFill, [changes]);
@@ -772,7 +789,9 @@ export function createAutopilot(emitToPanel) {
             debugLog('run', { type: 'fill-failed', url: snapshot.url, failed: failed.map((r) => ({ ...r, kind: byId.get(r.id)?.kind, label: byId.get(r.id)?.label })) });
           }
           out.push(`عبّيت ${(res || []).filter((r) => r.ok).length}/${changes.length} حقول`);
+          for (const r of res || []) if (r.ok) filledIds.add(r.id);
         }
+        await paintFields();
         if (s.uploadCvTo && policy.pdf) {
           const r = await onPage(uploadFile, [s.uploadCvTo, policy.pdf.base64, policy.pdf.name]);
           out.push(r?.ok ? 'رفعت السيرة المفصّلة' : 'فشل رفع السيرة');
@@ -807,6 +826,7 @@ export function createAutopilot(emitToPanel) {
       }
       if (s.status === 'needs_user') {
         const before = new Map((form?.fields || []).map((f) => [f.id, f]));
+        await paintFields();
         const a = await needUser(s.message, job);
         if (a === 'skip') return skipJob(job, s.message);
         await rememberAnswers(before);
@@ -859,14 +879,21 @@ ${(snapshot.text || '').slice(0, 600)}`);
         // application is only sent by the last page's Submit (judged by the button: a progress bar listing
         // "Review" is on every Workday page).
         const nextPage = policy.allowSignup && /^\s*(save (and|&) continue|save (and|&) next|continue|next|التالي|حفظ ومتابعة|حفظ والتالي|متابعة)\s*$/i.test(text);
-        if (dryRun && ((SENDS_OR_SAVES.test(text) && !opensForm && !createsAccount && !nextPage) || confirmsSending)) {
+        const wouldSend = (SENDS_OR_SAVES.test(text) && !opensForm && !createsAccount && !nextPage) || confirmsSending;
+        if (dryRun && wouldSend) {
           await onPage(markStopButton, [`[data-sja-btn="${s.clickButton}"]`]).catch(() => {}); // show which button it would press
           return dryStop(job, `زر "${text}"`, history, snapshot.url);
         }
-        if (policy.userSubmits && FINAL_SUBMIT.test(text.trim())) {
+        // "Review before sending" (run plan): every application stops at its send button for the user —
+        // the form is coloured (blue = filled, yellow = needs you, red = answer it yourself).
+        // Saving a profile or making an account isn't sending: those go on.
+        const reviewSend = plan?.reviewBeforeSend && wouldSend && !/save|حفظ|احفظ|register|sign ?up|create (an )?account|تسجيل|إنشاء حساب/i.test(text);
+        if ((policy.userSubmits && FINAL_SUBMIT.test(text.trim())) || reviewSend) {
           stepper('fill', 'done');
           stepper('submit', 'active');
-          const a = await needUser(`كل شي جاهز — راجع الطلب واضغط "${text}" بنفسك، وبعدها اضغط كمّلت ✓`, job);
+          await paintFields();
+          await onPage(markStopButton, [`[data-sja-btn="${s.clickButton}"]`, 'راجع الطلب واضغط هنا بنفسك']).catch(() => {});
+          const a = await needUser(`كل شي جاهز — راجع الطلب (الأزرق عبّيناه، الأصفر يحتاجك، الأحمر جاوبه بنفسك) واضغط "${text}" بنفسك، وبعدها اضغط كمّلت ✓`, job);
           if (a === 'skip') return skipJob(job, 'ما أرسلته');
           stepper('submit', 'done');
           await markApplied(policy.siteId, job, analysis.score);
@@ -1526,7 +1553,7 @@ ${(snapshot.text || '').slice(0, 600)}`);
             await openInWorkTab(job.url);
             const page = await onPage(readJobPage);
             let analysis = await getCachedAnalysis(job.url);
-            if (!analysis) analysis = (await send({ type: 'analyzeJob', job: { url: job.url, title: job.title, text: page?.text || '' } })).analysis;
+            if (!analysis) analysis = (await send({ type: 'analyzeJob', job: { url: job.url, title: job.title, text: page?.text || '', hidden: page?.hidden || 0 } })).analysis;
             checkStop();
             if (!verdictOk(job, analysis)) { stepper('analyze', 'skip', `${analysis.score}%`); continue; }
             stepper('analyze', 'done', `${analysis.score}%`);
@@ -1617,7 +1644,7 @@ ${(snapshot.text || '').slice(0, 600)}`);
         try {
           await openInWorkTab(job.url);
           const page = await onPage(readJobPage);
-          const { analysis } = await send({ type: 'analyzeJob', job: { url: job.url, title: job.title, text: page?.text || '' } });
+          const { analysis } = await send({ type: 'analyzeJob', job: { url: job.url, title: job.title, text: page?.text || '', hidden: page?.hidden || 0 } });
           checkStop();
           if (!verdictOk(job, analysis)) { stepper('analyze', 'skip', `${analysis.score}%`); continue; }
           job.title = analysis.job?.title || job.title;
@@ -1743,7 +1770,7 @@ ${(snapshot.text || '').slice(0, 600)}`);
     const job = { id: url, url, title: page?.title || tab.title || '', company: '', site: siteId };
     emit({ type: 'job', job });
     stepper('analyze', 'active');
-    const { analysis } = await send({ type: 'analyzeJob', job: { url, title: job.title, text } });
+    const { analysis } = await send({ type: 'analyzeJob', job: { url, title: job.title, text, hidden: page?.hidden || 0 } });
     checkStop();
     job.title = analysis.job?.title || job.title;
     job.company = analysis.job?.company || '';
@@ -1810,7 +1837,7 @@ ${(snapshot.text || '').slice(0, 600)}`);
         try {
           await openInWorkTab(item.applyUrl);
           const page = await onPage(readJobPage);
-          const { analysis } = await send({ type: 'analyzeJob', job: { url: item.applyUrl, title: item.title, text: page?.text || '' } });
+          const { analysis } = await send({ type: 'analyzeJob', job: { url: item.applyUrl, title: item.title, text: page?.text || '', hidden: page?.hidden || 0 } });
           checkStop();
           if (!verdictOk(job, analysis)) { stepper('analyze', 'skip', `${analysis.score}%`); continue; }
           stepper('analyze', 'done', `${analysis.score}%`);

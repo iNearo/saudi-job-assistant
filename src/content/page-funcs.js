@@ -2,7 +2,7 @@
 // chrome.scripting; the built-in simulator is an extension page (no injection allowed there),
 // so it imports this same table and runs them itself (see src/sandbox/sandbox.js).
 import { snapshotPage, clickButton, uploadFile, loginState, findProfileLink, collectJobLinks, findNextPage, findSearchTemplate } from './page-agent.js';
-import { collectFormFields, applyFormFill } from './form-fill.js';
+import { collectFormFields, applyFormFill, markFieldStates } from './form-fill.js';
 import { readJobPage } from './adapters/generic.js';
 import { showActivity, highlightTarget, scrollToMain, markButtons, pageHtml, dismissOverlays, scrollPage, markStopButton } from './activity-overlay.js';
 
@@ -29,7 +29,7 @@ export function sandboxOpenApply(id) {
 
 export const PAGE_FUNCS = {
   snapshotPage, clickButton, uploadFile, loginState, findProfileLink, collectJobLinks, findNextPage, findSearchTemplate,
-  collectFormFields, applyFormFill, readJobPage, showActivity, highlightTarget, scrollToMain, markButtons, pageHtml, dismissOverlays, scrollPage, markStopButton, sandboxJobs, sandboxOpenApply,
+  collectFormFields, applyFormFill, markFieldStates, readJobPage, showActivity, highlightTarget, scrollToMain, markButtons, pageHtml, dismissOverlays, scrollPage, markStopButton, sandboxJobs, sandboxOpenApply,
 };
 
 export const pageFuncName = (func) => Object.keys(PAGE_FUNCS).find((k) => PAGE_FUNCS[k] === func) || '';
