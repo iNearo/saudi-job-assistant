@@ -1689,6 +1689,7 @@ ${(snapshot.text || '').slice(0, 600)}`);
       if (tpl) { searchUrl = tpl; log('step', `${site.name}: بستخدم خانة البحث في الموقع، وأبحث مسمّى مسمّى`); }
     }
     const titles = [...new Set([...(searchProfile.targetTitlesAr || []), ...(searchProfile.targetTitlesEn || [])])];
+    let staleQueries = 0;
     // Titles first; then (for a listing link) browse the general listing too — its titles are screened.
     const queries = searchUrl.includes('{q}') ? [...titles, ...(searchUrl !== site.searchUrl ? [null] : [])] : [null];
     // Like a person: one title, page 1, page 2 (the site's own "next" link), ... then the next title.
@@ -1706,6 +1707,9 @@ ${(snapshot.text || '').slice(0, 600)}`);
       if (pageNo > 1 && !jobs.some((j) => !seen.has(j.id))) break; // the same results again = past the last page
       const fresh = await freshJobs(site.id, jobs, isExcluded, seen);
       log('step', `${site.name}: ${q ? `"${q}" ` : ''}صفحة ${pageNo} — ${jobs.length} وظيفة، ${fresh.length} جديدة`);
+      // Searches that keep bringing back nothing new (the site's search doesn't really search): stop, don't go through every title.
+      if (pageNo === 1) staleQueries = fresh.length ? 0 : staleQueries + 1;
+      if (staleQueries >= 4) { log('step', `${site.name}: آخر 4 بحوث ما جابت شي جديد — خلصت اللي في الموقع`); return applied; }
       const keep = await screen(fresh);
 
       for (const job of keep) {
