@@ -18,6 +18,10 @@ const $ = (id) => document.getElementById(id);
 const SITE_LABELS = { bayt: 'Bayt', jadarat: 'جدارات', linkedin: 'LinkedIn', company: 'موقع شركة', sandbox: 'المحاكي' };
 const VERDICT_LABELS ={ apply: 'قدّم ✓', maybe: 'مناسبة مع فجوات — قدّم', skip: 'لا تقدّم' };
 
+const openResults = () => chrome.tabs.create({ url: chrome.runtime.getURL('results/results.html') });
+$('btn-results').addEventListener('click', openResults);
+$('btn-results-done').addEventListener('click', openResults);
+
 $('open-options').addEventListener('click', (e) => {
   e.preventDefault();
   chrome.runtime.openOptionsPage();
