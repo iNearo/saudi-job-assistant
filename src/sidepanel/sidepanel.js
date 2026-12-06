@@ -64,7 +64,7 @@ async function refreshSetup() {
   $('plan-line').textContent = on.map((s) => `${s.name || SITE_LABELS[s.id] || s.id} ${s.quota}`).join(' · ')
     + (plan.companySites !== false ? ' · + مواقع الشركات' : '') + ` — المجموع ${on.reduce((a, s) => a + s.quota, 0)}`;
   const done = await appliedToday();
-  $('today').textContent = `قدّمت اليوم ${done}`;
+  $('today-num').textContent = done;
 }
 
 // ---------- current tab ----------
