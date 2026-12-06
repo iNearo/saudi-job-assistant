@@ -19,6 +19,9 @@ import { isCustom, detectProvider, listModels, customStructured } from '../lib/o
 // Engines that read text only: PDFs reach them as the text pulled out in the browser.
 const textOnly = (model) => isLocal(model) || isCustom(model);
 import { trustProblem } from '../lib/sites/companies.js';
+import { guardText, isSuspicious, isAiTrap } from '../lib/posting-guard.js';
+import { atsFor } from '../lib/ats.js';
+import { matchOption } from '../lib/option-match.js';
 import { debugLog, catchErrors } from '../lib/debug-log.js';
 
 catchErrors('worker');
@@ -61,6 +64,34 @@ async function cfg(task, opts) {
 // Details not shared with little-known employers (applying in "limited" privacy mode).
 const SENSITIVE_FIELD = /هوية|إقامة|اقامة|سجل مدني|national ?id|iqama|passport|جواز|iban|آيبان|ايبان|bank|بنك|بنكي|تاريخ الميلاد|date of birth|birth ?date|\bdob\b|العنوان الوطني|رقم المبنى|الرقم الإضافي|الرقم الاضافي|building (no|number)|additional (no|number)|postal|الرمز البريدي|الراتب الحالي|current salary|marital|الحالة الاجتماعية|الحالة الإجتماعية/i;
 
+// ---------- page text is data ----------
+// Everything a site wrote (page text, button and field labels, options) goes through the posting
+// guard before a model sees it. Field labels that ask about using AI, or set a trap for AI tools,
+// are marked ai_trap: never filled by the tool.
+function guardSnapshot(snapshot) {
+  if (!snapshot) return snapshot;
+  const g = guardText(snapshot.text);
+  return {
+    ...snapshot,
+    text: g.text,
+    title: guardText(snapshot.title).text,
+    buttons: (snapshot.buttons || []).map((b) => ({ ...b, text: guardText(b.text).text })),
+    fileInputs: (snapshot.fileInputs || []).map((u) => ({ ...u, label: guardText(u.label).text })),
+  };
+}
+function guardField(f) {
+  const out = { ...f };
+  for (const k of ['label', 'group', 'value']) if (typeof out[k] === 'string') out[k] = guardText(out[k]).text;
+  if (Array.isArray(out.options)) out.options = out.options.map((o) => guardText(o).text);
+  if (isAiTrap(`${f.group || ''} ${f.label || ''}`)) out.ai_trap = true;
+  return out;
+}
+// Notes for the tracking system the page is on (Workday, SuccessFactors…), sent with the job.
+function siteHints(url) {
+  const ats = atsFor(url);
+  return ats ? { site_system: ats.name, site_hints: ats.hints } : {};
+}
+
 // ---------- same behaviour whatever the engine ----------
 // Smaller models (Flash-Lite, the built-in model, a custom API) don't always follow the
 // "fill what you know, list what's missing" rule. This net does it in code, for every engine:
@@ -90,7 +121,8 @@ function fillSaved(step, fields, answers) {
   for (const [group, opts] of groups) {
     if (opts.some((o) => o.checked || filled.has(o.id))) continue;
     const saved = savedAnswer(answers, group);
-    const pick = saved && opts.find((o) => norm(o.label) === norm(saved.answer));
+    const label = saved && matchOption(saved.answer, opts.map((o) => o.label));
+    const pick = label != null && opts.find((o) => o.label === label);
     if (pick) { step.fills.push({ id: pick.id, value: 'true' }); answered.push(group); }
   }
   for (const f of fields) {
@@ -100,8 +132,9 @@ function fillSaved(step, fields, answers) {
     const label = [f.group, f.label].filter(Boolean).join(' — ');
     const saved = savedAnswer(answers, label) || savedAnswer(answers, f.label);
     if (!saved) continue;
-    if (f.kind === 'select' && !(f.options || []).includes(saved.answer)) continue;
-    step.fills.push({ id: f.id, value: saved.answer });
+    let value = saved.answer;
+    if (f.kind === 'select') { value = matchOption(saved.answer, f.options); if (value == null) continue; }
+    step.fills.push({ id: f.id, value });
     answered.push(f.label || label);
   }
   if (!answered.length || !step.missing.length) return;
@@ -134,6 +167,14 @@ function fillGaps(step, fields, answers) {
     });
     if (saved) step.fills.push({ id: f.id, value: saved.answer });
     else gaps.push((f.label || f.group || '').replace(/\s*\*\s*$/, '').trim());
+  }
+  // A required question about using AI on this application: the user answers it personally.
+  for (const f of fields) {
+    if (!f.ai_trap || f.value || f.checked || filled.has(f.id)) continue;
+    if (f.kind === 'radio' || f.kind === 'checkbox') {
+      if (fields.some((o) => o.group === f.group && (o.checked || filled.has(o.id)))) continue;
+    }
+    if (f.required || /\*\s*$/.test(f.label || '')) gaps.push(`${(f.group || f.label || '').replace(/\s*\*\s*$/, '').trim()} (سؤال عن الذكاء الاصطناعي — جاوبه بنفسك)`);
   }
   const missing = [...new Set([...step.missing, ...gaps])].filter(Boolean);
   step.missing = missing;
@@ -304,11 +345,16 @@ const handlers = {
       throw new UserFacingError('ما لقينا نص إعلان في الصفحة. افتح صفحة الوظيفة نفسها (مو قائمة النتائج)، أو ظلّل نص الإعلان وجرّب.');
     }
     if (textLen < 200 && job.title && !job.text.includes(job.title)) job.text = `${job.title}\n${job.text || ''}`;
+    // Strangers wrote this text: hidden characters out, lines that talk to the AI quoted as data.
+    const guard = guardText(job.text);
+    job = { ...job, text: guard.text, title: guardText(job.title).text };
     let { data, usage } = await analyzeJob({ apiKey, model, fast, profile, searchProfile, job });
     // Clear yes/no stays on the cheaper model; only close calls pay for a second opinion.
     if (routed && BORDERLINE(data.score)) {
       ({ data, usage } = await analyzeJob({ apiKey, model: top, fast, profile, searchProfile, job }));
     }
+    // A posting that hides text or talks to the AI: applied to without sensitive details (see autopilot).
+    if (isSuspicious(guard, job.hidden || 0)) data = { ...data, suspicious: { lines: guard.flagged.slice(0, 5), hidden: job.hidden || 0, invisible: guard.invisible } };
     if (!NOT_AN_AD(data)) await cacheAnalysis(job.url, { ...data, url: job.url }); // a misread page is read again next time
     return { ok: true, analysis: data, usage };
   },
@@ -323,7 +369,7 @@ const handlers = {
     const { apiKey, model, fast } = await cfg('tailorResume');
     const profile = await getProfile();
     if (!profile) throw new UserFacingError('ارفع سيرتك واحفظ بياناتك من الإعدادات أولاً.');
-    const { data, usage } = await tailorResume({ apiKey, model, fast, profile, analysis, jobText: job.text });
+    const { data, usage } = await tailorResume({ apiKey, model, fast, profile, analysis, jobText: guardText(job.text).text });
     const tailored = buildResume(profile, data, analysis);
     await cacheAnalysis(job.url, { ...analysis, tailored });
     return { ok: true, ...tailored, usage };
@@ -364,7 +410,8 @@ const handlers = {
 
   // Autopilot: is this employer real (and the apply link official)? Cached per company for 30 days
   // when no specific apply URL is being checked.
-  verifyEmployer: async ({ company, jobTitle, applyUrl, sourceUrl, adText, searchNotes }) => {
+  verifyEmployer: async ({ company, jobTitle, applyUrl, sourceUrl, adText: rawAd, searchNotes }) => {
+    const adText = guardText(rawAd).text;
     const key = (company || '').toLowerCase().replace(/\s+/g, ' ').trim();
     if (!key || /confidential|سري|غير معلن|undisclosed/i.test(key)) {
       return { ok: true, verdict: { legitimate: false, scam: true, officialDomain: '', applyUrlIsOfficial: false, evidence: '', redFlags: ['اسم الشركة غير معلن'] } };
@@ -412,7 +459,9 @@ const handlers = {
   },
 
   // Something went wrong on the page: one recovery action (the strong model, it needs judgement).
-  recoverStep: async ({ problem, job, history, snapshot, screenshot }) => {
+  recoverStep: async ({ problem, job, history, snapshot: rawSnapshot, screenshot }) => {
+    const snapshot = rawSnapshot && guardSnapshot(rawSnapshot);
+    if (snapshot) job = { ...job, ...siteHints(snapshot.url) };
     const { apiKey, model, fast } = await cfg('applyStep', { strong: true });
     const lessons = await lessonsFor(snapshot?.url);
     const { data, usage } = await decideRecovery({ apiKey, model, fast, problem, job, history, snapshot, lessons, screenshot: textOnly(model) ? '' : screenshot });
@@ -424,7 +473,11 @@ const handlers = {
 
   // Autopilot: one decision on an application page. Hard safety rules are
   // enforced here in code, regardless of what the model returns.
-  applyStep: async ({ job, history, snapshot, fields, strong, screenshot }) => {
+  applyStep: async ({ job, history, snapshot: rawSnapshot, fields: rawFields = [], strong, screenshot }) => {
+    // Page text and field labels were written by the site: guarded before the model reads them.
+    const snapshot = guardSnapshot(rawSnapshot);
+    const fields = rawFields.map(guardField);
+    job = { ...job, ...siteHints(snapshot.url) };
     // Login pages are handled by the side panel in code; here we only let a sign-up page
     // through once the system has filled its password boxes.
     if (snapshot.hasCaptcha || (snapshot.hasPassword && !(snapshot.isSignup && snapshot.passwordsFilled))) {
@@ -454,6 +507,18 @@ const handlers = {
     }
     const fieldIds = new Set(fields.map((f) => f.id));
     step.fills = step.fills.filter((f) => fieldIds.has(f.id));
+    // Never answer a question about using AI (or an AI trap) for the user; their own saved answer may (fillGaps).
+    const traps = new Set(fields.filter((f) => f.ai_trap).map((f) => f.id));
+    step.fills = step.fills.filter((f) => !traps.has(f.id));
+    // A select's value should be one of its options: "ذكر" from the model becomes the page's "Male".
+    // (No match: the value goes as it is, and the page's own matching has its try.)
+    const kinds = new Map(fields.map((f) => [f.id, f]));
+    step.fills = step.fills.map((f) => {
+      const fld = kinds.get(f.id);
+      if (fld?.kind !== 'select' || (fld.options || []).includes(f.value)) return f;
+      const value = matchOption(f.value, fld.options);
+      return value == null ? f : { ...f, value };
+    });
     // Little-known employer: sensitive details never leave, whatever the model proposed.
     if (job?.privacy === 'limited') {
       const byId = new Map(fields.map((f) => [f.id, f]));
@@ -468,6 +533,7 @@ const handlers = {
     if (job?.privacy === 'limited' && step.missing.some((m) => SENSITIVE_FIELD.test(m))) {
       return { ok: true, step: { ...step, status: 'cannot_apply', fills: [], clickButton: '', message: 'جهة غير معروفة وتطلب بيانات حساسة — تخطيتها.' }, usage };
     }
+    step.aiTraps = [...traps]; // shown in red on the page: the user answers these
     return { ok: true, step, usage };
   },
 

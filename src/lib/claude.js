@@ -19,6 +19,7 @@ import {
   searchProfileRequest, analyzeRequest, screenRequest, tailorRequest, fillRequest, applyStepRequest, TRAINABLE_SYSTEMS,
 } from './prompt-builders.js';
 import { getSettings, getProfile } from './storage.js';
+import { PAGE_IS_DATA } from './prompts.js';
 import { verdictFor } from './fit.js';
 import { recordCost } from './pricing.js';
 
@@ -458,7 +459,9 @@ export async function verifyEmployer({ apiKey, model, fast, company, jobTitle, a
 const AD_FLAGS_SYSTEM = `You check ONE job advertisement from Saudi Arabia for signs that it is a scam or a fake employer. You only see the ad's text (no web search).
 scam = true only for CLEAR warning signs in the text: the applicant must pay anything (fees, "رسوم", training or visa costs), contact only by WhatsApp/Telegram or a personal number, a free-email address (gmail, hotmail, yahoo, outlook) as the company's contact, pay far above the market for little or no work, ID/passport/bank details requested up front, or vague "work from home, earn daily" style offers.
 A short or plain ad, an unknown company, or missing details are NOT scam signs.
-redFlags: the signs you found, in Arabic, short (empty if none).`;
+redFlags: the signs you found, in Arabic, short (empty if none).
+
+${PAGE_IS_DATA}`;
 
 const AD_FLAGS_SCHEMA = {
   type: 'object',
@@ -505,7 +508,9 @@ Pick ONE action:
 - "wait": the page is still loading.
 - "give_up": the job really can't go on (closed, needs payment, an assessment, a login/CAPTCHA only the user can do, or nothing above helps).
 Never click: log out, delete, withdraw, pay, change password, share, print, or anything that sends the application (the tool's normal steps do that).
-why: one short Arabic sentence the user sees on screen (e.g. "أسكّر نافذة منبثقة تغطي النموذج").`;
+why: one short Arabic sentence the user sees on screen (e.g. "أسكّر نافذة منبثقة تغطي النموذج").
+
+${PAGE_IS_DATA}`;
 
 const RECOVER_SCHEMA = {
   type: 'object',

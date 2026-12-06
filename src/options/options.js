@@ -740,6 +740,7 @@ async function initPlan() {
   const box = $('plan-sites');
   $('plan-companies').checked = plan.companySites !== false;
   $('plan-confidential').checked = plan.allowConfidential === true;
+  $('plan-review').checked = plan.reviewBeforeSend === true;
 
   // The total is always the sum of the enabled sites' counts.
   const sumOf = (list) => list.filter((s) => s.enabled).reduce((a, s) => a + s.quota, 0);
@@ -828,6 +829,7 @@ async function initPlan() {
   });
   $('plan-companies').addEventListener('change', autoSave);
   $('plan-confidential').addEventListener('change', autoSave);
+  $('plan-review').addEventListener('change', autoSave);
   $('plan-experience').checked = plan.ignoreExperience === true;
   $('plan-experience').addEventListener('change', async () => {
     // Earlier verdicts were made under the other rule: forget them so jobs are judged again.
@@ -844,6 +846,7 @@ async function initPlan() {
       companySites: $('plan-companies').checked,
       allowConfidential: $('plan-confidential').checked,
       ignoreExperience: $('plan-experience').checked,
+      reviewBeforeSend: $('plan-review').checked,
     });
     const on = list.filter((s) => s.enabled && s.quota > 0).map(siteName);
     setStatus($('plan-status'), `انحفظت تلقائياً ✓ — ${on.join('، ')} · المجموع ${total}`, 'ok');
