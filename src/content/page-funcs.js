@@ -5,7 +5,7 @@ import { snapshotPage, clickButton, uploadFile, loginState, findProfileLink, col
 import { collectFormFields, applyFormFill, markFieldStates } from './form-fill.js';
 import { readJobPage } from './adapters/generic.js';
 import { showActivity, highlightTarget, scrollToMain, markButtons, pageHtml, dismissOverlays, scrollPage, markStopButton, watchUser } from './activity-overlay.js';
-import { typeCode } from './page-agent.js';
+import { typeCode, simulatorInboxCode } from './page-agent.js';
 
 // Simulator only: its job cards (no per-job pages) and opening one card's application form.
 export function sandboxJobs() {
@@ -30,7 +30,7 @@ export function sandboxOpenApply(id) {
 
 export const PAGE_FUNCS = {
   snapshotPage, clickButton, uploadFile, loginState, findProfileLink, collectJobLinks, findNextPage, findSearchTemplate,
-  collectFormFields, applyFormFill, markFieldStates, readJobPage, showActivity, highlightTarget, scrollToMain, markButtons, pageHtml, dismissOverlays, scrollPage, markStopButton, sandboxJobs, sandboxOpenApply, watchUser, typeCode,
+  collectFormFields, applyFormFill, markFieldStates, readJobPage, showActivity, highlightTarget, scrollToMain, markButtons, pageHtml, dismissOverlays, scrollPage, markStopButton, sandboxJobs, sandboxOpenApply, watchUser, typeCode, simulatorInboxCode,
 };
 
 export const pageFuncName = (func) => Object.keys(PAGE_FUNCS).find((k) => PAGE_FUNCS[k] === func) || '';

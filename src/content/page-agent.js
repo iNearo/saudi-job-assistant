@@ -86,8 +86,11 @@ export function snapshotPage() {
   // Numbered afresh like the buttons: a redrawn upload box must never share an id left on another one.
   $$('[data-sja-file]').forEach((el) => el.removeAttribute('data-sja-file'));
   for (const el of $$('input[type="file"]')) {
+    // Upload inputs are often hidden behind a styled button, but one inside a hidden section (a closed form) isn't usable.
+    if (!el.parentElement || el.parentElement.getClientRects().length === 0) continue;
     el.setAttribute('data-sja-file', `u${++f}`);
-    const label = clean(el.closest('label')?.innerText || el.getAttribute('aria-label') || el.name || el.parentElement?.innerText);
+    const forLabel = el.id && $1(`label[for="${CSS.escape(el.id)}"]`)?.innerText;
+    const label = clean(el.closest('label')?.innerText || forLabel || el.getAttribute('aria-label') || el.name || el.parentElement?.innerText);
     fileInputs.push({ id: el.getAttribute('data-sja-file'), label: label.slice(0, 100), accept: el.accept || '', hasFile: el.files?.length > 0 });
   }
 
@@ -343,6 +346,11 @@ export function loginWithCredentials(expectedSite, username, password) {
   else if (pass.form) pass.form.requestSubmit();
   else return { ok: false, error: 'no-submit' };
   return { ok: true };
+}
+
+/** The simulator's pretend email: the 6-digit code shown in its inbox box. */
+export function simulatorInboxCode() {
+  return document.querySelector('.fl-inbox')?.innerText.match(/\b\d{6}\b/)?.[0] || null;
 }
 
 export function uploadFile(id, base64, fileName) {

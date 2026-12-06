@@ -340,6 +340,7 @@ function submit() {
 }
 
 function openFlow(style, job) {
+  if (state) close(); // the last job's form, if it was left open
   const flow = FLOWS[style];
   state = { style, flow, job, step: 0, values: {}, items: {}, code: String(Math.floor(100000 + Math.random() * 900000)) };
   const root = el('div', { id: 'sja-flow', dir: flow.rtl ? 'rtl' : 'ltr', style: `--c:${flow.color}` },
