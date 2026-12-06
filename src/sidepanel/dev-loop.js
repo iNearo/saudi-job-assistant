@@ -22,7 +22,20 @@ export function startDevLoop(autopilot, onStart) {
   banner.className = 'dev-banner';
   banner.setAttribute('role', 'note');
   banner.textContent = 'وضع التطوير: تقديم حقيقي على المواقع يوقف قبل زر الإرسال النهائي — ما ينرسل ولا ينحسب شي';
+  const tryBtn = document.createElement('button');
+  tryBtn.type = 'button';
+  tryBtn.className = 'dev-try';
+  tryBtn.textContent = 'افتح صفحة التجربة';
+  tryBtn.title = 'تجربة كاملة على موقع وهمي داخل الإضافة — توقف قبل الإرسال';
+  banner.append(' ', tryBtn);
   document.body.prepend(banner);
+  const trySandbox = () => { if (!autopilot.running) onStart({ mode: 'sandbox' }); };
+  tryBtn.addEventListener('click', trySandbox);
+  chrome.runtime.onMessage.addListener((m) => { if (m?.type === 'dev-try-sandbox') trySandbox(); });
+  if (new URLSearchParams(location.search).get('try') === 'sandbox') {
+    history.replaceState(null, '', location.pathname + '?dev=1'); // a reload doesn't start it again
+    setTimeout(trySandbox, 500);
+  }
   let firstBuild = null;
   const tick = async () => {
     const { settings } = await chrome.storage.local.get('settings');
