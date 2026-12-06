@@ -612,6 +612,7 @@ export function createAutopilot(emitToPanel) {
     let maxSteps = MAX_STEPS_PER_JOB;
     const framesOpened = new Set();
     let gmailTries = 0;
+    let keepPopups = false;
     for (let i = 0; ; i++) {
       // Out of steps on a long form (Oracle, Workday…): on the test page the user can take it on from here, then a few more steps.
       if (i >= maxSteps) {
@@ -634,7 +635,8 @@ export function createAutopilot(emitToPanel) {
         strong = false;
         sameCount = 0;
         // New page: close cookie banners (privacy choice) / pop-ups first, like a person would.
-        const closed = await onPage(dismissOverlays).catch(() => []);
+        const closed = keepPopups ? [] : await onPage(dismissOverlays).catch(() => []);
+        keepPopups = false;
         if (closed?.length) {
           log('step', `${job.title}: سكّرت ${closed.join('، ')}`);
           pageBar(`سكّرت: ${closed.join('، ')}`);
@@ -879,6 +881,7 @@ export function createAutopilot(emitToPanel) {
         const code = await codeFromGmail(job, host);
         if (code && await onPage(typeCode, [code]).catch(() => false)) {
           log('step', `${job.title}: جبت رمز التحقق من إيميلك وكتبته ✓`);
+          keepPopups = true; // the code box may be in a pop-up: don't tidy it away on the next look
           history.push({ step: i + 1, did: 'كتبت رمز التحقق اللي وصل الإيميل في خانته — اضغط زر التحقق / التالي' });
           lastSig = '';
           continue;

@@ -385,21 +385,36 @@ export function readGmailCode(keys) {
   return { open: true };
 }
 
-// Put a verification code into the page: one box, or one digit per box.
+// Put a verification code into the page: one box, or one digit per box. Typed like a person (the
+// page's own typing handlers run — code widgets often ignore a value that's just set), then checked.
 export function typeCode(code) {
+  const $$ = (q, r = document) => { const o = [...r.querySelectorAll(q)]; for (const h of r.querySelectorAll('*')) if (h.shadowRoot) o.push(...$$(q, h.shadowRoot)); return o; };
   const vis = (e) => e.getClientRects().length > 0 && !e.disabled && !e.readOnly;
-  const all = [...document.querySelectorAll('input')].filter(vis).filter((i) => !/^(hidden|checkbox|radio|submit|button|password|email|file)$/.test(i.type));
-  const label = (i) => `${i.labels?.[0]?.innerText || ''} ${i.getAttribute('aria-label') || ''} ${i.placeholder || ''} ${i.name || ''} ${i.id || ''} ${i.autocomplete || ''}`;
-  const set = (i, v) => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, v);
-    i.dispatchEvent(new Event('input', { bubbles: true }));
+  const all = $$('input').filter(vis).filter((i) => !/^(hidden|checkbox|radio|submit|button|password|email|file|search)$/.test(i.type));
+  const label = (i) => [i.labels?.[0]?.innerText, i.getAttribute('aria-label'), i.placeholder, i.name, i.id, i.className, i.autocomplete].filter(Boolean).join(' ');
+  const type = (i, text) => {
+    i.focus();
+    i.select?.();
+    let ok = false;
+    try { ok = document.execCommand('insertText', false, text); } catch { ok = false; }
+    if (!ok || i.value !== text) { // no execCommand here: set it and send the key / input events by hand
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, text);
+      for (const ch of text) {
+        i.dispatchEvent(new KeyboardEvent('keydown', { key: ch, bubbles: true }));
+        i.dispatchEvent(new KeyboardEvent('keyup', { key: ch, bubbles: true }));
+      }
+      i.dispatchEvent(new Event('input', { bubbles: true }));
+    }
     i.dispatchEvent(new Event('change', { bubbles: true }));
   };
-  const boxes = all.filter((i) => i.maxLength === 1);
-  if (boxes.length >= code.length) { boxes.slice(0, code.length).forEach((b, k) => set(b, code[k])); return true; }
+  // One box per digit: short boxes side by side (maxlength 1, or tiny ones), as many as the code or more.
+  const boxes = all.filter((i) => i.maxLength === 1 || (i.getBoundingClientRect().width < 70 && /pin|otp|code|digit|verif|رمز/i.test(label(i))));
+  if (boxes.length >= code.length) {
+    boxes.slice(0, code.length).forEach((b, k) => type(b, code[k]));
+    return boxes.slice(0, code.length).map((b) => b.value).join('') === code;
+  }
   const f = all.find((i) => /one-time-code|verif|otp|code|pin|رمز|كود|التحقق/i.test(label(i)));
   if (!f) return false;
-  f.focus();
-  set(f, code);
-  return true;
+  type(f, code);
+  return f.value.split(' ').join('') === code;
 }
