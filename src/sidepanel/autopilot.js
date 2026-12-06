@@ -779,7 +779,7 @@ export function createAutopilot(emitToPanel) {
       const { step: s } = await send({
         type: 'applyStep',
         screenshot,
-        job: { title: job.title, company: job.company, url: job.url, ...(job.limited ? { privacy: 'limited' } : { accept_consent: true }), ...(dryRun ? { no_submit_trial: true } : {}) },
+        job: { title: job.title, company: job.company, url: job.url, ...(job.limited ? { privacy: 'limited' } : {}), accept_consent: true, ...(dryRun ? { no_submit_trial: true } : {}) },
         history,
         snapshot,
         fields: form?.fields || [],
@@ -918,10 +918,11 @@ export function createAutopilot(emitToPanel) {
           lastSig = '';
           continue;
         }
-        // A site's privacy statement / terms: accepted for a verified employer (the user asked for that);
-        // a little-known one waits for the user to read and accept it.
-        if (job.limited && /accept|agree|i consent|أوافق|موافق|قبول|اقبل|أقبل/i.test(text)
-          && /privacy|terms|consent|data protection|statement|الخصوصية|الشروط|الأحكام|إقرار|حماية البيانات/i.test(`${text} ${(snapshot.text || '').slice(0, 3000)}`)) {
+        // A site's privacy statement / terms are accepted (the user asked for that, when there's no harm);
+        // terms that mention fees, payment, subscriptions or marketing wait for the user to read and decide.
+        if (/accept|agree|i consent|أوافق|موافق|قبول|اقبل|أقبل/i.test(text)
+          && /privacy|terms|consent|data protection|statement|الخصوصية|الشروط|الأحكام|إقرار|حماية البيانات/i.test(`${text} ${(snapshot.text || '').slice(0, 3000)}`)
+          && /fee|payment|pay now|subscription|subscribe|marketing|newsletter|promotional|رسوم|دفع|سداد|اشتراك|تسويق|النشرة|عروض/i.test(`${text} ${(snapshot.text || '').slice(0, 3000)}`)) {
           const a = await needUser(`موقع ${job.company} يطلب الموافقة على "${text}" — اقرأها ووافق بنفسك إذا تبي، وبعدها اضغط كمّلت.`, job);
           if (a === 'skip') return skipJob(job, 'ما وافقت على شروط الموقع');
           history.push({ step: i + 1, did: `المستخدم قرأ "${text}" وقرر بنفسه` });
