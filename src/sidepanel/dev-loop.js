@@ -16,26 +16,13 @@ async function runElsewhere() {
 
 export function startDevLoop(autopilot, onStart) {
   if (new URLSearchParams(location.search).get('dev') !== '1') return;
-  document.title = 'وضع التطوير — مساعد التقديم';
+  document.title = 'صفحة التجربة — مساعد التقديم';
   document.body.classList.add('dev-mode');
   const banner = document.createElement('div');
   banner.className = 'dev-banner';
   banner.setAttribute('role', 'note');
-  banner.textContent = 'وضع التطوير: تقديم حقيقي على المواقع يوقف قبل زر الإرسال النهائي — ما ينرسل ولا ينحسب شي';
-  const tryBtn = document.createElement('button');
-  tryBtn.type = 'button';
-  tryBtn.className = 'dev-try';
-  tryBtn.textContent = 'افتح صفحة التجربة';
-  tryBtn.title = 'تجربة كاملة على موقع وهمي داخل الإضافة — توقف قبل الإرسال';
-  banner.append(' ', tryBtn);
+  banner.textContent = 'صفحة التجربة: تقديم حقيقي على المواقع يمشي لين آخر خطوة ويوقف قبل زر الإرسال — ما ينرسل ولا ينحسب شي';
   document.body.prepend(banner);
-  const trySandbox = () => { if (!autopilot.running) onStart({ mode: 'sandbox' }); };
-  tryBtn.addEventListener('click', trySandbox);
-  chrome.runtime.onMessage.addListener((m) => { if (m?.type === 'dev-try-sandbox') trySandbox(); });
-  if (new URLSearchParams(location.search).get('try') === 'sandbox') {
-    history.replaceState(null, '', location.pathname + '?dev=1'); // a reload doesn't start it again
-    setTimeout(trySandbox, 500);
-  }
   let firstBuild = null;
   const tick = async () => {
     const { settings } = await chrome.storage.local.get('settings');
