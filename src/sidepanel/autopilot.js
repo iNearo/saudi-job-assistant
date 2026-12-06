@@ -16,7 +16,7 @@ import { readJobPage } from '../content/adapters/generic.js';
 import { collectFormFields, applyFormFill, markFieldStates } from '../content/form-fill.js';
 import { optionAlternatives } from '../lib/option-match.js';
 import { readGmailCode, typeCode } from '../content/page-agent.js';
-import { snapshotPage, clickButton, clickSignupLink, uploadFile, loginWithCredentials, fillNewPassword, loginState, findProfileLink, collectJobLinks, findNextPage, findSearchTemplate } from '../content/page-agent.js';
+import { snapshotPage, clickButton, clickSignupLink, uploadFile, simulatorInboxCode, loginWithCredentials, fillNewPassword, loginState, findProfileLink, collectJobLinks, findNextPage, findSearchTemplate } from '../content/page-agent.js';
 import { getCredential, saveCredential, deleteCredential, generatePassword, siteKey } from '../lib/vault.js';
 import { MIN_APPLY_SCORE } from '../lib/fit.js';
 import { showActivity, highlightTarget, pointAtFields, scrollToMain, markButtons, pageHtml, dismissOverlays, scrollPage, markStopButton, watchUser } from '../content/activity-overlay.js';
@@ -878,12 +878,13 @@ export function createAutopilot(emitToPanel) {
       if (s.status === 'needs_user' && !s.forced && gmailTries < 2
         && /verification|verify|code|otp|one[- ]time|رمز|كود|التحقق/i.test(`${(s.missing || []).join(' ')} ${s.message || ''}`)
         && !/captcha|password|كلمة المرور|sms|جوال|phone|نفاذ/i.test(`${(s.missing || []).join(' ')} ${s.message || ''}`)
-        && (await getSettings()).gmailCodes) {
+        && (job.site === 'sandbox' || (await getSettings()).gmailCodes)) {
         gmailTries++;
         if (s.missing?.length) await fillNow(); // the rest of the form first
-        const code = await codeFromGmail(job, host);
+        // The simulator's email is its own inbox box on the page, not Gmail.
+        const code = job.site === 'sandbox' ? await onPage(simulatorInboxCode).catch(() => null) : await codeFromGmail(job, host);
         if (code && await onPage(typeCode, [code]).catch(() => false)) {
-          log('step', `${job.title}: جبت رمز التحقق من إيميلك وكتبته ✓`);
+          log('step', `${job.title}: جبت رمز التحقق من ${job.site === 'sandbox' ? 'صندوق المحاكي' : 'إيميلك'} وكتبته ✓`);
           keepPopups = true; // the code box may be in a pop-up: don't tidy it away on the next look
           history.push({ step: i + 1, did: 'كتبت رمز التحقق اللي وصل الإيميل في خانته — اضغط زر التحقق / التالي' });
           lastSig = '';
