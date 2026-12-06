@@ -1246,8 +1246,12 @@ ${(snapshot.text || '').slice(0, 600)}`);
   async function employerOk(job, adText = '') {
     if (job.confidential) {
       // Only reachable when the user enabled confidential companies; applying stays on the job board.
-      stepper('analyze', 'done', 'شركة سرية');
-      return !!plan?.allowConfidential;
+      if (plan?.allowConfidential) { stepper('analyze', 'done', 'شركة سرية'); return true; }
+      // Said out loud (it used to drop the job silently): no company named = not applied.
+      stepper('analyze', 'skip', 'شركة غير معلنة');
+      bump('skipped');
+      log('skipped', `${job.title}: ما قدّمت — الإعلان ما يذكر اسم الشركة (الشركات السرية مقفلة في الإعدادات)`, { url: job.url });
+      return false;
     }
     stepper('analyze', 'active', 'تحقق من الشركة');
     let verdict;
