@@ -58,7 +58,7 @@ export function showActivity(text, kind, recent = [], mode = '', scores = []) {
       const tries = x.ok + x.helped + x.failed;
       const color = x.ok >= x.target ? '#4ade80' : tries >= 2 * x.target ? '#f87171' : tries ? '#fbbf24' : 'rgba(255,255,255,.6)';
       const chip = document.createElement('span');
-      Object.assign(chip.style, { display: 'inline-flex', flexDirection: 'column', gap: '3px', padding: '4px 9px', borderRadius: '9px', background: 'rgba(255,255,255,.08)', font: '700 12px/1.3 system-ui, "Segoe UI", Tahoma, sans-serif', minWidth: '84px' });
+      Object.assign(chip.style, { display: 'inline-flex', flexDirection: 'column', gap: '3px', padding: '4px 9px', borderRadius: '9px', background: 'rgba(255,255,255,.08)', font: '700 12px/1.3 system-ui, "Segoe UI", Tahoma, sans-serif', minWidth: '84px', flex: '1 1 0' }); // stretches across the bar, like the log under it
       const head = document.createElement('span');
       head.style.display = 'flex'; head.style.justifyContent = 'space-between'; head.style.gap = '8px';
       const name = document.createElement('span'); name.textContent = x.name;
@@ -68,7 +68,7 @@ export function showActivity(text, kind, recent = [], mode = '', scores = []) {
       segs.style.display = 'flex'; segs.style.gap = '2px';
       for (let i = 0; i < x.target; i++) {
         const seg = document.createElement('i');
-        Object.assign(seg.style, { flex: '1', height: '4px', borderRadius: '9px', background: i < x.ok ? '#4ade80' : i < x.ok + x.helped ? '#60a5fa' : 'rgba(255,255,255,.18)' });
+        Object.assign(seg.style, { flex: '1', height: '5px', borderRadius: '9px', background: i < x.ok ? '#4ade80' : i < x.ok + x.helped ? '#60a5fa' : 'rgba(255,255,255,.18)' });
         segs.append(seg);
       }
       chip.append(head, segs);
