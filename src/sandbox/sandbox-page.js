@@ -506,3 +506,6 @@
                 }
             });
         }
+
+// For the site styles (sandbox-flows.js): record a finished application the same way, and log to the inspector.
+window.sjaSandbox = { finalizeSubmission, logBotEvent, showToast, MOCK_JOBS };
