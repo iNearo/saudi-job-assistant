@@ -92,7 +92,9 @@ export function createAutopilot(emitToPanel) {
   const outOfTries = (sc) => sc.ok >= sc.target || sc.ok + sc.helped + sc.failed >= 2 * sc.target;
   const showScores = () => {
     const sites = Object.values(scores).map((x) => ({ ...x, why: [...x.why] }));
+    barScores = sites;
     emit({ type: 'scores', sites });
+    if (lastBar[0]) pageBar(...lastBar);
     chrome.storage.local.set({ devScores: { at: Date.now(), sites } }).catch(() => {});
   };
   // A job on the test run that didn't reach the send step.
@@ -147,6 +149,7 @@ export function createAutopilot(emitToPanel) {
   // Everything the panel shows is mirrored on the work tab as a live bar (best effort — the page
   // may be navigating). Pauses that need the user are shown there too.
   let lastBar = ['', ''];
+  let barScores = []; // test run: the per-site scoreboard, shown on the bar too
   let barTimer = null;
   const pageBar = (text, kind) => {
     lastBar = [String(text || ''), kind || ''];
@@ -154,9 +157,9 @@ export function createAutopilot(emitToPanel) {
     // undefined isn't a valid executeScript argument; onPage is async, so any error becomes a rejection.
     const lines = barLines.filter((t) => t !== text);
     const mode = dryRun ? 'dry' : '';
-    onPage(showActivity, [String(text || ''), kind || '', lines, mode]).catch(() => {}); // never let the bar stop the run
+    onPage(showActivity, [String(text || ''), kind || '', lines, mode, barScores]).catch(() => {}); // never let the bar stop the run
     // Kept for the next page of this tab: bar-boot.js draws it the moment that page starts.
-    if (text) chrome.storage.session.set({ sjaBar: { tabId: workTabId, text: String(text), kind: kind || '', lines, mode } }).catch(() => {});
+    if (text) chrome.storage.session.set({ sjaBar: { tabId: workTabId, text: String(text), kind: kind || '', lines, mode, scores: barScores } }).catch(() => {});
   };
   // A page load drops the bar: draw it again the moment the new page is ready.
   chrome.tabs.onUpdated.addListener((id, info) => { if (barTimer && id === workTabId && info.status === 'complete' && lastBar[0]) pageBar(...lastBar); });
@@ -2039,7 +2042,7 @@ ${(snapshot.text || '').slice(0, 600)}`);
       dryJobs = 0;
       dryLimit = mode === 'site-test' ? (site === 'linkedin' ? 2 * DRY_PER_SITE : TEST_JOBS) : mode === 'here' ? 1 : Infinity;
       liKinds.easy = 0; liKinds.external = 0;
-      scores = {}; curSite = '';
+      scores = {}; curSite = ''; barScores = [];
       dryNextSite = dryRun && mode === 'apply'; // the dev tab's plan run: one send step per site, then the next site
       modelCalls = 0;
       callCap = mode === 'site-test' ? CAP_SITE_TEST : dryNextSite ? CAP_PLAN_TEST : Infinity;
