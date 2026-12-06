@@ -50,7 +50,12 @@ export function startDevLoop(autopilot, onStart) {
     const c = state.command;
     if (!c) return;
     debugLog('dev', { type: 'command', name: c.name, id: c.id, running: autopilot.running });
-    if (c.name === 'run-sandbox' && !autopilot.running) onStart({ mode: 'sandbox' });
+    if (c.name === 'run-sandbox' && !autopilot.running) {
+      // `run-sandbox wizard` picks the simulator's style for this visit (it rotates on its own otherwise).
+      const k = ['classic', 'wizard', 'otp', 'longform', 'gov'].indexOf(c.arg);
+      if (k >= 0) await chrome.storage.local.set({ sandboxStyle: k - 1 });
+      onStart({ mode: 'sandbox' });
+    }
     // Real sites: a no-submit test only (stops before any button that sends or saves).
     else if (/^test-(linkedin|bayt)$/.test(c.name) && !autopilot.running) onStart({ mode: 'site-test', site: c.name.slice(5) });
     // The run plan (every enabled site), always as a no-submit test: dry is forced here.

@@ -47,7 +47,9 @@ export function snapshotPage() {
   // otherwise its buttons can fall past the limit behind the page's own dozens of buttons.
   const BTN = 'button, input[type="submit"], input[type="button"], a[role="button"], a.btn, a[class*="button"], [role="button"]';
   const openDialogs = [...$$('[role="dialog"], [aria-modal="true"]')].filter(visible);
-  const ordered = [...new Set([...openDialogs.flatMap((d) => [...d.querySelectorAll(BTN)]), ...$$(BTN)])];
+  // An open custom drop-down (Workday / Oracle style: a button that opens a list) comes first: its options are what to click next.
+  const openOptions = [...$$('[role="listbox"] [role="option"], [role="listbox"] li')].filter(visible).slice(0, 15);
+  const ordered = [...new Set([...openOptions, ...openDialogs.flatMap((d) => [...d.querySelectorAll(BTN)]), ...$$(BTN)])];
   for (const el of ordered) {
     if (!visible(el) || el.disabled) continue;
     const text = clean(el.innerText || el.value || el.getAttribute('aria-label'));
@@ -81,8 +83,10 @@ export function snapshotPage() {
 
   let f = 0;
   const fileInputs = [];
+  // Numbered afresh like the buttons: a redrawn upload box must never share an id left on another one.
+  $$('[data-sja-file]').forEach((el) => el.removeAttribute('data-sja-file'));
   for (const el of $$('input[type="file"]')) {
-    if (!el.getAttribute('data-sja-file')) el.setAttribute('data-sja-file', `u${++f}`);
+    el.setAttribute('data-sja-file', `u${++f}`);
     const label = clean(el.closest('label')?.innerText || el.getAttribute('aria-label') || el.name || el.parentElement?.innerText);
     fileInputs.push({ id: el.getAttribute('data-sja-file'), label: label.slice(0, 100), accept: el.accept || '', hasFile: el.files?.length > 0 });
   }
@@ -121,7 +125,7 @@ export function snapshotPage() {
     // Main content only, trimmed: enough to read the step/question, not the whole site chrome.
     // Open dialogs first (confirmations, Easy Apply steps), then the main content.
     text: clean(stripHidden([...$$('[role="dialog"], [aria-modal="true"]')].filter(visible).map((d) => d.innerText).join('\n')
-      + '\n' + ($1('main, [role="main"]') || document.body)?.innerText, hiddenTexts(document.body))).slice(0, 2500),
+      + '\n' + ($$('main, [role="main"]').find(visible) || document.body)?.innerText, hiddenTexts(document.body))).slice(0, 2500), // the shown page, not one an app hid
     buttons,
     fileInputs,
     hasPassword,

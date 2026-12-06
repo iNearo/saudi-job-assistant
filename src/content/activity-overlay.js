@@ -348,7 +348,7 @@ export function dismissOverlays() {
   for (const pass of [REJECT, CLOSE]) {
     for (const el of buttons) {
       const t = label(el);
-      if (!t || t.length > 40 || NEVER.test(t) || !pass.test(t)) continue;
+      if (!t || t.length > 40 || NEVER.test(t) || !pass.test(t) || el.closest('#sja-legend')) continue; // not our own colour key
       const layer = layerOf(el);
       if (!layer || el.closest('form')?.querySelector('input[type="password"], input[type="file"]')) continue;
       // "Decline / Reject" is for cookie banners only — never a privacy statement or terms the user must read.
