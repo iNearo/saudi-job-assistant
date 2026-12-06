@@ -2,12 +2,12 @@
 // Self-contained: executeScript serializes only this function.
 // recent: the run's last few lines (oldest first), shown faded above the current one — a short live log.
 // mode 'dry': a test run (dev mode) — a tag on the bar says nothing will really be sent.
-export function showActivity(text, kind, recent = [], mode = '') {
+export function showActivity(text, kind, recent = [], mode = '', scores = []) {
   const $$ = (s, r = document) => { const o = [...r.querySelectorAll(s)]; for (const h of r.querySelectorAll('*')) if (h.shadowRoot) o.push(...$$(s, h.shadowRoot)); return o; }; const $1 = (s) => $$(s)[0] || null; // also inside open shadow roots (LinkedIn's Easy Apply)
   const ID = 'sja-activity';
   let bar = document.getElementById(ID);
   const fresh = !bar; // a new page: show the current line at once (typing it again would look like it vanished)
-  window.__sjaLast = text ? [text, kind, recent, mode] : null; // bar-boot.js puts it back if the page wipes it
+  window.__sjaLast = text ? [text, kind, recent, mode, scores] : null; // bar-boot.js puts it back if the page wipes it
   if (!text) { bar?.remove(); document.getElementById('sja-cursor')?.remove(); return; }
   if (!bar) {
     bar = document.createElement('div');
@@ -40,11 +40,42 @@ export function showActivity(text, kind, recent = [], mode = '') {
     tag.className = 'sja-mode';
     Object.assign(tag.style, { alignSelf: 'flex-start', display: 'none', alignItems: 'center', gap: '7px', padding: '3px 10px', borderRadius: '999px', background: '#b8f36b', color: '#16181a', font: '800 12px/1.5 system-ui, "Segoe UI", Tahoma, sans-serif' });
     tag.textContent = 'وضع التطوير · تجربة — ما راح ينرسل أي طلب';
-    bar.append(style, tag, past, row);
+    // Test run: each site's score against its target ("Bayt 2 من 3"), a strip above the log.
+    const board = document.createElement('div');
+    board.className = 'sja-scores';
+    Object.assign(board.style, { display: 'none', flexWrap: 'wrap', gap: '6px', paddingBottom: '6px', borderBottom: '1px solid rgba(255,255,255,.14)' });
+    bar.append(style, tag, board, past, row);
     document.documentElement.append(bar);
   }
   const modeTag = bar.querySelector('.sja-mode');
   if (modeTag) modeTag.style.display = mode === 'dry' ? 'inline-flex' : 'none';
+  const board = bar.querySelector('.sja-scores');
+  const boardSig = JSON.stringify(scores || []);
+  if (board && board.dataset.sig !== boardSig) {
+    board.dataset.sig = boardSig;
+    board.style.display = mode === 'dry' && scores?.length ? 'flex' : 'none';
+    board.replaceChildren(...(scores || []).map((x) => {
+      const tries = x.ok + x.helped + x.failed;
+      const color = x.ok >= x.target ? '#4ade80' : tries >= 2 * x.target ? '#f87171' : tries ? '#fbbf24' : 'rgba(255,255,255,.6)';
+      const chip = document.createElement('span');
+      Object.assign(chip.style, { display: 'inline-flex', flexDirection: 'column', gap: '3px', padding: '4px 9px', borderRadius: '9px', background: 'rgba(255,255,255,.08)', font: '700 12px/1.3 system-ui, "Segoe UI", Tahoma, sans-serif', minWidth: '84px' });
+      const head = document.createElement('span');
+      head.style.display = 'flex'; head.style.justifyContent = 'space-between'; head.style.gap = '8px';
+      const name = document.createElement('span'); name.textContent = x.name;
+      const num = document.createElement('b'); num.textContent = `${x.ok} من ${x.target}`; num.style.color = color;
+      head.append(name, num);
+      const segs = document.createElement('span');
+      segs.style.display = 'flex'; segs.style.gap = '2px';
+      for (let i = 0; i < x.target; i++) {
+        const seg = document.createElement('i');
+        Object.assign(seg.style, { flex: '1', height: '4px', borderRadius: '9px', background: i < x.ok ? '#4ade80' : i < x.ok + x.helped ? '#60a5fa' : 'rgba(255,255,255,.18)' });
+        segs.append(seg);
+      }
+      chip.append(head, segs);
+      chip.title = [x.helped ? `${x.helped} بمساعدتك` : '', x.failed ? `فشل ${x.failed}` : ''].filter(Boolean).join(' · ');
+      return chip;
+    }));
+  }
   bar.querySelector('.sja-dot').style.background = kind === 'skipped' ? '#f59e0b' : kind === 'applied' ? '#3b82f6' : '#22c55e';
   // Each new step types itself out, so the eye goes to what's happening now.
   const label = bar.querySelector('.sja-text');
