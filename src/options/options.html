@@ -114,17 +114,18 @@
       </div>
     </section>
 
-    <!-- Debug bridge: lets Claude Code read what the extension did (local only) -->
+    <!-- Dev mode: a switch that sends each step to a local log Claude Code follows; and the no-submit test page -->
     <section class="card" data-tab="api">
-      <h2>ربط مع Claude Code <span class="muted small">(للمطوّر — لمعرفة المشاكل)</span></h2>
-      <p class="muted small">يرسل كل خطوة وكل خطأ لبرنامج صغير على جهازك بس (127.0.0.1)، يكتبها في ملف يقراه Claude Code عشان يعرف وش صار ويصلّحه. ما يطلع شي للإنترنت، وما يرسل مفاتيح ولا كلمات مرور ولا ملفات ولا صور. شغّل البرنامج من مجلد الإضافة بالأمر <code dir="ltr">npm run debug</code>.</p>
-      <label class="inline option">
-        <input id="debug-bridge" type="checkbox" /> شغّل الربط
+      <h2>وضع التطوير <span class="muted small">(للمطوّر — Claude Code يتابع ويصلّح)</span></h2>
+      <label class="switch-row">
+        <input id="debug-bridge" type="checkbox" role="switch" />
+        <span><b>وضع التطوير</b><span class="muted small">كل خطوة وكل خطأ ينكتب في ملف على جهازك يقراه Claude Code.</span></span>
       </label>
       <span id="debug-status" class="status" role="status" aria-live="polite"></span>
-      <p class="muted small">حلقة التصليح الذاتي: افتح وضع التطوير وخلّه مفتوح. Claude Code يشغّل تجربة على <b>المحاكي بس</b> (ما يقدّم في مواقع حقيقية)، يقرا السجل، يصلّح، والإضافة تتحدث لحالها مع كل تعديل. التجارب تستهلك من حصة Gemini حقك.</p>
-      <div class="row"><button id="open-dev" type="button">شغّل وضع التطوير</button><button id="try-sim" type="button" class="ghost">افتح صفحة التجربة</button><button id="close-dev" type="button" class="danger" hidden>طفّه</button><span id="dev-state" class="dev-state" hidden><span class="dev-dot" aria-hidden="true"></span>وضع التطوير شغال</span></div>
-      <p class="muted small">صفحة التجربة: موقع وظايف وهمي داخل الإضافة، الأداة تقدّم فيه من البداية للنهاية وتوقف قبل الإرسال. تجربة آمنة تشوف فيها كل شي بدون ما تلمس موقع حقيقي.</p>
+      <p class="muted small">يكتب لبرنامج صغير على جهازك بس (127.0.0.1) — ما يطلع شي للإنترنت، وما يرسل مفاتيح ولا كلمات مرور ولا ملفات ولا صور. شغّل البرنامج من مجلد الإضافة بالأمر <code dir="ltr">npm run debug</code>.</p>
+      <h3>صفحة التجربة</h3>
+      <p class="muted small">تقديم على المواقع الحقيقية يمشي لين آخر خطوة ويوقف قبل زر الإرسال النهائي — ما ينرسل ولا ينحسب شي. والإضافة تتحدث فيها لحالها مع كل تعديل.</p>
+      <div class="row"><button id="open-dev" type="button">افتح صفحة التجربة</button><button id="close-dev" type="button" class="danger" hidden>سكّرها</button><span id="dev-state" class="dev-state" hidden><span class="dev-dot" aria-hidden="true"></span>صفحة التجربة مفتوحة</span></div>
     </section>
 
     <!-- Claude cost -->

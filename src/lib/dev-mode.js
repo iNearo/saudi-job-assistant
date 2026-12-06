@@ -20,18 +20,12 @@ export async function focusDevTab() {
 
 const DEV_URL = () => chrome.runtime.getURL('sidepanel/sidepanel.html?dev=1');
 
-/** Turn dev mode on (open the dev tab, or bring it forward). */
+/** Open the test page (the dev tab: real sites, stops before the final send), or bring it forward. */
 export async function openDevMode() {
   if (!(await focusDevTab())) await chrome.tabs.create({ url: DEV_URL() });
 }
 
-/** Start a no-submit test on the simulator page: in the open dev tab, or open one that starts it. */
-export async function trySimulator() {
-  if (await focusDevTab()) await chrome.runtime.sendMessage({ type: 'dev-try-sandbox' }).catch(() => {});
-  else await chrome.tabs.create({ url: `${DEV_URL()}&try=sandbox` });
-}
-
-/** Turn dev mode off (close the dev tab). */
+/** Close the test page. */
 export async function closeDevMode() {
   const t = await devTab();
   if (t) await chrome.tabs.remove(t.tabId).catch(() => {});
@@ -43,4 +37,10 @@ export function watchDevTab(cb, ms = 3000) {
   const check = async () => { const on = !!(await devTab()); if (on !== last) { last = on; cb(on); } };
   check();
   return setInterval(check, ms);
+}
+
+/** Dev mode (the switch): every step goes to the local log Claude Code follows. Calls back on change. */
+export function watchDevSwitch(cb) {
+  chrome.storage.local.get('settings').then(({ settings }) => cb(!!settings?.debugBridge));
+  chrome.storage.onChanged.addListener((ch, area) => { if (area === 'local' && ch.settings) cb(!!ch.settings.newValue?.debugBridge); });
 }

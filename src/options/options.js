@@ -1,5 +1,5 @@
 // Options page: API key, resume upload + extraction, profile review/edit.
-import { watchDevTab, openDevMode, trySimulator, closeDevMode } from '../lib/dev-mode.js';
+import { watchDevTab, openDevMode, closeDevMode } from '../lib/dev-mode.js';
 import {
   getSettings, saveSettings, getProfile, saveProfile, getSearchProfile, saveSearchProfile, MODELS,
   getRunPlan, saveRunPlan, getDocs, saveDoc, getOriginalCv, saveOriginalCv, makeCustomSite, DEFAULT_RUN_PLAN,
@@ -75,7 +75,7 @@ async function initSettings() {
   const debugStatus = async () => {
     if (!$('debug-bridge').checked) return setStatus($('debug-status'), '');
     const alive = await bridgeAlive();
-    setStatus($('debug-status'), alive ? 'مربوط ✓ — الخطوات تنكتب في debug/log.jsonl' : 'الربط شغّال بس البرنامج مو شغّال — شغّل npm run debug', alive ? 'ok' : 'err');
+    setStatus($('debug-status'), alive ? 'شغّال ✓ — Claude Code يتابع (debug/log.jsonl)' : 'وضع التطوير شغّال بس البرنامج مو شغّال — شغّل npm run debug', alive ? 'ok' : 'err');
   };
   $('debug-bridge').checked = !!s.debugBridge;
   debugStatus();
@@ -84,19 +84,18 @@ async function initSettings() {
     if (on) {
       let ok = false;
       try { ok = await chrome.permissions.request({ origins: ['http://127.0.0.1/*'] }); } catch { ok = false; }
-      if (!ok) { $('debug-bridge').checked = false; return setStatus($('debug-status'), 'لازم توافق على الإذن عشان يشتغل الربط.', 'err'); }
+      if (!ok) { $('debug-bridge').checked = false; return setStatus($('debug-status'), 'لازم توافق على الإذن عشان يشتغل وضع التطوير.', 'err'); }
     }
     await saveSettings({ debugBridge: on });
     debugStatus();
   });
 
   $('open-dev').addEventListener('click', openDevMode);
-  $('try-sim').addEventListener('click', trySimulator);
   $('close-dev').addEventListener('click', closeDevMode);
   watchDevTab((on) => {
     $('dev-state').hidden = !on;
     $('close-dev').hidden = !on;
-    $('open-dev').textContent = on ? 'روح لوضع التطوير' : 'شغّل وضع التطوير';
+    $('open-dev').textContent = on ? 'روح لصفحة التجربة' : 'افتح صفحة التجربة';
   }, 1500);
 
   $('save-settings').addEventListener('click', async () => {
