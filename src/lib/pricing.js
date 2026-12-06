@@ -69,7 +69,7 @@ export async function resetCosts() {
 export function costParts(usd) {
   const digits = usd < 0.01 ? 4 : usd < 1 ? 3 : 2;
   const sar = usd * USD_TO_SAR;
-  return { usd: `${usd.toFixed(digits)}`, sar: `${sar.toFixed(sar < 1 ? 3 : 2)} ر.س` };
+  return { usd: `$${usd.toFixed(digits)}`, sar: `${sar.toFixed(sar < 1 ? 3 : 2)} ر.س` };
 }
 
 export function formatCost(usd) {
