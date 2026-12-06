@@ -1864,12 +1864,14 @@ ${(snapshot.text || '').slice(0, 600)}`);
   // a handful of jobs; the core word finds the rest, and the analysis keeps only relevant ones.
   // Split by language: English for Bayt/LinkedIn, Arabic for Jadarat.
   const ROLE_WORDS = /^(أخصائي|اخصائي|اختصاصي|فني|مشرف|مدير|منسق|مساعد|موظف|مسؤول|مسئول|رئيس|كبير|أول|اول|مهندس|محلل|ممثل|مندوب|ضابط|عامل|خبير|قسم|إدارة|ادارة|مركز|عام|عامة|خدمات|management|general|services|center|centre|specialist|technician|supervisor|manager|coordinator|assistant|officer|senior|junior|lead|head|engineer|analyst|executive|associate|representative|of|and|the|in)$/i;
+  // Describing words, not a field: alone they match unrelated posts ("مهنية" -> training programmes).
+  const QUALIFIERS = /^(مهنية|مهني|تجاري|تجارية|ميداني|ميدانية|إداري|اداري|إدارية|ادارية|فنية|عليا|معتمد|معتمدة|professional|commercial|field)$/i;
   function coreWords(titles) {
     const words = [];
     for (const t of titles) {
       for (const w of String(t).split(/[\s/،,()-]+/)) {
         const clean = w.trim();
-        if (clean.length >= 3 && !ROLE_WORDS.test(clean)) words.push(clean);
+        if (clean.length >= 3 && !ROLE_WORDS.test(clean) && !QUALIFIERS.test(clean) && !/^و[ء-ي]/.test(clean)) words.push(clean);
       }
     }
     return words;
