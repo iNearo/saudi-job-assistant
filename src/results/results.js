@@ -1,6 +1,7 @@
 // Results page: every application the assistant made, across all runs (local storage only).
 import { getApplications } from '../lib/applications.js';
 import { getRunPlan } from '../lib/storage.js';
+import autoAnimate from '@formkit/auto-animate';
 
 const $ = (id) => document.getElementById(id);
 const BUILT_IN = { bayt: 'Bayt', jadarat: 'جدارات', linkedin: 'LinkedIn', company: 'موقع شركة', sandbox: 'المحاكي' };
@@ -22,6 +23,24 @@ function el(tag, cls, text) {
   if (cls) e.className = cls;
   if (text != null) e.textContent = text;
   return e;
+}
+
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+if (!calm) autoAnimate($('list'), { duration: 240 });
+
+// Numbers count up from where they are.
+function countTo(id, value) {
+  const node = $(id);
+  const from = Number(node.textContent) || 0;
+  if (calm || from === value) { node.textContent = value; return; }
+  const start = performance.now();
+  const dur = Math.min(900, 60 * Math.abs(value - from) + 300);
+  const tick = (now) => {
+    const t = Math.min(1, (now - start) / dur);
+    node.textContent = Math.round(from + (value - from) * (1 - (1 - t) ** 3));
+    if (t < 1) requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
 }
 
 let all = [];
@@ -48,6 +67,7 @@ function render() {
     const ul = el('ul', 'rows');
     for (const a of items) {
       const li = el('li', 'row-item');
+      li.style.animationDelay = `${Math.min(ul.children.length, 12) * 35}ms`; // rows arrive one after another
       const name = String(a.company || a.title || '؟').replace(/^(شركة|مؤسسة|مجموعة|the)\s+/i, '');
       const av = el('span', 'avatar', name.charAt(0).toUpperCase() || '؟');
       av.style.setProperty('--hue', [...name].reduce((h2, c) => (h2 * 31 + c.charCodeAt(0)) % 360, 7));
@@ -83,10 +103,10 @@ async function load() {
     .sort((x, y) => String(y.date).localeCompare(String(x.date)));
 
   const now = Date.now();
-  $('s-total').textContent = all.length;
-  $('s-week').textContent = all.filter((a) => now - new Date(a.date) < 7 * DAY_MS).length;
-  $('s-today').textContent = all.filter((a) => day(a.date) === day(now)).length;
-  $('s-companies').textContent = new Set(all.map((a) => String(a.company || '').trim()).filter(Boolean)).size;
+  countTo('s-total', all.length);
+  countTo('s-week', all.filter((a) => now - new Date(a.date) < 7 * DAY_MS).length);
+  countTo('s-today', all.filter((a) => day(a.date) === day(now)).length);
+  countTo('s-companies', new Set(all.map((a) => String(a.company || '').trim()).filter(Boolean)).size);
 
   const sel = $('site');
   const keep = sel.value;
