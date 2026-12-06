@@ -394,19 +394,20 @@ export function createAutopilot(emitToPanel) {
       job.site = siteId;
       // Already handled in an earlier run: applied (here or the same posting on another site),
       // or checked and skipped this month. No time or tokens spent on it again.
-      if (await alreadyApplied(siteId, job) || await recentlySkipped(siteId, job)) { known++; continue; }
+      // (A test tries again what an earlier run passed on: it's there to see the apply flow work.)
+      if (await alreadyApplied(siteId, job) || (!dryRun && await recentlySkipped(siteId, job))) { known++; continue; }
       if (testDone.has(`${siteId}:${job.id || job.url}`)) { known++; continue; } // reached the send step earlier in this dev test
       // Added sites: the company is only known after reading the posting (checked in runCustom).
       const companyKnownLater = siteId.startsWith('custom-');
       if (siteId !== 'jadarat' && !companyKnownLater && (!job.company || /confidential|سري|غير معلن|undisclosed/i.test(job.company))) {
-        if (!plan?.allowConfidential) {
+        if (!plan?.allowConfidential && !dryRun) {
           bump('skipped');
           log('skipped', `${job.title} — الشركة غير معلنة (خيار الشركات السرية مطفي)`);
           continue;
         }
         job.confidential = true;
       }
-      const hit = isExcluded(job);
+      const hit = !dryRun && isExcluded(job); // a test applies to any title
       if (hit) { bump('skipped'); log('skipped', `${job.title} — مستبعدة ("${hit}")`); continue; }
       out.push(job);
     }
@@ -415,7 +416,8 @@ export function createAutopilot(emitToPanel) {
   }
 
   // Remember a decision so later runs skip this job straight away (30 days).
-  const remember = (job, why, site) => rememberSkip(site || job.site || 'company', job, why).catch(() => {});
+  // A test run remembers nothing: what it passed on stays open for real runs (and the next test).
+  const remember = (job, why, site) => (dryRun ? Promise.resolve() : rememberSkip(site || job.site || 'company', job, why).catch(() => {}));
 
   // Title matches one of the user's own target titles or keywords (word-level, Arabic or English).
   let isTargetTitle = () => false;
@@ -1248,7 +1250,7 @@ ${(snapshot.text || '').slice(0, 600)}`);
   async function employerOk(job, adText = '') {
     if (job.confidential) {
       // Only reachable when the user enabled confidential companies; applying stays on the job board.
-      if (plan?.allowConfidential) { stepper('analyze', 'done', 'شركة سرية'); return true; }
+      if (plan?.allowConfidential || dryRun) { stepper('analyze', 'done', 'شركة سرية'); return true; } // a test goes on (safety checks on the apply site still apply)
       // Said out loud (it used to drop the job silently): no company named = not applied.
       stepper('analyze', 'skip', 'شركة غير معلنة');
       bump('skipped');
