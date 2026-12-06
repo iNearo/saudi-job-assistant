@@ -23,6 +23,17 @@ export function startDevLoop(autopilot, onStart) {
   banner.setAttribute('role', 'note');
   banner.textContent = 'صفحة التجربة: تقديم حقيقي على المواقع يمشي لين آخر خطوة ويوقف قبل زر الإرسال — ما ينرسل ولا ينحسب شي';
   document.body.prepend(banner);
+  // Its own words, so it's never mistaken for the real panel.
+  const brand = document.querySelector('.brand');
+  if (brand) brand.lastChild.textContent = ' صفحة التجربة';
+  const title = document.querySelector('.hero-title');
+  if (title) title.textContent = 'نقدّم لين آخر خطوة ونوقف';
+  const sub = document.querySelector('.hero-sub');
+  if (sub) sub.textContent = 'تقديم حقيقي على المواقع اللي في خطتك، بس نوقف قبل زر الإرسال النهائي. ما ينرسل أي طلب ولا ينحسب.';
+  const start = document.getElementById('btn-start');
+  if (start) start.lastChild.textContent = 'ابدأ التجربة';
+  const pill = document.getElementById('dev-pill');
+  if (pill) pill.lastChild.textContent = 'تجربة';
   let firstBuild = null;
   const tick = async () => {
     const { settings } = await chrome.storage.local.get('settings');
