@@ -1690,8 +1690,9 @@ ${(snapshot.text || '').slice(0, 600)}`);
     }
     const titles = [...new Set([...(searchProfile.targetTitlesAr || []), ...(searchProfile.targetTitlesEn || [])])];
     let staleQueries = 0;
-    // Titles first; then (for a listing link) browse the general listing too — its titles are screened.
-    const queries = searchUrl.includes('{q}') ? [...titles, ...(searchUrl !== site.searchUrl ? [null] : [])] : [null];
+    // A listing link: its own pages first, newest ads (on many boards the search box doesn't really search) —
+    // their titles are screened; then the search, title by title, for what's left.
+    const queries = searchUrl.includes('{q}') ? [...(searchUrl !== site.searchUrl ? [null] : []), ...titles] : [null];
     // Like a person: one title, page 1, page 2 (the site's own "next" link), ... then the next title.
     for (const q of queries) {
      let url = q == null ? site.searchUrl : fillQuery(searchUrl, q);
