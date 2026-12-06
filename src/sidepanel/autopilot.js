@@ -137,6 +137,7 @@ export function createAutopilot(emitToPanel) {
     if (dryNextSite && curSite) {
       const sc = scoreOf(curSite);
       if (jobHelped) sc.helped++; else sc.ok++; // only jobs it got through on its own count toward the target
+      sc.kinds = { ...liKinds }; // LinkedIn: Easy Apply / company site so far (a later test picks up from here)
       showScores();
       log('step', `[DRY-RUN] ${sc.name}: ${sc.ok} من ${sc.target} وصلت لزر الإرسال لحالها${sc.helped ? `، ${sc.helped} بمساعدتك` : ''}${job.applyKind ? ` (Easy Apply ${liKinds.easy}، موقع الشركة ${liKinds.external})` : ''}`);
       if (outOfTries(sc)) throw new DrySiteDone();
@@ -2012,12 +2013,15 @@ ${(snapshot.text || '').slice(0, 600)}`);
     const perSite = {};
     const terms = searchTerms(searchProfile);
     const runSite = async (id, quota, fn) => {
+      // Test page: a site that passed in the last test isn't tried again — the test picks up at the one that failed.
+      if (dryNextSite && scoreOf(id).ok >= scoreOf(id).target) { log('step', `[DRY-RUN] ${scoreOf(id).name}: نجح قبل (${scoreOf(id).ok} من ${scoreOf(id).target}) — أكمل من اللي بعده`); return; }
       log('step', `بدأنا ${SITE_NAMES[id]}`);
       emit({ type: 'phase', text: `${SITE_NAMES[id]}: الهدف ${quota}` });
       let done = 0;
       curSite = id;
-      if (dryNextSite) { scoreOf(id); showScores(); }
-      liKinds.easy = 0; liKinds.external = 0;
+      if (dryNextSite) showScores();
+      const carried = dryNextSite ? scoreOf(id).kinds || {} : {};
+      liKinds.easy = carried.easy || 0; liKinds.external = carried.external || 0;
       try {
         done = await fn(terms, quota);
       } catch (err) {
@@ -2031,7 +2035,21 @@ ${(snapshot.text || '').slice(0, 600)}`);
       total += done;
     };
 
-    if (dryNextSite) { for (const s of sites) scoreOf(s.id); showScores(); }
+    if (dryNextSite) {
+      // Pick up from the last test: what each site already reached counts on (fresh tries for the rest).
+      // Once every site has passed, the next test starts from zero.
+      const { devScores } = await chrome.storage.local.get('devScores');
+      const last = new Map((devScores?.sites || []).map((x) => [x.id, x]));
+      const allPassed = sites.every((x) => last.get(x.id)?.ok >= last.get(x.id)?.target);
+      for (const x of sites) {
+        const sc = scoreOf(x.id);
+        const prev = !allPassed && last.get(x.id);
+        if (prev) { sc.ok = Math.min(prev.ok || 0, sc.target); sc.kinds = { ...(prev.kinds || {}) }; }
+      }
+      const from = sites.find((x) => scoreOf(x.id).ok < scoreOf(x.id).target);
+      if (!allPassed && last.size && from) log('step', `[DRY-RUN] أكمل من التجربة اللي قبل — أبدأ من ${scoreOf(from.id).name}`);
+      showScores();
+    }
     for (const s of sites) {
       checkStop();
       await runSite(s.id, s.quota, runnerFor(s));
