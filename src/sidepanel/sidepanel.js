@@ -8,6 +8,7 @@ import { createAutopilot } from './autopilot.js';
 import { getCosts, formatCost } from '../lib/pricing.js';
 import { catchErrors } from '../lib/debug-log.js';
 import { startDevLoop } from './dev-loop.js';
+import autoAnimate from '@formkit/auto-animate';
 
 // The panel opened as a dev tab (Settings > افتح وضع التطوير): runs never send (DRY-RUN).
 const DEV_MODE = new URLSearchParams(location.search).get('dev') === '1';
@@ -15,6 +16,11 @@ const DEV_MODE = new URLSearchParams(location.search).get('dev') === '1';
 catchErrors('panel');
 
 const $ = (id) => document.getElementById(id);
+
+// Lists glide when a row is added, removed or moved (AutoAnimate, MIT). Off for reduced motion.
+if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  for (const id of ['activity', 'activity-done', 'results', 'setup', 'account-changes']) autoAnimate($(id), { duration: 260, easing: 'cubic-bezier(.2, .8, .2, 1)' });
+}
 const SITE_LABELS = { bayt: 'Bayt', jadarat: 'جدارات', linkedin: 'LinkedIn', company: 'موقع شركة', sandbox: 'المحاكي' };
 const VERDICT_LABELS ={ apply: 'قدّم ✓', maybe: 'مناسبة مع فجوات — قدّم', skip: 'لا تقدّم' };
 
@@ -68,7 +74,7 @@ async function refreshSetup() {
   $('plan-line').textContent = on.map((s) => `${s.name || SITE_LABELS[s.id] || s.id} ${s.quota}`).join(' · ')
     + (plan.companySites !== false ? ' · + مواقع الشركات' : '') + ` — المجموع ${on.reduce((a, s) => a + s.quota, 0)}`;
   const done = await appliedToday();
-  $('today-num').textContent = done;
+  setNum('today-num', done);
 }
 
 // ---------- current tab ----------
@@ -382,8 +388,11 @@ function renderFillPlan(tabId, plan) {
 
 // ---------- autopilot UI ----------
 const views = { idle: $('view-idle'), run: $('view-run'), done: $('view-done') };
+// Switching screens (start -> running -> done) cross-fades with the browser's View Transitions.
 function show(view) {
-  for (const [k, v] of Object.entries(views)) v.hidden = k !== view;
+  const swap = () => { for (const [k, v] of Object.entries(views)) v.hidden = k !== view; };
+  if (views[view]?.hidden && document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) document.startViewTransition(swap);
+  else swap();
 }
 
 // Alert: a soft two-note chime, repeated while we wait, plus a "!" on the toolbar icon.

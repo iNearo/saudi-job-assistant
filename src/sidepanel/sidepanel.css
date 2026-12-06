@@ -142,6 +142,7 @@ body.running .brand-mark svg { animation: twinkle 1.6s ease-in-out infinite; }
 /* ---------- idle: the dark hero tile ---------- */
 .hero { background: var(--hero); color: var(--hero-ink); border-color: transparent; padding: 18px 18px 16px; }
 .hero .glow {
+  animation: drift 9s ease-in-out infinite alternate;
   position: absolute; inset-inline-end: -50px; top: -60px; width: 190px; height: 190px; border-radius: 50%;
   background: radial-gradient(circle, color-mix(in srgb, var(--lime) 45%, transparent), transparent 70%);
   pointer-events: none;
@@ -227,7 +228,6 @@ body.running .phase {
   display: grid; grid-template-columns: auto 1fr; grid-template-areas: "when what" "when tag";
   column-gap: 10px; row-gap: 3px; align-items: start;
   padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 13px; margin: 0;
-  animation: rowIn .3s var(--ease) both;
 }
 .activity li:last-child { border-bottom: none; }
 @keyframes rowIn { from { opacity: 0; transform: translateY(-4px); } }
@@ -324,6 +324,15 @@ li { margin: 2px 0; }
 .bad { color: var(--danger); }
 
 /* ---------- motion ---------- */
+@keyframes drift { from { transform: translate(0, 0) scale(1); } to { transform: translate(40px, 30px) scale(1.25); } }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: .28s; animation-timing-function: cubic-bezier(.2, .8, .2, 1); }
+.primary.big { overflow: hidden; }
+.primary.big:not(:disabled)::after { /* a light sweep across the Start button now and then */
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  background: linear-gradient(105deg, transparent 35%, rgba(255, 255, 255, .55) 50%, transparent 65%);
+  transform: translateX(-120%); animation: sweep 4.5s ease-in-out 1.2s infinite;
+}
+@keyframes sweep { 0%, 70% { transform: translateX(120%); } 100% { transform: translateX(-120%); } }
 .view:not([hidden]) { animation: fadeIn .3s var(--ease); } /* opacity only: a transform would trap the fixed Stop button */
 @keyframes fadeIn { from { opacity: 0; } }
 .bento > * { animation: rise .45s var(--ease) both; }
