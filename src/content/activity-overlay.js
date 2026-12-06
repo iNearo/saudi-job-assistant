@@ -1,12 +1,13 @@
 // Live "what the assistant is doing" bar on the work tab (injected with chrome.scripting).
 // Self-contained: executeScript serializes only this function.
 // recent: the run's last few lines (oldest first), shown faded above the current one — a short live log.
-export function showActivity(text, kind, recent = []) {
+// mode 'dry': a test run (dev mode) — a tag on the bar says nothing will really be sent.
+export function showActivity(text, kind, recent = [], mode = '') {
   const $$ = (s, r = document) => { const o = [...r.querySelectorAll(s)]; for (const h of r.querySelectorAll('*')) if (h.shadowRoot) o.push(...$$(s, h.shadowRoot)); return o; }; const $1 = (s) => $$(s)[0] || null; // also inside open shadow roots (LinkedIn's Easy Apply)
   const ID = 'sja-activity';
   let bar = document.getElementById(ID);
   const fresh = !bar; // a new page: show the current line at once (typing it again would look like it vanished)
-  window.__sjaLast = text ? [text, kind, recent] : null; // bar-boot.js puts it back if the page wipes it
+  window.__sjaLast = text ? [text, kind, recent, mode] : null; // bar-boot.js puts it back if the page wipes it
   if (!text) { bar?.remove(); document.getElementById('sja-cursor')?.remove(); return; }
   if (!bar) {
     bar = document.createElement('div');
@@ -35,9 +36,15 @@ export function showActivity(text, kind, recent = []) {
     const style = document.createElement('style');
     style.textContent = '@keyframes sja-pulse{0%{box-shadow:0 0 0 0 rgba(34,197,94,.7)}70%{box-shadow:0 0 0 10px rgba(34,197,94,0)}100%{box-shadow:0 0 0 0 rgba(34,197,94,0)}}#sja-activity .sja-past{scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.28) transparent}#sja-activity .sja-past::-webkit-scrollbar{width:6px}#sja-activity .sja-past::-webkit-scrollbar-thumb{background:rgba(255,255,255,.28);border-radius:3px}#sja-activity .sja-past::-webkit-scrollbar-track{background:transparent}';
     row.append(dot, label);
-    bar.append(style, past, row);
+    const tag = document.createElement('div');
+    tag.className = 'sja-mode';
+    Object.assign(tag.style, { alignSelf: 'flex-start', display: 'none', alignItems: 'center', gap: '7px', padding: '3px 10px', borderRadius: '999px', background: '#b8f36b', color: '#16181a', font: '800 12px/1.5 system-ui, "Segoe UI", Tahoma, sans-serif' });
+    tag.textContent = 'وضع التطوير · تجربة — ما راح ينرسل أي طلب';
+    bar.append(style, tag, past, row);
     document.documentElement.append(bar);
   }
+  const modeTag = bar.querySelector('.sja-mode');
+  if (modeTag) modeTag.style.display = mode === 'dry' ? 'inline-flex' : 'none';
   bar.querySelector('.sja-dot').style.background = kind === 'skipped' ? '#f59e0b' : kind === 'applied' ? '#3b82f6' : '#22c55e';
   // Each new step types itself out, so the eye goes to what's happening now.
   const label = bar.querySelector('.sja-text');
