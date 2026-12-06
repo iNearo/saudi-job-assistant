@@ -211,6 +211,9 @@ button:disabled { opacity: .5; cursor: wait; }
 @media (max-width: 520px) { .cost-grid { grid-template-columns: 1fr; } }
 
 .engine-off { display: none !important; }
+.dev-state { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 12px; border-radius: 999px; background: var(--hero); color: var(--lime); font-size: 12.5px; font-weight: 750; }
+.dev-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--lime); animation: devPulse 1.6s ease-out infinite; }
+@keyframes devPulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--lime) 70%, transparent); } 100% { box-shadow: 0 0 0 7px transparent; } }
 .key-steps { margin: 10px 0 14px; padding-inline-start: 20px; display: grid; gap: 10px; }
 .key-steps li { line-height: 1.7; }
 .key-steps li::marker { font-weight: 800; color: var(--mint-ink); }

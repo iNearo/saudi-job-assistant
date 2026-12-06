@@ -1,4 +1,5 @@
 // Options page: API key, resume upload + extraction, profile review/edit.
+import { watchDevTab, focusDevTab } from '../lib/dev-mode.js';
 import {
   getSettings, saveSettings, getProfile, saveProfile, getSearchProfile, saveSearchProfile, MODELS,
   getRunPlan, saveRunPlan, getDocs, saveDoc, getOriginalCv, saveOriginalCv, makeCustomSite, DEFAULT_RUN_PLAN,
@@ -89,7 +90,10 @@ async function initSettings() {
     debugStatus();
   });
 
-  $('open-dev').addEventListener('click', () => chrome.tabs.create({ url: chrome.runtime.getURL('sidepanel/sidepanel.html?dev=1') }));
+  $('open-dev').addEventListener('click', async () => {
+    if (!(await focusDevTab())) chrome.tabs.create({ url: chrome.runtime.getURL('sidepanel/sidepanel.html?dev=1') });
+  });
+  watchDevTab((on) => { $('dev-state').hidden = !on; $('open-dev').textContent = on ? 'روح لوضع التطوير' : 'افتح وضع التطوير'; });
 
   $('save-settings').addEventListener('click', async () => {
     await saveSettings({ apiKey: $('api-key').value.trim(), ...modelChoice(), fastMode: $('fast-mode').checked });
