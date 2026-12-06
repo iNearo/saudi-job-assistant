@@ -1987,18 +1987,34 @@ ${(snapshot.text || '').slice(0, 600)}`);
     for (const s of sites) if (s.custom) SITE_NAMES[s.id] = s.name;
     const target = sites.reduce((a, s) => a + s.quota, 0); // total = sum of enabled sites' counts
     if (!target) return 'ما فيه مواقع مفعّلة في خطة التشغيل.';
+    if (dryNextSite) {
+      // Pick up from the last test: what each site already reached counts on (fresh tries for the rest).
+      // Once every site has passed, the next test starts from zero.
+      const { devScores } = await chrome.storage.local.get('devScores');
+      const last = new Map((devScores?.sites || []).map((x) => [x.id, x]));
+      const allPassed = sites.every((x) => last.get(x.id)?.ok >= last.get(x.id)?.target);
+      for (const x of sites) {
+        const sc = scoreOf(x.id);
+        const prev = !allPassed && last.get(x.id);
+        if (prev) { sc.ok = Math.min(prev.ok || 0, sc.target); sc.kinds = { ...(prev.kinds || {}) }; }
+      }
+      const from = sites.find((x) => scoreOf(x.id).ok < scoreOf(x.id).target);
+      if (!allPassed && last.size && from) log('step', `[DRY-RUN] أكمل من التجربة اللي قبل — أبدأ من ${scoreOf(from.id).name}`);
+      showScores();
+    }
+    const passed = (id) => dryNextSite && scoreOf(id).ok >= scoreOf(id).target; // test page: done in an earlier test
 
     // 1) Sign in everywhere first, so the user does all logins at once and can then step away.
     // (Added sites: we can't tell their login state; the apply steps ask for a login if a page needs one.)
     for (const k of Object.keys(loginCache)) delete loginCache[k];
     for (const s of sites) {
       checkStop();
-      if (!s.custom && s.id !== 'sandbox') await ensureLoggedIn(s.id, SITE_START[s.id]);
+      if (!s.custom && s.id !== 'sandbox' && !passed(s.id)) await ensureLoggedIn(s.id, SITE_START[s.id]);
     }
     // 2) First visit to a site with a CV / professional file: OFFER the profile tool once.
     for (const s of sites) {
       checkStop();
-      if (loginCache[s.id] && ACCOUNT_SITES.has(s.id)) {
+      if (loginCache[s.id] && ACCOUNT_SITES.has(s.id) && !passed(s.id)) {
         try { await offerProfileReview(s.id, SITE_START[s.id]); } catch (err) {
           if (err instanceof Stopped) throw err;
           log('error', `${SITE_NAMES[s.id]}: ${err.message}`);
@@ -2035,21 +2051,6 @@ ${(snapshot.text || '').slice(0, 600)}`);
       total += done;
     };
 
-    if (dryNextSite) {
-      // Pick up from the last test: what each site already reached counts on (fresh tries for the rest).
-      // Once every site has passed, the next test starts from zero.
-      const { devScores } = await chrome.storage.local.get('devScores');
-      const last = new Map((devScores?.sites || []).map((x) => [x.id, x]));
-      const allPassed = sites.every((x) => last.get(x.id)?.ok >= last.get(x.id)?.target);
-      for (const x of sites) {
-        const sc = scoreOf(x.id);
-        const prev = !allPassed && last.get(x.id);
-        if (prev) { sc.ok = Math.min(prev.ok || 0, sc.target); sc.kinds = { ...(prev.kinds || {}) }; }
-      }
-      const from = sites.find((x) => scoreOf(x.id).ok < scoreOf(x.id).target);
-      if (!allPassed && last.size && from) log('step', `[DRY-RUN] أكمل من التجربة اللي قبل — أبدأ من ${scoreOf(from.id).name}`);
-      showScores();
-    }
     for (const s of sites) {
       checkStop();
       await runSite(s.id, s.quota, runnerFor(s));
