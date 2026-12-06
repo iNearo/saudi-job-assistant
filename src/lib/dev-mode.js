@@ -18,6 +18,25 @@ export async function focusDevTab() {
   return true;
 }
 
+const DEV_URL = () => chrome.runtime.getURL('sidepanel/sidepanel.html?dev=1');
+
+/** Turn dev mode on (open the dev tab, or bring it forward). */
+export async function openDevMode() {
+  if (!(await focusDevTab())) await chrome.tabs.create({ url: DEV_URL() });
+}
+
+/** Start a no-submit test on the simulator page: in the open dev tab, or open one that starts it. */
+export async function trySimulator() {
+  if (await focusDevTab()) await chrome.runtime.sendMessage({ type: 'dev-try-sandbox' }).catch(() => {});
+  else await chrome.tabs.create({ url: `${DEV_URL()}&try=sandbox` });
+}
+
+/** Turn dev mode off (close the dev tab). */
+export async function closeDevMode() {
+  const t = await devTab();
+  if (t) await chrome.tabs.remove(t.tabId).catch(() => {});
+}
+
 /** Calls back with true/false now and whenever it changes (checked every few seconds). */
 export function watchDevTab(cb, ms = 3000) {
   let last = null;

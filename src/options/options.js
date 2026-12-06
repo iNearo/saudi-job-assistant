@@ -1,5 +1,5 @@
 // Options page: API key, resume upload + extraction, profile review/edit.
-import { watchDevTab, focusDevTab } from '../lib/dev-mode.js';
+import { watchDevTab, openDevMode, trySimulator, closeDevMode } from '../lib/dev-mode.js';
 import {
   getSettings, saveSettings, getProfile, saveProfile, getSearchProfile, saveSearchProfile, MODELS,
   getRunPlan, saveRunPlan, getDocs, saveDoc, getOriginalCv, saveOriginalCv, makeCustomSite, DEFAULT_RUN_PLAN,
@@ -90,10 +90,14 @@ async function initSettings() {
     debugStatus();
   });
 
-  $('open-dev').addEventListener('click', async () => {
-    if (!(await focusDevTab())) chrome.tabs.create({ url: chrome.runtime.getURL('sidepanel/sidepanel.html?dev=1') });
-  });
-  watchDevTab((on) => { $('dev-state').hidden = !on; $('open-dev').textContent = on ? 'روح لوضع التطوير' : 'افتح وضع التطوير'; });
+  $('open-dev').addEventListener('click', openDevMode);
+  $('try-sim').addEventListener('click', trySimulator);
+  $('close-dev').addEventListener('click', closeDevMode);
+  watchDevTab((on) => {
+    $('dev-state').hidden = !on;
+    $('close-dev').hidden = !on;
+    $('open-dev').textContent = on ? 'روح لوضع التطوير' : 'شغّل وضع التطوير';
+  }, 1500);
 
   $('save-settings').addEventListener('click', async () => {
     await saveSettings({ apiKey: $('api-key').value.trim(), ...modelChoice(), fastMode: $('fast-mode').checked });

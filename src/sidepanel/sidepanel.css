@@ -360,6 +360,8 @@ li { margin: 2px 0; }
 }
 
 /* dev tab (?dev=1): a clear note that runs here never send */
+.dev-try { margin-inline-start: 6px; padding: 3px 12px; border: none; border-radius: 999px; background: var(--hero); color: var(--lime); font-size: 12px; font-weight: 750; }
+.dev-try:hover { opacity: .9; }
 .dev-banner {
   margin: 0 -12px 6px; padding: 8px 12px;
   background: var(--sand); color: var(--ink); border-bottom: 1px solid var(--sand-edge);
