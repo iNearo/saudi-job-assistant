@@ -4,44 +4,55 @@
   <meta charset="utf-8" />
   <title>مساعد التقديم</title>
   <link rel="stylesheet" href="sidepanel.css" />
+  <!-- Icons: Lucide (https://lucide.dev), ISC licence. -->
 </head>
 <body>
   <header class="top">
     <div class="brand">
-      <svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true">
-        <rect x="2" y="2" width="60" height="60" rx="16" fill="#00a82d"/>
-        <path d="M18 34 l9 9 l19 -21" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
-        <path class="spark" d="M50 7 l2.6 6.4 l6.4 2.6 l-6.4 2.6 l-2.6 6.4 l-2.6 -6.4 l-6.4 -2.6 l6.4 -2.6 z" fill="#ffd919" stroke="#141414" stroke-width="1.2" stroke-linejoin="round"/>
-      </svg>
+      <span class="brand-mark" aria-hidden="true"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z" /> <path d="M20 2v4" /> <path d="M22 4h-4" /> <circle cx="4" cy="20" r="2" /> </svg></span>
       مساعد التقديم
     </div>
-    <button id="open-options" class="icon-btn" aria-label="الإعدادات" title="الإعدادات">
-      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
-    </button>
+    <button id="open-options" class="icon-btn" aria-label="الإعدادات" title="الإعدادات"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M14 17H5" /> <path d="M19 7h-9" /> <circle cx="17" cy="17" r="3" /> <circle cx="7" cy="7" r="3" /> </svg></button>
   </header>
 
   <!-- ===== Idle ===== -->
   <section id="view-idle" class="view">
-    <ul id="setup" class="checklist" hidden></ul>
+    <ul id="setup" class="checklist tile" hidden></ul>
 
-    <div class="hero">
-      <p id="plan-line" class="eyebrow"></p>
-      <h1 class="hero-title">نلقى لك الوظايف المناسبة ونقدّم عنك</h1>
-      <p class="hero-sub">نمشي على المواقع بالترتيب، نحلل كل وظيفة ونقدّم على المناسب، ونوقف عند المجموع ونطلع لك النتايج. ننبهك بصوت إذا احتجناك.</p>
-      <button id="btn-start" class="primary big" disabled>ابدأ التقديم</button>
-      <button id="btn-here" class="ghost wide" disabled title="افتح صفحة الوظيفة أو نموذج التقديم، واضغط — نكمل منها بدون بحث">كمّل التقديم في الصفحة المفتوحة</button>
-      <button id="btn-profiles" class="ghost wide" disabled>راجع ملفي في المواقع</button>
-      <p id="today" class="today"></p>
-      <p id="cost-idle" class="cost-line" title="تكلفة Claude على مفتاحك (أسعار Anthropic الرسمية)"></p>
+    <div class="bento">
+      <div class="tile hero">
+        <span class="glow" aria-hidden="true"></span>
+        <p id="plan-line" class="eyebrow"></p>
+        <h1 class="hero-title">نلقى لك الوظايف المناسبة ونقدّم عنك</h1>
+        <p class="hero-sub">نمشي على المواقع بالترتيب، نحلل كل وظيفة ونقدّم على المناسب، ونوقف عند المجموع. ننبهك بصوت إذا احتجناك.</p>
+        <button id="btn-start" class="primary big" disabled><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" /> </svg>ابدأ التقديم</button>
+      </div>
+
+      <div class="tile mint stat-tile">
+        <span class="tile-icon"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M21.801 10A10 10 0 1 1 17 3.335" /> <path d="m9 11 3 3L22 4" /> </svg></span>
+        <b id="today-num" class="num">0</b>
+        <span class="cap">قدّمت اليوم</span>
+      </div>
+      <button id="btn-here" class="tile sky action-tile" disabled title="افتح صفحة الوظيفة أو نموذج التقديم، واضغط — نكمل منها بدون بحث">
+        <span class="tile-icon"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" /> <path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z" /> </svg></span>
+        <span class="action-title">كمّل في الصفحة المفتوحة</span>
+        <span class="cap">نكمل من اللي قدامك</span>
+      </button>
+      <button id="btn-profiles" class="tile sand action-tile wide" disabled>
+        <span class="tile-icon"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <circle cx="12" cy="8" r="5" /> <path d="M20 21a8 8 0 0 0-16 0" /> </svg></span>
+        <span><span class="action-title">راجع ملفي في المواقع</span><span class="cap">نقارن حساباتك ببياناتك ونقترح التحديث</span></span>
+      </button>
     </div>
+    <p id="today" class="today"></p>
+    <p id="cost-idle" class="cost-line" title="تكلفة Claude على مفتاحك (أسعار Anthropic الرسمية)"></p>
   </section>
 
   <!-- ===== Running ===== -->
   <section id="view-run" class="view" hidden>
     <p id="phase" class="phase" role="status" aria-live="polite"></p>
 
-    <div id="needs" class="needs" hidden role="alert">
-      <p class="needs-title">نحتاجك هنا</p>
+    <div id="needs" class="needs tile" hidden role="alert">
+      <p class="needs-title"><span class="tile-icon"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M18 11V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2" /> <path d="M14 10V4a2 2 0 0 0-2-2 2 2 0 0 0-2 2v2" /> <path d="M10 10.5V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2v8" /> <path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15" /> </svg></span>نحتاجك هنا</p>
       <p id="needs-msg" class="needs-msg"></p>
       <div class="needs-actions">
         <button id="btn-resume" class="primary">كمّلت ✓</button>
@@ -49,14 +60,14 @@
       </div>
     </div>
 
-    <div id="choice" class="needs" hidden role="alert">
-      <p class="needs-title">اقتراح</p>
+    <div id="choice" class="needs tile" hidden role="alert">
+      <p class="needs-title"><span class="tile-icon"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z" /> <path d="M20 2v4" /> <path d="M22 4h-4" /> <circle cx="4" cy="20" r="2" /> </svg></span>اقتراح</p>
       <p id="choice-msg" class="needs-msg"></p>
       <div id="choice-actions" class="needs-actions"></div>
     </div>
 
-    <div id="account" class="needs account" hidden role="alert">
-      <p id="account-title" class="needs-title"></p>
+    <div id="account" class="needs tile account" hidden role="alert">
+      <p class="needs-title"><span class="tile-icon"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <circle cx="12" cy="8" r="5" /> <path d="M20 21a8 8 0 0 0-16 0" /> </svg></span><span id="account-title"></span></p>
       <p class="needs-msg">اقتراحات من بياناتك لحسابك على الموقع. اختر اللي توافق عليه:</p>
       <ul id="account-changes" class="account-changes"></ul>
       <div id="account-missing" class="account-missing" hidden>
@@ -69,58 +80,67 @@
       </div>
     </div>
 
-    <article id="job" class="card job" hidden>
-      <div class="job-head">
-        <span id="job-avatar" class="avatar" aria-hidden="true"></span>
-        <div>
-          <p id="job-title" class="job-title"></p>
-          <p id="job-company" class="job-company"></p>
+    <div class="bento">
+      <article id="job" class="tile card job wide" hidden>
+        <div class="job-head">
+          <span id="job-avatar" class="avatar" aria-hidden="true"></span>
+          <div>
+            <p id="job-title" class="job-title"></p>
+            <p id="job-company" class="job-company"></p>
+          </div>
         </div>
+        <ol class="steps">
+          <li data-step="analyze"><span class="dot"></span><span class="label">تحليل الوظيفة</span><span class="note"></span></li>
+          <li data-step="tailor"><span class="dot"></span><span class="label">سيرة مفصّلة</span><span class="note"></span></li>
+          <li data-step="open"><span class="dot"></span><span class="label">فتح صفحة التقديم</span><span class="note"></span></li>
+          <li data-step="fill"><span class="dot"></span><span class="label">تعبئة النموذج</span><span class="note"></span></li>
+          <li data-step="submit"><span class="dot"></span><span class="label">إرسال</span><span class="note"></span></li>
+        </ol>
+      </article>
+
+      <div class="tile mint stat-tile stat-applied"><span class="tile-icon"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M21.801 10A10 10 0 1 1 17 3.335" /> <path d="m9 11 3 3L22 4" /> </svg></span><span id="c-applied" class="num">0</span><span class="cap">قدّمت</span></div>
+      <div class="tile sky stat-tile stat-skipped"><span class="tile-icon"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M21 4v16" /> <path d="M6.029 4.285A2 2 0 0 0 3 6v12a2 2 0 0 0 3.029 1.715l9.997-5.998a2 2 0 0 0 .003-3.432z" /> </svg></span><span id="c-skipped" class="num">0</span><span class="cap">تخطيت</span></div>
+
+      <p class="tile cost-live wide" aria-live="off"><span class="tile-icon"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1" /> <path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4" /> </svg></span><span>تكلفة Claude في هالتشغيلة: <b id="cost-run">$0.0000</b> <span id="cost-per" class="cap"></span></span></p>
+
+      <div class="tile log-tile wide">
+        <h2 class="section-title">النشاط</h2>
+        <ul id="activity" class="activity"></ul>
       </div>
-      <ol class="steps">
-        <li data-step="analyze"><span class="dot"></span><span class="label">تحليل الوظيفة</span><span class="note"></span></li>
-        <li data-step="tailor"><span class="dot"></span><span class="label">سيرة مفصّلة</span><span class="note"></span></li>
-        <li data-step="open"><span class="dot"></span><span class="label">فتح صفحة التقديم</span><span class="note"></span></li>
-        <li data-step="fill"><span class="dot"></span><span class="label">تعبئة النموذج</span><span class="note"></span></li>
-        <li data-step="submit"><span class="dot"></span><span class="label">إرسال</span><span class="note"></span></li>
-      </ol>
-    </article>
-
-    <div class="stats">
-      <div class="stat stat-applied"><span class="stat-icon" aria-hidden="true">✓</span><span id="c-applied" class="num">0</span><span class="cap">قدّمت</span></div>
-      <div class="stat stat-skipped"><span class="stat-icon" aria-hidden="true">↷</span><span id="c-skipped" class="num">0</span><span class="cap">تخطيت</span></div>
     </div>
-    <p class="cost-live" aria-live="off">تكلفة Claude في هالتشغيلة: <b id="cost-run">$0.0000</b> <span id="cost-per" class="cap"></span></p>
-
-    <h2 class="section-title">النشاط</h2>
-    <ul id="activity" class="activity"></ul>
 
     <div class="sticky-bottom">
-      <button id="btn-stop" class="danger-outline">إيقاف</button>
+      <button id="btn-stop" class="danger-outline"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <rect width="18" height="18" x="3" y="3" rx="2" /> </svg>إيقاف</button>
     </div>
   </section>
 
   <!-- ===== Finished ===== -->
   <section id="view-done" class="view" hidden>
-    <div class="card done">
-      <div id="confetti" class="confetti" aria-hidden="true"></div>
-      <svg class="done-mark" viewBox="0 0 64 64" aria-hidden="true">
-        <circle cx="32" cy="32" r="28"/>
-        <path d="M20 33 l8 8 l16 -18"/>
-      </svg>
-      <p id="done-reason" class="done-reason"></p>
-      <p id="done-counts" class="done-counts"></p>
-      <p id="done-cost" class="done-counts"></p>
-      <button id="btn-again" class="primary">ابدأ مرة ثانية</button>
+    <div class="bento">
+      <div class="tile card done wide">
+        <div id="confetti" class="confetti" aria-hidden="true"></div>
+        <svg class="done-mark" viewBox="0 0 64 64" aria-hidden="true">
+          <circle cx="32" cy="32" r="28"/>
+          <path d="M20 33 l8 8 l16 -18"/>
+        </svg>
+        <p id="done-reason" class="done-reason"></p>
+        <p id="done-counts" class="done-counts"></p>
+        <p id="done-cost" class="done-counts"></p>
+        <button id="btn-again" class="primary"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" /> </svg>ابدأ مرة ثانية</button>
+      </div>
+      <div class="tile log-tile wide">
+        <h2 class="section-title">قدّمت على</h2>
+        <ul id="results" class="activity results"></ul>
+      </div>
+      <div class="tile log-tile wide">
+        <h2 class="section-title">النشاط</h2>
+        <ul id="activity-done" class="activity"></ul>
+      </div>
     </div>
-    <h2 class="section-title">قدّمت على</h2>
-    <ul id="results" class="activity results"></ul>
-    <h2 class="section-title">النشاط</h2>
-    <ul id="activity-done" class="activity"></ul>
   </section>
 
   <!-- ===== Manual tools ===== -->
-  <details class="manual">
+  <details class="manual tile">
     <summary>أدوات يدوية للصفحة الحالية</summary>
     <div class="manual-body">
       <button id="btn-analyze" class="ghost" disabled>حلل الوظيفة</button>
