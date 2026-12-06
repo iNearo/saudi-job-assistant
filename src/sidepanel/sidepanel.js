@@ -9,6 +9,7 @@ import { getCosts, formatCost, costParts } from '../lib/pricing.js';
 import { catchErrors } from '../lib/debug-log.js';
 import { startDevLoop } from './dev-loop.js';
 import autoAnimate from '@formkit/auto-animate';
+import { watchDevTab, focusDevTab } from '../lib/dev-mode.js';
 
 // The panel opened as a dev tab (Settings > افتح وضع التطوير): runs never send (DRY-RUN).
 const DEV_MODE = new URLSearchParams(location.search).get('dev') === '1';
@@ -23,6 +24,11 @@ if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
 }
 const SITE_LABELS = { bayt: 'Bayt', jadarat: 'جدارات', linkedin: 'LinkedIn', company: 'موقع شركة', sandbox: 'المحاكي' };
 const VERDICT_LABELS ={ apply: 'قدّم ✓', maybe: 'مناسبة مع فجوات — قدّم', skip: 'لا تقدّم' };
+
+// "Dev mode on" badge: in the dev tab itself, and in the normal panel while the dev tab is open.
+if (DEV_MODE) $('dev-pill').hidden = false;
+else watchDevTab((on) => { $('dev-pill').hidden = !on; });
+$('dev-pill').addEventListener('click', () => { if (!DEV_MODE) focusDevTab(); });
 
 const openResults = () => chrome.tabs.create({ url: chrome.runtime.getURL('results/results.html') });
 $('btn-results').addEventListener('click', openResults);
