@@ -359,9 +359,37 @@ li { margin: 2px 0; }
   body.running .phase { color: var(--muted); background: none; }
 }
 
+/* ---------- the test page (dev tab, ?dev=1): amber "lab" look so it's never mistaken for the real panel ---------- */
+body.dev-mode {
+  --bg: #f7efd9; --hero: #ffd34d; --hero-ink: #1d1600; --hero-muted: rgba(29, 22, 0, .68);
+  min-height: 100vh;
+  background: var(--bg) repeating-linear-gradient(-45deg, transparent 0 22px, rgba(122, 83, 0, .05) 22px 44px);
+}
+@media (prefers-color-scheme: dark) {
+  body.dev-mode { --bg: #17130a; --hero: #ffd34d; background: var(--bg) repeating-linear-gradient(-45deg, transparent 0 22px, rgba(255, 211, 77, .05) 22px 44px); }
+}
+body.dev-mode .hero .glow { display: none; }
+body.dev-mode .hero::before { /* caution-tape edge */
+  content: ""; position: absolute; inset-inline: 0; top: 0; height: 8px;
+  background: repeating-linear-gradient(-45deg, #16181a 0 10px, transparent 10px 20px); opacity: .85;
+}
+body.dev-mode .eyebrow:not(:empty)::before { background: #16181a; box-shadow: none; }
+body.dev-mode .primary.big { background: #16181a; color: #ffd34d; box-shadow: 0 10px 24px -12px rgba(0, 0, 0, .5); }
+body.dev-mode .primary.big:hover:not(:disabled) { background: #000; }
+body.dev-mode .primary.big::after { display: none; }
+body.dev-mode .brand-mark { filter: hue-rotate(-45deg) saturate(1.4); }
+body.dev-mode .dev-pill { background: #ffd34d; color: #1d1600; }
+body.dev-mode .dev-dot { background: #1d1600; }
+body.dev-mode .card.done { background: #ffd34d; color: #1d1600; }
+body.dev-mode .card.done .done-counts { color: rgba(29, 22, 0, .7); }
+body.dev-mode .done-mark circle, body.dev-mode .done-mark path { stroke: #16181a; }
+body.dev-mode .card.done .primary { background: #16181a; color: #ffd34d; }
+body.dev-mode .card.done .ghost.on-dark { color: #1d1600; border-color: rgba(29, 22, 0, .3); }
+
 /* dev tab (?dev=1): a clear note that runs here never send */
 .dev-banner {
-  margin: 0 -12px 6px; padding: 8px 12px;
-  background: var(--sand); color: var(--ink); border-bottom: 1px solid var(--sand-edge);
-  font-size: 12.5px; font-weight: 700; line-height: 1.5; text-align: center; overflow-wrap: anywhere;
+  margin: 0 -12px 0; padding: 9px 12px 13px;
+  background-image: linear-gradient(#16181a, #16181a), repeating-linear-gradient(-45deg, #ffd34d 0 8px, #16181a 8px 16px);
+  background-size: 100% calc(100% - 5px), 100% 100%; background-repeat: no-repeat;
+  color: #ffd34d; font-size: 12.5px; font-weight: 750; line-height: 1.5; text-align: center; overflow-wrap: anywhere;
 }
