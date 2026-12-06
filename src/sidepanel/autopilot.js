@@ -100,6 +100,8 @@ export function createAutopilot(emitToPanel) {
   // A job on the test run that didn't reach the send step.
   const countFail = (why) => {
     if (!dryNextSite || !curSite) return;
+    // A posting that's gone (404, expired, closed) says nothing about the tool: not a failed try.
+    if (/404|not found|no longer (available|accepting)|expired|غير موجود|لم تعد متاحة|انتهى|منتهي|مغلق|غير متاح/i.test(why || '')) return;
     const sc = scoreOf(curSite);
     sc.failed++;
     sc.why = [...sc.why, why].slice(-3);
