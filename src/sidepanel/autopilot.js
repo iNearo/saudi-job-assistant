@@ -1729,10 +1729,32 @@ ${(snapshot.text || '').slice(0, 600)}`);
           if (!job.company || /confidential|سري|غير معلن|undisclosed/i.test(job.company)) job.confidential = true;
           showJob(job, analysis);
           if (!(await employerOk(job, page?.text || ''))) continue; // mandatory: real company only
+          // News-style boards only post the ad: applying is on the employer's own site, behind a link
+          // ("اضغط هنا للانتقال إلى بوابة التقديم الرسمية", often a short link). Follow it, and go on only if
+          // where it lands is the company's official site — same check as LinkedIn's outside links.
+          const out = await onPage(() => {
+            const APPLY = /تقديم|التقديم|قدّم|قدم الآن|بوابة|رابط التقديم|apply/i;
+            const a = [...document.querySelectorAll('main a[href], article a[href], a[href]')].find((x) => x.getClientRects().length
+              && /^https?:/.test(x.href) && new URL(x.href).hostname !== location.hostname && APPLY.test(x.innerText || ''));
+            return a?.href || '';
+          }).catch(() => '');
+          let startUrl = job.url;
+          let applyAs = { siteId: site.id, boardName: site.name, stayOnSite: true };
+          if (out) {
+            stepper('open', 'active');
+            await openInWorkTab(out);
+            const landed = (await chrome.tabs.get(workTabId).catch(() => null))?.url || '';
+            if (!/^https?:/.test(landed) || new URL(landed).hostname === new URL(job.url).hostname) { bump('skipped'); log('skipped', `${job.title} — رابط التقديم ما فتح`, { url: job.url }); countFail('رابط التقديم ما فتح'); continue; }
+            log('step', `${job.title}: رابط التقديم يودّي على ${new URL(landed).hostname}`);
+            if (!(await externalSiteOk(job, landed))) continue;
+            startUrl = landed;
+            job.url = landed;
+            applyAs = { siteId: site.id, allowSignup: true };
+          }
           const pdf = await tailoredPdf(job, page?.text || '');
-          await openInWorkTab(job.url);
+          await openInWorkTab(startUrl);
           stepper('open', 'done');
-          if ((await applyLoop(job, analysis, { siteId: site.id, startUrl: job.url, pdf, boardName: site.name, stayOnSite: true })) === 'applied') {
+          if ((await applyLoop(job, analysis, { ...applyAs, startUrl, pdf })) === 'applied') {
             if (++applied >= quota) return applied;
             await sleep(PAUSE_BETWEEN_APPLICATIONS_MS);
           }
