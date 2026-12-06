@@ -126,10 +126,13 @@ export async function saveRunPlan(runPlan) {
 // secrets and card numbers are never kept.
 const SENSITIVE_LABEL = /password|كلمة المرور|كلمة السر|otp|verification|رمز التحقق|رمز التفعيل|كود|cvv|cvc|card number|رقم البطاقة|بطاقة ائتمان|بطاقة الائتمان|credit card/i;
 
+const CONSENT = /agree|consent|terms|privacy|conditions|أوافق|موافق|الشروط|الأحكام|الخصوصية|إقرار|أقر/i;
+
 export async function getAnswers() {
   const { answers = [] } = await chrome.storage.local.get('answers');
-  // An "answer" that only repeats its question (an old misread radio) is no answer.
-  return answers.filter((a) => a.answer !== a.question);
+  // An "answer" that only repeats its question (an old misread radio) is no answer; agreeing to terms /
+  // privacy is the user's call on each site, never a saved answer (older saves are ignored too).
+  return answers.filter((a) => a.answer !== a.question && !CONSENT.test(`${a.question} ${a.answer}`));
 }
 
 export async function addAnswers(list) {
