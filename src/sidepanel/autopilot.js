@@ -92,7 +92,7 @@ export function createAutopilot(emitToPanel) {
   const outOfTries = (sc) => sc.ok >= sc.target || sc.ok + sc.helped + sc.failed >= 2 * sc.target;
   const showScores = () => {
     const sites = Object.values(scores).map((x) => ({ ...x, why: [...x.why] }));
-    barScores = sites;
+    barScores = sites.filter((x) => x.id === curSite); // the bar shows only the site being worked on
     emit({ type: 'scores', sites });
     if (lastBar[0]) pageBar(...lastBar);
     chrome.storage.local.set({ devScores: { at: Date.now(), sites } }).catch(() => {});
