@@ -663,7 +663,7 @@ export function createAutopilot(emitToPanel) {
       }
 
       // The form is inside a frame (iCIMS…): open it directly — only on this site or a known hiring system.
-      if (snapshot.formFrame && !framesOpened.has(snapshot.formFrame)) {
+      if ((policy.allowSignup || policy.stayOnSite) && snapshot.formFrame && !framesOpened.has(snapshot.formFrame)) { // company sites only — never the job boards' own frames
         const fh = (() => { try { return new URL(snapshot.formFrame).hostname; } catch { return ''; } })();
         if (fh && (siteKey(fh) === site || companies.isAtsHost(fh))) {
           framesOpened.add(snapshot.formFrame);
