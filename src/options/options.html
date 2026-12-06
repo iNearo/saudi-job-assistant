@@ -276,6 +276,17 @@
       <p class="muted small">أول تشغيل: بيطلب منك تسجيل الدخول في كل موقع مرة وحدة (جدارات بالنفاذ)، وبعدها الجلسة تنحفظ في المتصفح.</p>
     </section>
 
+    <!-- Optional: verification codes from Gmail (off unless the user turns it on) -->
+    <section class="card" data-tab="plan">
+      <h2>رموز التحقق من Gmail <span class="muted small">(اختياري)</span></h2>
+      <label class="switch-row">
+        <input id="gmail-codes" type="checkbox" role="switch" />
+        <span><b>اقرأ رمز التحقق من إيميلي</b><span class="muted small">إذا موقع طلب رمز أرسله لإيميلك، نفتح Gmail ونجيبه بدل ما نوقفك.</span></span>
+      </label>
+      <span id="gmail-status" class="status" role="status" aria-live="polite"></span>
+      <p class="muted small">يشتغل مع Gmail في هذا المتصفح (لازم تكون مسجل دخول فيه). نقرا بس الرسايل اللي وصلت في آخر 15 دقيقة وفيها رمز، وناخذ الأرقام بس — ما نحفظ الرمز ولا نفتح غيرها ولا يطلع شي من جهازك. إذا ما لقيناه نرجع نطلبه منك.</p>
+    </section>
+
     <!-- Done (wizard only) -->
     <section class="card done-card" data-step="5">
       <div class="done-mark">✓</div>

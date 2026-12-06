@@ -354,3 +354,52 @@ export function uploadFile(id, base64, fileName) {
   el.dispatchEvent(new Event('change', { bubbles: true }));
   return { ok: el.files.length > 0 };
 }
+
+// Gmail search results (optional "codes from Gmail"): the newest email in the window that carries a
+// verification code. An open email is read in full; a code only in a row that isn't open gets opened.
+// keys: words for the company / apply site, to prefer the right email. Returns { code } / { open } / { signedOut } / {}.
+export function readGmailCode(keys) {
+  if (/accounts\.google\.com/.test(location.host)) return { signedOut: true };
+  const WORD = /code|verification|verify|otp|passcode|one[- ]time|رمز|كود|التحقق/i;
+  const pick = (t) => {
+    const m = t.match(/(?:code|رمز|كود|otp|passcode|pin)[^0-9]{0,60}?(\d{4,8})(?!\d)/i) || t.match(/(?<!\d)(\d{4,8})(?!\d)[^0-9]{0,40}(?:is your|هو رمز|رمز التحقق)/i);
+    return m ? m[1] : '';
+  };
+  const norm = (x) => String(x || '').toLowerCase();
+  const related = (t) => keys.some((k) => k && norm(t).includes(norm(k)));
+  const open = [...document.querySelectorAll('.a3s')].filter((e) => e.getClientRects().length).map((e) => e.innerText).join('\n');
+  if (open) {
+    const head = document.querySelector('h2.hP')?.innerText || '';
+    const from = [...document.querySelectorAll('.gD[email]')].map((e) => e.getAttribute('email')).join(' ');
+    const code = WORD.test(head + open) ? pick(head + ' ' + open) : '';
+    return code ? { code, related: related(head + open + from) } : { none: true };
+  }
+  const rows = [...document.querySelectorAll('tr.zA')].filter((r) => r.getClientRects().length && WORD.test(r.innerText || ''));
+  if (!rows.length) return {};
+  const scored = rows.map((r) => ({ r, text: (r.innerText || '') + ' ' + [...r.querySelectorAll('[email]')].map((e) => e.getAttribute('email')).join(' ') }));
+  const best = scored.find((x) => related(x.text)) || (scored.length === 1 ? scored[0] : null);
+  if (!best) return {};
+  const code = pick(best.text);
+  if (code) return { code, related: related(best.text) };
+  best.r.click(); // the code isn't in the preview: open it, read it next time
+  return { open: true };
+}
+
+// Put a verification code into the page: one box, or one digit per box.
+export function typeCode(code) {
+  const vis = (e) => e.getClientRects().length > 0 && !e.disabled && !e.readOnly;
+  const all = [...document.querySelectorAll('input')].filter(vis).filter((i) => !/^(hidden|checkbox|radio|submit|button|password|email|file)$/.test(i.type));
+  const label = (i) => `${i.labels?.[0]?.innerText || ''} ${i.getAttribute('aria-label') || ''} ${i.placeholder || ''} ${i.name || ''} ${i.id || ''} ${i.autocomplete || ''}`;
+  const set = (i, v) => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, v);
+    i.dispatchEvent(new Event('input', { bubbles: true }));
+    i.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  const boxes = all.filter((i) => i.maxLength === 1);
+  if (boxes.length >= code.length) { boxes.slice(0, code.length).forEach((b, k) => set(b, code[k])); return true; }
+  const f = all.find((i) => /one-time-code|verif|otp|code|pin|رمز|كود|التحقق/i.test(label(i)));
+  if (!f) return false;
+  f.focus();
+  set(f, code);
+  return true;
+}
