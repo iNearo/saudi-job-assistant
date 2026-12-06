@@ -29,6 +29,7 @@
         <button id="btn-start" class="primary big" disabled><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" /> </svg>ابدأ التقديم</button>
       </div>
 
+      <div id="scores-idle" class="tile scoreboard wide" hidden><h2 class="section-title">نتايج التجربة <span class="cap">وصل لزر الإرسال لحاله / الهدف</span></h2><ul class="score-list"></ul></div>
       <button id="btn-results" class="tile mint stat-tile action-tile" title="افتح صفحة نتائجي">
         <span class="tile-icon"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M21.801 10A10 10 0 1 1 17 3.335" /> <path d="m9 11 3 3L22 4" /> </svg></span>
         <b id="today-num" class="num">0</b>
@@ -106,6 +107,7 @@
       <div class="tile mint stat-tile stat-applied"><span class="tile-icon"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M21.801 10A10 10 0 1 1 17 3.335" /> <path d="m9 11 3 3L22 4" /> </svg></span><span id="c-applied" class="num">0</span><span class="cap">قدّمت</span></div>
       <div class="tile sky stat-tile stat-skipped"><span class="tile-icon"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M21 4v16" /> <path d="M6.029 4.285A2 2 0 0 0 3 6v12a2 2 0 0 0 3.029 1.715l9.997-5.998a2 2 0 0 0 .003-3.432z" /> </svg></span><span id="c-skipped" class="num">0</span><span class="cap">تخطيت</span></div>
 
+      <div id="scores-run" class="tile scoreboard wide" hidden><h2 class="section-title">نتايج التجربة <span class="cap">وصل لزر الإرسال لحاله / الهدف</span></h2><ul class="score-list"></ul></div>
       <p class="tile cost-live wide" aria-live="off"><span class="tile-icon"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1" /> <path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4" /> </svg></span><span>تكلفة النموذج في هالتشغيلة: <b id="cost-run">$0.0000</b> <span id="cost-per" class="cap"></span></span></p>
 
       <div class="tile log-tile wide">
@@ -134,6 +136,7 @@
         <button id="btn-results-done" class="ghost on-dark"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M13 5h8" /> <path d="M13 12h8" /> <path d="M13 19h8" /> <path d="m3 17 2 2 4-4" /> <path d="m3 7 2 2 4-4" /> </svg>كل نتائجي</button>
         <button id="btn-again" class="primary"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" /> </svg>ابدأ مرة ثانية</button>
       </div>
+      <div id="scores-done" class="tile scoreboard wide" hidden><h2 class="section-title">نتايج التجربة <span class="cap">وصل لزر الإرسال لحاله / الهدف</span></h2><ul class="score-list"></ul></div>
       <div class="tile log-tile wide">
         <h2 class="section-title">قدّمت على</h2>
         <ul id="results" class="activity results"></ul>

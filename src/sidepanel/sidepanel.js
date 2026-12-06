@@ -80,6 +80,38 @@ async function refreshSetup() {
     + (plan.companySites !== false ? ' · + مواقع الشركات' : '') + ` — المجموع ${on.reduce((a, s) => a + s.quota, 0)}`;
   const done = await appliedToday();
   setNum('today-num', done);
+  // Test page: the last test's scoreboard, or each site of the plan at 0 of its target.
+  if (DEV_MODE) {
+    const { devScores } = await chrome.storage.local.get('devScores');
+    renderScores(devScores?.sites?.length ? devScores.sites
+      : on.map((x) => ({ id: x.id, name: x.name || SITE_LABELS[x.id] || x.id, target: x.id === 'linkedin' ? 6 : 3, ok: 0, helped: 0, failed: 0, why: [] })), devScores ? 'last' : 'new');
+  }
+}
+
+// ---------- test page scoreboard ----------
+// One row per site: "3 من 3" (reached the send step on its own), plus how many needed the user and why others failed.
+function renderScores(sites, when = 'live') {
+  if (!DEV_MODE) return;
+  for (const id of ['scores-idle', 'scores-run', 'scores-done']) {
+    const box = $(id);
+    box.hidden = !sites.length;
+    box.querySelector('.score-list').replaceChildren(...sites.map((x) => {
+      const tries = x.ok + x.helped + x.failed;
+      const state = x.ok >= x.target ? 'pass' : tries >= 2 * x.target ? 'fail' : tries ? 'going' : 'idle';
+      const li = el('li', `score ${state}`);
+      const head = el('div', 'score-head');
+      head.append(el('b', 'score-name', x.name), el('span', 'score-num', `${x.ok} من ${x.target}`));
+      const bar = el('div', 'score-bar');
+      for (let i = 0; i < x.target; i++) bar.append(el('i', i < x.ok ? 'ok' : i < x.ok + x.helped ? 'helped' : ''));
+      const note = [
+        state === 'pass' ? 'شغال ✓' : state === 'fail' ? (x.ok ? 'ما وصل للهدف' : 'ما عرف') : state === 'going' && when === 'live' ? 'يجرب…' : when === 'new' ? 'ما تجرّب بعد' : '',
+        x.helped ? `${x.helped} بمساعدتك` : '',
+        x.failed ? `فشل ${x.failed}${x.why?.length ? `: ${x.why[x.why.length - 1]}` : ''}` : '',
+      ].filter(Boolean).join(' · ');
+      li.append(head, bar, el('span', 'cap', note));
+      return li;
+    }));
+  }
 }
 
 // ---------- current tab ----------
@@ -585,6 +617,7 @@ const autopilot = createAutopilot((e) => {
       document.querySelectorAll('.steps li').forEach((li) => { li.className = ''; li.querySelector('.note').textContent = ''; });
       break;
     case 'step': setStep(e.key, e.state, e.note); break;
+    case 'scores': renderScores(e.sites); break;
     case 'counts':
       setNum('c-applied', e.applied);
       lastApplied = e.applied;

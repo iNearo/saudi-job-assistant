@@ -18,7 +18,7 @@ import { optionAlternatives } from '../lib/option-match.js';
 import { snapshotPage, clickButton, clickSignupLink, uploadFile, loginWithCredentials, fillNewPassword, loginState, findProfileLink, collectJobLinks, findNextPage, findSearchTemplate } from '../content/page-agent.js';
 import { getCredential, saveCredential, deleteCredential, generatePassword, siteKey } from '../lib/vault.js';
 import { MIN_APPLY_SCORE } from '../lib/fit.js';
-import { showActivity, highlightTarget, pointAtFields, scrollToMain, markButtons, pageHtml, dismissOverlays, scrollPage, markStopButton } from '../content/activity-overlay.js';
+import { showActivity, highlightTarget, pointAtFields, scrollToMain, markButtons, pageHtml, dismissOverlays, scrollPage, markStopButton, watchUser } from '../content/activity-overlay.js';
 import { pageFuncName, sandboxJobs, sandboxOpenApply } from '../content/page-funcs.js';
 import { searchUrl, verifyQueries, companyJobQueries, readSearchResults, formatNotes, JOB_BOARDS } from '../lib/web-search.js';
 import { debugLog } from '../lib/debug-log.js';
@@ -74,7 +74,6 @@ export function createAutopilot(emitToPanel) {
   let callCap = Infinity;
   let dryLimit = Infinity; // jobs that reach the send step before the run ends
   let dryNextSite = false; // dev run of the plan: DRY_PER_SITE send steps reached = this site works, move on
-  let siteDry = 0; // send steps reached on the current site
   // A dev site test that is stopped (to load a fix) picks up where it was: jobs that already reached the
   // send step aren't redone, and the counts carry on. Cleared once the test's goal is reached.
   let testSite = null;
@@ -83,6 +82,28 @@ export function createAutopilot(emitToPanel) {
   const liKinds = { easy: 0, external: 0 }; // LinkedIn dev tests: DRY_PER_SITE of each — Easy Apply and the company's own site
   let jobLessons = []; // fixes that worked during the current job, saved once it gets through
   let jobSite = ''; // the site the current job's form is on (for shared lessons)
+  // Test page scoreboard: per site, how many jobs reached the send step on their own (ok), with the
+  // user's help (helped), or didn't (failed), against a target. A site that keeps failing is left
+  // after 2× its target tries, so one broken site doesn't hold up the rest.
+  let scores = {};
+  let curSite = '';
+  let jobHelped = false; // the user sorted out a step of the current job
+  const scoreOf = (id) => (scores[id] ||= { id, name: SITE_NAMES[id] || id, target: id === 'linkedin' ? 2 * DRY_PER_SITE : DRY_PER_SITE, ok: 0, helped: 0, failed: 0, why: [] });
+  const outOfTries = (sc) => sc.ok >= sc.target || sc.ok + sc.helped + sc.failed >= 2 * sc.target;
+  const showScores = () => {
+    const sites = Object.values(scores).map((x) => ({ ...x, why: [...x.why] }));
+    emit({ type: 'scores', sites });
+    chrome.storage.local.set({ devScores: { at: Date.now(), sites } }).catch(() => {});
+  };
+  // A job on the test run that didn't reach the send step.
+  const countFail = (why) => {
+    if (!dryNextSite || !curSite) return;
+    const sc = scoreOf(curSite);
+    sc.failed++;
+    sc.why = [...sc.why, why].slice(-3);
+    showScores();
+    if (outOfTries(sc)) throw new DrySiteDone();
+  };
 
   // A fix only becomes a lesson when the job then got through (sent, or reached the send step in a dry run).
   async function keepLessons() {
@@ -110,12 +131,13 @@ export function createAutopilot(emitToPanel) {
     await keepLessons();
     if (job.applyKind) liKinds[job.applyKind]++;
     if (testSite) { testDone.set(`${job.site}:${job.id || job.url}`, job.applyKind || ''); await saveTestProgress(); }
-    const perSite = job.applyKind ? 2 * DRY_PER_SITE : DRY_PER_SITE;
     if (++dryJobs >= dryLimit) throw new TestDone();
-    if (dryNextSite) {
-      siteDry++;
-      log('step', `[DRY-RUN] ${SITE_NAMES[job.site] || job.site || ''}: ${siteDry} من ${perSite} وصلت لزر الإرسال${job.applyKind ? ` (Easy Apply ${liKinds.easy}، موقع الشركة ${liKinds.external})` : ''}`);
-      if (siteDry >= perSite) throw new DrySiteDone();
+    if (dryNextSite && curSite) {
+      const sc = scoreOf(curSite);
+      if (jobHelped) sc.helped++; else sc.ok++; // only jobs it got through on its own count toward the target
+      showScores();
+      log('step', `[DRY-RUN] ${sc.name}: ${sc.ok} من ${sc.target} وصلت لزر الإرسال لحالها${sc.helped ? `، ${sc.helped} بمساعدتك` : ''}${job.applyKind ? ` (Easy Apply ${liKinds.easy}، موقع الشركة ${liKinds.external})` : ''}`);
+      if (outOfTries(sc)) throw new DrySiteDone();
     }
     return 'dry';
   }
@@ -547,17 +569,33 @@ export function createAutopilot(emitToPanel) {
 
     let recoveries = 0;
     jobLessons = [];
+    jobHelped = false;
     let sameCount = 0;
     let testPushed = false; // dev test: told the agent once that the degree doesn't matter
     let sentThisJob = false; // we pressed a send / confirm button for this job
     let blank = 0;
     // Like a person: when something goes wrong, look at the page and sort it out (live, on screen).
+    let helps = 0;
     const tryRecover = async (problem) => {
-      if (recoveries >= MAX_RECOVERIES) return false;
-      recoveries++;
-      const fix = await recover(job, problem, history);
-      if (fix?.why) jobLessons.push({ problem, fix: fix.why, site: SITE_NAMES[policy.siteId] || policy.siteId });
-      return !!fix;
+      if (recoveries < MAX_RECOVERIES) {
+        recoveries++;
+        const fix = await recover(job, problem, history);
+        if (fix?.why) jobLessons.push({ problem, fix: fix.why, site: SITE_NAMES[policy.siteId] || policy.siteId });
+        if (fix) return true;
+      }
+      // Test page: its own fixes didn't work — ask the user to do this step, watch what they do, and keep it as a lesson.
+      if (!dryNextSite || helps >= 2) return false;
+      helps++;
+      await onPage(watchUser, [true]).catch(() => {});
+      const a = await needUser(`علقت: ${problem} — سوّها أنت في الصفحة وأنا أتابع وش تسوي عشان أتعلم، وبعدها اضغط «كمّلت» (أو «تخطي»)`, job);
+      const steps = (await onPage(watchUser, [false]).catch(() => null)) || [];
+      if (a === 'skip') return false;
+      jobHelped = true;
+      const did = steps.length ? steps.join(' ← ') : 'المستخدم صلّحها بنفسه';
+      history.push({ step: history.length + 1, did: `المستخدم صلّح: ${did}` });
+      if (steps.length) jobLessons.push({ problem, fix: `اللي سوّاه المستخدم: ${did}`, site: SITE_NAMES[policy.siteId] || policy.siteId });
+      log('step', `${job.title}: تعلّمت منك — ${did}`);
+      return true;
     };
     for (let i = 0; i < MAX_STEPS_PER_JOB; i++) {
      try {
@@ -823,6 +861,7 @@ export function createAutopilot(emitToPanel) {
         stepper('submit', 'skip');
         bump('skipped');
         log('skipped', `${job.title}: ${s.message}`, { url: job.url });
+        countFail(s.message);
         return;
       }
       if (s.status === 'needs_user') {
@@ -1014,6 +1053,7 @@ ${(snapshot.text || '').slice(0, 600)}`);
     bump('skipped');
     log('skipped', `${job.title} — ${why}`, { url: job.url });
     remember(job, `تخطّي: ${why}`); // passed on (by the user, or the step limit): don't bring it back next run
+    countFail(why);
   }
 
   // ---------- sign in first (results then match the user's account) ----------
@@ -1951,21 +1991,23 @@ ${(snapshot.text || '').slice(0, 600)}`);
       log('step', `بدأنا ${SITE_NAMES[id]}`);
       emit({ type: 'phase', text: `${SITE_NAMES[id]}: الهدف ${quota}` });
       let done = 0;
-      siteDry = 0;
+      curSite = id;
+      if (dryNextSite) { scoreOf(id); showScores(); }
       liKinds.easy = 0; liKinds.external = 0;
       try {
         done = await fn(terms, quota);
       } catch (err) {
-        if (err instanceof DrySiteDone) { log('step', `[DRY-RUN] ${SITE_NAMES[id]}: ${DRY_PER_SITE} وظايف وصلت لخطوة الإرسال — الموقع شغال، أنتقل للموقع اللي بعده`); return; }
+        if (err instanceof DrySiteDone) { const sc = scoreOf(id); log('step', `[DRY-RUN] ${sc.name}: ${sc.ok} من ${sc.target}${sc.ok >= sc.target ? ' — الموقع شغال' : ' — جربت كفاية'}، أنتقل للموقع اللي بعده`); return; }
         if (err instanceof Stopped) throw err;
         log('error', `${SITE_NAMES[id]}: ${err.message}`);
       }
-      if (dryNextSite) { log('step', `[DRY-RUN] ${SITE_NAMES[id]}: خلصت الوظايف المناسبة — ${siteDry} من ${DRY_PER_SITE} وصلت لزر الإرسال، أنتقل للي بعده`); return; }
+      if (dryNextSite) { const sc = scoreOf(id); log('step', `[DRY-RUN] ${sc.name}: خلصت الوظايف المناسبة — ${sc.ok} من ${sc.target}، أنتقل للي بعده`); return; }
       if (done < quota) log('step', `${SITE_NAMES[id]}: خلصت كل المسميات والصفحات — قدّمت ${done} من ${quota}، أنتقل للي بعده`);
       perSite[id] = (perSite[id] || 0) + done;
       total += done;
     };
 
+    if (dryNextSite) { for (const s of sites) scoreOf(s.id); showScores(); }
     for (const s of sites) {
       checkStop();
       await runSite(s.id, s.quota, runnerFor(s));
@@ -1997,6 +2039,7 @@ ${(snapshot.text || '').slice(0, 600)}`);
       dryJobs = 0;
       dryLimit = mode === 'site-test' ? (site === 'linkedin' ? 2 * DRY_PER_SITE : TEST_JOBS) : mode === 'here' ? 1 : Infinity;
       liKinds.easy = 0; liKinds.external = 0;
+      scores = {}; curSite = '';
       dryNextSite = dryRun && mode === 'apply'; // the dev tab's plan run: one send step per site, then the next site
       modelCalls = 0;
       callCap = mode === 'site-test' ? CAP_SITE_TEST : dryNextSite ? CAP_PLAN_TEST : Infinity;
