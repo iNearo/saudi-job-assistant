@@ -65,6 +65,13 @@ export async function resetCosts() {
 }
 
 /** "$0.0123 (0.05 ر.س)" — more decimals for tiny amounts. */
+/** The same amount as two parts, for layouts that show dollars and riyals on separate lines. */
+export function costParts(usd) {
+  const digits = usd < 0.01 ? 4 : usd < 1 ? 3 : 2;
+  const sar = usd * USD_TO_SAR;
+  return { usd: `${usd.toFixed(digits)}`, sar: `${sar.toFixed(sar < 1 ? 3 : 2)} ر.س` };
+}
+
 export function formatCost(usd) {
   const digits = usd < 0.01 ? 4 : usd < 1 ? 3 : 2;
   const sar = (usd * USD_TO_SAR).toFixed(usd * USD_TO_SAR < 1 ? 3 : 2);

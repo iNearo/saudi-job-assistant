@@ -9,7 +9,7 @@
 <body>
   <header class="top">
     <div class="brand">
-      <span class="brand-mark" aria-hidden="true"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z" /> <path d="M20 2v4" /> <path d="M22 4h-4" /> <circle cx="4" cy="20" r="2" /> </svg></span>
+      <img class="brand-mark" src="../icons/logo.svg" alt="" />
       مساعد التقديم
     </div>
     <button id="open-options" class="icon-btn" aria-label="الإعدادات" title="الإعدادات"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M14 17H5" /> <path d="M19 7h-9" /> <circle cx="17" cy="17" r="3" /> <circle cx="7" cy="7" r="3" /> </svg></button>
@@ -42,9 +42,13 @@
         <span class="tile-icon"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <circle cx="12" cy="8" r="5" /> <path d="M20 21a8 8 0 0 0-16 0" /> </svg></span>
         <span><span class="action-title">راجع ملفي في المواقع</span><span class="cap">نقارن حساباتك ببياناتك ونقترح التحديث</span></span>
       </button>
+      <div id="cost-idle" class="tile cost-tile wide" hidden title="تكلفة النموذج على مفتاحك (أسعار المزوّد الرسمية)">
+        <span class="tile-icon"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1" /> <path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4" /> </svg></span>
+        <div class="cost-col"><span class="cap">تكلفة اليوم</span><b id="cost-today-usd" class="cost-usd">$0</b><span id="cost-today-sar" class="cost-sar"></span></div>
+        <div class="cost-col"><span class="cap">المجموع</span><b id="cost-total-usd" class="cost-usd">$0</b><span id="cost-total-sar" class="cost-sar"></span></div>
+      </div>
     </div>
     <p id="today" class="today"></p>
-    <p id="cost-idle" class="cost-line" title="تكلفة Claude على مفتاحك (أسعار Anthropic الرسمية)"></p>
   </section>
 
   <!-- ===== Running ===== -->
@@ -101,7 +105,7 @@
       <div class="tile mint stat-tile stat-applied"><span class="tile-icon"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M21.801 10A10 10 0 1 1 17 3.335" /> <path d="m9 11 3 3L22 4" /> </svg></span><span id="c-applied" class="num">0</span><span class="cap">قدّمت</span></div>
       <div class="tile sky stat-tile stat-skipped"><span class="tile-icon"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M21 4v16" /> <path d="M6.029 4.285A2 2 0 0 0 3 6v12a2 2 0 0 0 3.029 1.715l9.997-5.998a2 2 0 0 0 .003-3.432z" /> </svg></span><span id="c-skipped" class="num">0</span><span class="cap">تخطيت</span></div>
 
-      <p class="tile cost-live wide" aria-live="off"><span class="tile-icon"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1" /> <path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4" /> </svg></span><span>تكلفة Claude في هالتشغيلة: <b id="cost-run">$0.0000</b> <span id="cost-per" class="cap"></span></span></p>
+      <p class="tile cost-live wide" aria-live="off"><span class="tile-icon"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1" /> <path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4" /> </svg></span><span>تكلفة النموذج في هالتشغيلة: <b id="cost-run">$0.0000</b> <span id="cost-per" class="cap"></span></span></p>
 
       <div class="tile log-tile wide">
         <h2 class="section-title">النشاط</h2>

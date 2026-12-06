@@ -5,7 +5,7 @@ import { buildResumePdf, resumeFileName } from '../lib/resume-pdf.js';
 import { collectFormFields, applyFormFill } from '../content/form-fill.js';
 import { appliedToday } from '../lib/applications.js';
 import { createAutopilot } from './autopilot.js';
-import { getCosts, formatCost } from '../lib/pricing.js';
+import { getCosts, formatCost, costParts } from '../lib/pricing.js';
 import { catchErrors } from '../lib/debug-log.js';
 import { startDevLoop } from './dev-loop.js';
 import autoAnimate from '@formkit/auto-animate';
@@ -535,7 +535,12 @@ let runBase = null; // total at the start of the current run
 let lastApplied = 0;
 async function renderCost() {
   const c = await getCosts();
-  $('cost-idle').textContent = c.calls ? `تكلفة Claude: اليوم ${formatCost(c.today)} · المجموع ${formatCost(c.total)}` : '';
+  $('cost-idle').hidden = !c.calls;
+  for (const [key, usd] of [['today', c.today], ['total', c.total]]) {
+    const p = costParts(usd || 0);
+    $(`cost-${key}-usd`).textContent = p.usd;
+    $(`cost-${key}-sar`).textContent = p.sar;
+  }
   if (runBase != null) {
     const run = Math.max(0, c.total - runBase);
     const text = formatCost(run);
@@ -619,7 +624,7 @@ const autopilot = createAutopilot((e) => {
       $('done-counts').textContent = `قدّمت ${e.counts.applied} · تخطيت ${e.counts.skipped}`;
       getCosts().then((c) => {
         const run = runBase == null ? 0 : Math.max(0, c.total - runBase);
-        $('done-cost').textContent = `تكلفة Claude في هالتشغيلة: ${formatCost(run)}${e.counts.applied ? ` (${formatCost(run / e.counts.applied)} لكل تقديم)` : ''}`;
+        $('done-cost').textContent = `تكلفة النموذج في هالتشغيلة: ${formatCost(run)}${e.counts.applied ? ` (${formatCost(run / e.counts.applied)} لكل تقديم)` : ''}`;
         runBase = null;
       });
       $('results').replaceChildren();
