@@ -131,9 +131,10 @@ export function createAutopilot(emitToPanel) {
     if (workTabId == null) return;
     // undefined isn't a valid executeScript argument; onPage is async, so any error becomes a rejection.
     const lines = barLines.filter((t) => t !== text);
-    onPage(showActivity, [String(text || ''), kind || '', lines]).catch(() => {}); // never let the bar stop the run
+    const mode = dryRun ? 'dry' : '';
+    onPage(showActivity, [String(text || ''), kind || '', lines, mode]).catch(() => {}); // never let the bar stop the run
     // Kept for the next page of this tab: bar-boot.js draws it the moment that page starts.
-    if (text) chrome.storage.session.set({ sjaBar: { tabId: workTabId, text: String(text), kind: kind || '', lines } }).catch(() => {});
+    if (text) chrome.storage.session.set({ sjaBar: { tabId: workTabId, text: String(text), kind: kind || '', lines, mode } }).catch(() => {});
   };
   // A page load drops the bar: draw it again the moment the new page is ready.
   chrome.tabs.onUpdated.addListener((id, info) => { if (barTimer && id === workTabId && info.status === 'complete' && lastBar[0]) pageBar(...lastBar); });

@@ -5,7 +5,7 @@ import { showActivity } from './activity-overlay.js';
 
 chrome.runtime.sendMessage({ type: 'sja-bar-state' }).then((st) => {
   if (!st?.text) return;
-  window.__sjaLast = [st.text, st.kind || '', st.lines || []];
+  window.__sjaLast = [st.text, st.kind || '', st.lines || [], st.mode || ''];
   // Latest state (the run updates it on this page too); cleared when the run ends.
   const draw = () => { if (window.__sjaLast && document.documentElement) showActivity(...window.__sjaLast); };
   draw();
