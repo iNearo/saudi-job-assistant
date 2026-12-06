@@ -44,7 +44,36 @@ export function showActivity(text, kind, recent = [], mode = '', scores = []) {
     const board = document.createElement('div');
     board.className = 'sja-scores';
     Object.assign(board.style, { display: 'none', flexWrap: 'wrap', gap: '6px', paddingBottom: '6px', borderBottom: '1px solid rgba(255,255,255,.14)' });
-    bar.append(style, tag, board, past, row);
+    // A handle to drag the bar out of the way (kept for the next pages too).
+    const grip = document.createElement('div');
+    grip.className = 'sja-grip';
+    grip.title = 'اسحب لتحريك الشريط';
+    Object.assign(grip.style, { alignSelf: 'stretch', height: '14px', margin: '-6px 0 0', cursor: 'grab', pointerEvents: 'auto', display: 'flex', justifyContent: 'center', alignItems: 'center', touchAction: 'none' });
+    const knob = document.createElement('span');
+    Object.assign(knob.style, { width: '44px', height: '5px', borderRadius: '9px', background: 'rgba(255,255,255,.4)' });
+    grip.append(knob);
+    grip.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      grip.setPointerCapture(e.pointerId);
+      grip.style.cursor = 'grabbing';
+      const r = bar.getBoundingClientRect();
+      const dx = e.clientX - r.left, dy = e.clientY - r.top;
+      const move = (ev) => {
+        const pos = { left: Math.max(0, Math.min(innerWidth - 80, ev.clientX - dx)), top: Math.max(0, Math.min(innerHeight - 40, ev.clientY - dy)) };
+        window.__sjaPos = pos;
+        Object.assign(bar.style, { left: `${pos.left}px`, top: `${pos.top}px`, bottom: 'auto', transform: 'none' });
+      };
+      const up = () => {
+        grip.removeEventListener('pointermove', move);
+        grip.style.cursor = 'grab';
+        if (window.__sjaPos) globalThis.chrome?.storage?.local?.set({ sjaBarPos: window.__sjaPos }).catch?.(() => {});
+      };
+      grip.addEventListener('pointermove', move);
+      grip.addEventListener('pointerup', up, { once: true });
+      grip.addEventListener('pointercancel', up, { once: true });
+    });
+    if (!window.__sjaPos) globalThis.chrome?.storage?.local?.get('sjaBarPos').then((r) => { if (r?.sjaBarPos && !window.__sjaPos) { window.__sjaPos = r.sjaBarPos; Object.assign(bar.style, { left: `${r.sjaBarPos.left}px`, top: `${r.sjaBarPos.top}px`, bottom: 'auto', transform: 'none' }); } }).catch(() => {});
+    bar.append(grip, style, tag, board, past, row);
     document.documentElement.append(bar);
   }
   const modeTag = bar.querySelector('.sja-mode');
@@ -151,6 +180,11 @@ export function showActivity(text, kind, recent = [], mode = '', scores = []) {
       }
       el.dataset.top = sig;
     } catch { /* no popover support: stays a plain fixed layer */ }
+  }
+  // Where the user dragged it (the top-layer setup above puts it back in the middle otherwise).
+  if (window.__sjaPos) {
+    const p = window.__sjaPos;
+    Object.assign(bar.style, { left: `${Math.min(p.left, innerWidth - 80)}px`, top: `${Math.min(p.top, innerHeight - 40)}px`, bottom: 'auto', transform: 'none' });
   }
   const past = bar.querySelector('.sja-past');
   const lines = recent.map((t) => `• ${String(t).slice(0, 220)}`);
