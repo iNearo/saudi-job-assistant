@@ -128,6 +128,17 @@ export function snapshotPage() {
     isSignup,
     passwordsFilled,
     hasCaptcha,
+    // The application form sits in a big frame from another address (iCIMS and some company sites):
+    // its fields can't be read from here, so the run opens that address on its own.
+    formFrame: (() => {
+      const own = [...$$('input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="submit"]), select, textarea')].filter(visible).length;
+      if (own > 2) return '';
+      const big = [...document.querySelectorAll('iframe[src]')].filter((f) => {
+        const r = f.getBoundingClientRect();
+        return /^https?:/.test(f.src) && r.width >= 400 && r.height >= 300 && visible(f) && !/recaptcha|hcaptcha|turnstile|youtube|vimeo|maps.google|doubleclick|facebook/.test(f.src);
+      }).sort((a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight)[0];
+      return big?.src || '';
+    })(),
   };
 }
 

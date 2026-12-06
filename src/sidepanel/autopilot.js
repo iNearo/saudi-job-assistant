@@ -604,6 +604,7 @@ export function createAutopilot(emitToPanel) {
       return true;
     };
     let maxSteps = MAX_STEPS_PER_JOB;
+    const framesOpened = new Set();
     for (let i = 0; ; i++) {
       // Out of steps on a long form (Oracle, Workday…): on the test page the user can take it on from here, then a few more steps.
       if (i >= maxSteps) {
@@ -655,6 +656,18 @@ export function createAutopilot(emitToPanel) {
           // Never apply on an unverified domain: skip for safety.
           remember(job, 'تحويل لموقع غير متحقق منه', policy.siteId);
           return skipJob(job, `حوّلنا لموقع غير متحقق منه (${host}) — تخطيت للأمان`);
+        }
+      }
+
+      // The form is inside a frame (iCIMS…): open it directly — only on this site or a known hiring system.
+      if (snapshot.formFrame && !framesOpened.has(snapshot.formFrame)) {
+        const fh = (() => { try { return new URL(snapshot.formFrame).hostname; } catch { return ''; } })();
+        if (fh && (siteKey(fh) === site || companies.isAtsHost(fh))) {
+          framesOpened.add(snapshot.formFrame);
+          log('step', `${job.title}: نموذج التقديم داخل إطار (${fh}) — أفتحه مباشرة`);
+          await openInWorkTab(snapshot.formFrame);
+          lastSig = '';
+          continue;
         }
       }
 
