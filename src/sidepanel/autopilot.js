@@ -586,7 +586,10 @@ export function createAutopilot(emitToPanel) {
         if (fix?.why) jobLessons.push({ problem, fix: fix.why, site: SITE_NAMES[policy.siteId] || policy.siteId });
         if (fix) return true;
       }
-      // Test page: its own fixes didn't work — ask the user to do this step, watch what they do, and keep it as a lesson.
+      return askHelp(problem);
+    };
+    // Test page: its own fixes didn't work — ask the user to do this step, watch what they do, and keep it as a lesson.
+    const askHelp = async (problem) => {
       if (!dryNextSite || helps >= 2) return false;
       helps++;
       await onPage(watchUser, [true]).catch(() => {});
@@ -600,7 +603,12 @@ export function createAutopilot(emitToPanel) {
       log('step', `${job.title}: تعلّمت منك — ${did}`);
       return true;
     };
-    for (let i = 0; i < MAX_STEPS_PER_JOB; i++) {
+    let maxSteps = MAX_STEPS_PER_JOB;
+    for (let i = 0; ; i++) {
+      // Out of steps on a long form (Oracle, Workday…): on the test page the user can take it on from here, then a few more steps.
+      if (i >= maxSteps) {
+        if (await askHelp('خلصت خطواتي وما وصلت لزر الإرسال')) { maxSteps += 8; lastSig = ''; } else break;
+      }
      try {
       checkStop();
       const snapshot = await onPage(snapshotPage).catch(() => null);

@@ -323,8 +323,8 @@ export function dismissOverlays() {
       // (LinkedIn's Easy Apply, a site's apply modal) stays open.
       // Judge the whole pop-up, not just the bit around the close button (Workday's "Start Your Application").
       const popup = el.closest('[role="dialog"], [aria-modal="true"], dialog') || layer;
-      if (pass === CLOSE && [layer, popup].some((box) => box.querySelector('input:not([type="checkbox"]):not([type="hidden"]), select, textarea')
-        || /apply|application|resume|cv\b|تقديم|التقديم|طلب التوظيف|السيرة/i.test(box.innerText || ''))) continue;
+      if (pass === CLOSE && [layer, popup].some((box) => box.querySelector('input:not([type="checkbox"]):not([type="hidden"]), select, textarea, [role="combobox"], [role="textbox"], [contenteditable="true"]')
+        || /apply|application|resume|cv\b|experience|education|employment|qualification|الخبرة|التعليم|المؤهل|تقديم|التقديم|طلب التوظيف|السيرة/i.test(box.innerText || ''))) continue;
       el.click();
       closed.push(t);
       if (closed.length >= 3) return closed;
