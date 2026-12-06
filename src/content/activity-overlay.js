@@ -320,3 +320,43 @@ export function markStopButton(selector, tip = 'تجربة: هنا وقفت ال
   el.setAttribute('title', tip);
   return true;
 }
+
+// Test page: while the user sorts out a step the assistant got stuck on, note WHAT they did —
+// the buttons/options they pressed and the labels of the fields they filled (never the values) —
+// so it becomes a lesson. watchUser(true) starts, watchUser(false) stops and returns the steps.
+export function watchUser(on) {
+  if (!on) {
+    window.__sjaUserOff?.();
+    const steps = window.__sjaUser || [];
+    window.__sjaUser = null;
+    return steps;
+  }
+  window.__sjaUserOff?.();
+  const steps = [];
+  window.__sjaUser = steps;
+  const clean = (s) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, 50);
+  const push = (s) => { if (s && steps[steps.length - 1] !== s && steps.length < 20) steps.push(s); };
+  const labelOf = (f) => clean(f.labels?.[0]?.innerText || f.getAttribute('aria-label') || f.placeholder || f.name || '');
+  const onClick = (e) => {
+    if (!e.isTrusted) return; // our own clicks are not the user's
+    const path = e.composedPath ? e.composedPath() : [e.target];
+    const t = path.find((n) => n instanceof Element && n.matches('button, a, [role="button"], [role="option"], [role="menuitem"], [role="tab"], label, summary'));
+    if (!t || t.closest('#sja-activity')) return;
+    const text = clean(t.innerText || t.getAttribute('aria-label') || t.title || '');
+    if (text) push(`ضغط "${text}"`);
+  };
+  const onChange = (e) => {
+    if (!e.isTrusted) return;
+    const f = e.composedPath ? e.composedPath()[0] : e.target;
+    if (!(f instanceof Element) || !f.matches('input, select, textarea')) return;
+    const label = labelOf(f);
+    if (f.type === 'file') push(`رفع ملف في "${label || 'الملف'}"`);
+    else if (f.type === 'checkbox' || f.type === 'radio') push(`${f.checked ? 'اختار' : 'شال'} "${label}"`);
+    else if (f.tagName === 'SELECT') push(`اختار من "${label}"`);
+    else if (label) push(`عبّى "${label}"`);
+  };
+  document.addEventListener('click', onClick, true);
+  document.addEventListener('change', onChange, true);
+  window.__sjaUserOff = () => { document.removeEventListener('click', onClick, true); document.removeEventListener('change', onChange, true); window.__sjaUserOff = null; };
+  return true;
+}

@@ -22,7 +22,7 @@
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",
     "@formkit/auto-animate": "^0.11.0",
-    "@mlc-ai/web-llm": "0.2.85",
+    "@mlc-ai/web-llm": "0.2.89",
     "jspdf": "^4.2.1",
     "pdfjs-dist": "5.7.284"
   }
