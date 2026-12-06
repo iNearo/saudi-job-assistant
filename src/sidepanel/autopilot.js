@@ -15,6 +15,7 @@ import { buildResumePdf, resumeFileName } from '../lib/resume-pdf.js';
 import { readJobPage } from '../content/adapters/generic.js';
 import { collectFormFields, applyFormFill, markFieldStates } from '../content/form-fill.js';
 import { optionAlternatives } from '../lib/option-match.js';
+import { readGmailCode, typeCode } from '../content/page-agent.js';
 import { snapshotPage, clickButton, clickSignupLink, uploadFile, loginWithCredentials, fillNewPassword, loginState, findProfileLink, collectJobLinks, findNextPage, findSearchTemplate } from '../content/page-agent.js';
 import { getCredential, saveCredential, deleteCredential, generatePassword, siteKey } from '../lib/vault.js';
 import { MIN_APPLY_SCORE } from '../lib/fit.js';
@@ -610,6 +611,7 @@ export function createAutopilot(emitToPanel) {
     };
     let maxSteps = MAX_STEPS_PER_JOB;
     const framesOpened = new Set();
+    let gmailTries = 0;
     for (let i = 0; ; i++) {
       // Out of steps on a long form (Oracle, Workday…): on the test page the user can take it on from here, then a few more steps.
       if (i >= maxSteps) {
@@ -867,6 +869,23 @@ export function createAutopilot(emitToPanel) {
         return out;
       };
 
+      // A code the site emailed: from Gmail when the user turned that on (Settings), instead of stopping.
+      if (s.status === 'needs_user' && !s.forced && gmailTries < 2
+        && /verification|verify|code|otp|one[- ]time|رمز|كود|التحقق/i.test(`${(s.missing || []).join(' ')} ${s.message || ''}`)
+        && !/captcha|password|كلمة المرور|sms|جوال|phone|نفاذ/i.test(`${(s.missing || []).join(' ')} ${s.message || ''}`)
+        && (await getSettings()).gmailCodes) {
+        gmailTries++;
+        if (s.missing?.length) await fillNow(); // the rest of the form first
+        const code = await codeFromGmail(job, host);
+        if (code && await onPage(typeCode, [code]).catch(() => false)) {
+          log('step', `${job.title}: جبت رمز التحقق من إيميلك وكتبته ✓`);
+          history.push({ step: i + 1, did: 'كتبت رمز التحقق اللي وصل الإيميل في خانته — اضغط زر التحقق / التالي' });
+          lastSig = '';
+          continue;
+        }
+        if (!code) log('step', `${job.title}: ما لقيت الرمز في Gmail — بطلبه منك`);
+      }
+
       // A required fact that isn't in the user's data (ID number, birth date, salary...): ask ONCE,
       // keep what they type, and next time it's filled without asking.
       if (s.status === 'needs_user' && !s.forced && s.missing?.length) {
@@ -1011,6 +1030,37 @@ ${(snapshot.text || '').slice(0, 600)}`);
     }
 
     return skipJob(job, 'ما اكتمل التقديم بعد عدة خطوات');
+  }
+
+  // Optional (Settings > رموز التحقق من Gmail): a code the site just emailed is read from Gmail in a
+  // background tab — only emails of the last 10 minutes that carry a code; nothing is kept. '' = not found.
+  async function codeFromGmail(job, host) {
+    if (!(await getSettings()).gmailCodes) return '';
+    if (!(await chrome.permissions.contains({ origins: ['https://mail.google.com/*'] }).catch(() => false))) return '';
+    const after = Math.floor((Date.now() - 10 * 60 * 1000) / 1000);
+    const keys = [job.company, ...(job.company || '').split(/\s+/).filter((w) => w.length >= 4), host.split('.').slice(-2, -1)[0]].filter(Boolean);
+    log('step', `${job.title}: أدوّر على رمز التحقق في Gmail…`);
+    let tab = null;
+    try {
+      tab = await chrome.tabs.create({ url: `https://mail.google.com/mail/u/0/#search/${encodeURIComponent(`after:${after}`)}`, active: false });
+      for (let t = 0; t < 9; t++) { // the email can take a minute to arrive
+        await sleep(t ? 8000 : 5000);
+        checkStop();
+        // Not signed in: Gmail sends the tab to Google's sign-in page.
+        const at = (await chrome.tabs.get(tab.id).catch(() => null))?.url || '';
+        if (at && !at.startsWith('https://mail.google.com/')) { log('step', 'Gmail مو مسجل دخول في هذا المتصفح — بطلب الرمز منك'); return ''; }
+        const [r] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: readGmailCode, args: [keys] }).catch(() => [null]);
+        const got = r?.result || {};
+        if (got.signedOut) { log('step', 'Gmail مو مسجل دخول في هذا المتصفح — بطلب الرمز منك'); return ''; }
+        if (got.code) return got.code;
+        if (got.open) continue; // opened the email: read it on the next pass
+        if (got.none) await chrome.tabs.update(tab.id, { url: `https://mail.google.com/mail/u/0/#search/${encodeURIComponent(`after:${after}`)}` }).catch(() => {});
+        else await chrome.tabs.reload(tab.id).catch(() => {});
+      }
+      return '';
+    } finally {
+      if (tab) chrome.tabs.remove(tab.id).catch(() => {});
+    }
   }
 
   // One fix-up, the way a person would: close what's in the way, scroll, go back, reload, or wait.

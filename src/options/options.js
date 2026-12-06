@@ -90,6 +90,19 @@ async function initSettings() {
     debugStatus();
   });
 
+  // Verification codes from Gmail: off by default; turning it on asks Chrome for access to mail.google.com.
+  $('gmail-codes').checked = !!s.gmailCodes;
+  $('gmail-codes').addEventListener('change', async () => {
+    const on = $('gmail-codes').checked;
+    if (on) {
+      let ok = false;
+      try { ok = await chrome.permissions.request({ origins: ['https://mail.google.com/*'] }); } catch { ok = false; }
+      if (!ok) { $('gmail-codes').checked = false; return setStatus($('gmail-status'), 'لازم توافق على الإذن عشان نقدر نقرا الرمز من Gmail.', 'err'); }
+    }
+    await saveSettings({ gmailCodes: on });
+    setStatus($('gmail-status'), on ? 'شغّال ✓ — الرموز تنجاب من Gmail' : 'مطفي — بنطلب الرمز منك', on ? 'ok' : '');
+  });
+
   $('open-dev').addEventListener('click', openDevMode);
   $('close-dev').addEventListener('click', closeDevMode);
   watchDevTab((on) => {
