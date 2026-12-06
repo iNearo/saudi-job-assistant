@@ -187,7 +187,7 @@ export async function collectJobLinks() {
     await new Promise((r) => setTimeout(r, 500));
   }
   const JOBISH = /(job|vacanc|career|position|opening|opportunit|posting|وظيف|وظائف|فرص)/i;
-  const BAD = /(login|signin|sign-in|register|signup|logout|privacy|terms|about|contact|faq|help|blog|news|compan|employer|salar|category|categor|\/tags?\/|page=|sort=|alert|cid-\d|browse|search-jobs|jobs-by|by-(location|industry|nationality|city))/i;
+  const BAD = /(login|signin|sign-in|register|signup|logout|privacy|terms|about|contact|faq|help|blog|news|compan|employer|salar|category|categor|\/tags?\/|page=|sort=|alert|cid-\d|browse|search-jobs|jobs-by|by-(location|industry|nationality|city)|job-?titles?\/|\/titles?\/)/i;
   const visible = (el) => el.getClientRects().length > 0;
   const seen = new Set();
   const out = [];
@@ -207,7 +207,9 @@ export async function collectJobLinks() {
     out.push({ id: u.href, url: u.href, title: text.split(/ [|•·] /)[0].slice(0, 120), company: '' });
     if (out.length >= 30) break;
   }
-  return out;
+  // Most boards give each ad a number (/jobs/9440): when they do, links without one are lists (a job title's page…), not ads.
+  const withId = out.filter((j) => /\/\d{3,}(\/|$)/.test(new URL(j.url).pathname));
+  return withId.length >= 3 ? withId : out;
 }
 
 // The site's own search box as a link template with {q} ('' if none / not a GET form).
