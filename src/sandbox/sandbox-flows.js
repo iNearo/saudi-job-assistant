@@ -158,6 +158,7 @@ const CSS = `
 #sja-flow .fl-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 18px; }
 #sja-flow .fl-btn { background: var(--c); color: #fff; border: 0; border-radius: 6px; padding: 9px 18px; font-weight: 700; cursor: pointer; }
 #sja-flow .fl-btn.ghost { background: #fff; color: var(--c); border: 1px solid var(--c); }
+#sja-flow .fl-ok { color: #15803d; font-size: 12px; margin-top: 3px; }
 #sja-flow .fl-combo { position: relative; }
 #sja-flow .fl-combo > button { width: 100%; text-align: start; background: #fff; border: 1px solid #9ca3af; border-radius: 4px; padding: 7px 9px; cursor: pointer; font: inherit; }
 #sja-flow .fl-combo ul { position: absolute; z-index: 5; inset-inline: 0; top: 100%; background: #fff; border: 1px solid #9ca3af; list-style: none; margin: 2px 0 0; padding: 4px 0; box-shadow: 0 4px 12px rgba(0,0,0,.15); }
@@ -201,7 +202,9 @@ function fieldBox(f, values, errors) {
   } else if (type === 'checkbox') {
     return el('div', { class: 'fl-field' }, el('label', {}, el('input', { type: 'checkbox', id, name, checked: !!values[name], onchange: (e) => set(e.target.checked) }), ' ', label, required ? el('span', { class: 'fl-req' }, ' *') : null), err);
   } else if (type === 'file') {
-    control = el('input', { type: 'file', id, name, accept: '.pdf,.doc,.docx', onchange: (e) => set(e.target.files?.[0] || null) });
+    // Like real sites: once a file is in, its name stays shown even after the page redraws.
+    control = el('div', {}, el('input', { type: 'file', id, name, accept: '.pdf,.doc,.docx', onchange: (e) => set(e.target.files?.[0] || values[name] || null) }),
+      values[name] ? el('div', { class: 'fl-ok' }, `✓ Uploaded: ${values[name].name || 'file'}`) : null);
   } else if (type === 'textarea') {
     control = el('textarea', { id, name, rows: 3, oninput: (e) => set(e.target.value) }, values[name] || '');
   } else if (type === 'pin') {
@@ -237,7 +240,7 @@ function openEditor(type, name) {
     box.replaceChildren(
       el('button', { type: 'button', class: 'fl-x', 'aria-label': 'Close', onclick: () => dlg.remove() }, '×'),
       el('h3', {}, type === 'exp' ? 'Add Experience' : 'Add Education'),
-      fields.map((f) => fieldBox(f, v, errors)),
+      ...fields.map((f) => fieldBox(f, v, errors)),
       el('div', { class: 'fl-actions' }, el('button', { type: 'button', class: 'fl-btn ghost', onclick: () => dlg.remove() }, 'Cancel'),
         el('button', { type: 'button', class: 'fl-btn', onclick: save }, type === 'exp' ? 'Add Experience' : 'Add Education')),
     );
@@ -307,6 +310,7 @@ function render(errors = null) {
 
 function close() {
   document.getElementById('sja-flow')?.remove();
+  document.querySelectorAll('main[data-under-flow]').forEach((m) => { m.hidden = false; m.removeAttribute('data-under-flow'); });
   state = null;
 }
 
@@ -344,6 +348,8 @@ function openFlow(style, job) {
     el('div', { class: 'fl-wrap' }, el('ol', { class: 'fl-steps', 'aria-label': 'Steps' }), el('main', { class: 'fl-card' })),
     style === 'otp' ? el('aside', { class: 'fl-inbox', 'aria-label': 'Simulator inbox', hidden: true }, el('b', {}, '📧 Simulator inbox'), el('div', {}, `From: no-reply@careers.example — Your verification code is ${state.code}`)) : null,
   );
+  // Like a real site moving to its application pages: the job list underneath is gone while applying.
+  document.querySelectorAll('main').forEach((m) => { m.hidden = true; m.setAttribute('data-under-flow', ''); });
   document.body.append(root);
   render();
 }
@@ -367,6 +373,8 @@ export async function startFlows() {
   document.body.prepend(note);
   window.sjaSandbox?.logBotEvent?.('STYLE', `Simulator style: ${style}`, 'text-amber-400');
   if (style === 'classic') return;
+  // A new job (the run moves to #JOB-…) starts on the job list again, not inside the last job's form.
+  window.addEventListener('hashchange', () => { if (state) close(); });
   // Other styles: "Apply" opens that style's flow instead of the classic pop-up form.
   document.addEventListener('click', (e) => {
     const btn = e.target.closest?.('.btn-apply');

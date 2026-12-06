@@ -613,7 +613,9 @@ export function createAutopilot(emitToPanel) {
     const framesOpened = new Set();
     let gmailTries = 0;
     let keepPopups = false;
+    const pagesSeen = []; // one entry per step: still moving through a long form, or stuck?
     for (let i = 0; ; i++) {
+      if (i >= maxSteps && maxSteps < 48 && new Set(pagesSeen.slice(-8)).size >= 4) maxSteps += 8; // pages still changing: a long form, not a stuck one
       // Out of steps on a long form (Oracle, Workday…): on the test page the user can take it on from here, then a few more steps.
       if (i >= maxSteps) {
         if (await askHelp('خلصت خطواتي وما وصلت لزر الإرسال')) { maxSteps += 8; lastSig = ''; } else break;
@@ -631,6 +633,7 @@ export function createAutopilot(emitToPanel) {
       if (snapshot.isSignup || snapshot.hasPassword) onAccountPage = true;
       else if (onAccountPage) { onAccountPage = false; formFrom = history.length; }
       const sig = `${snapshot.url}|${(snapshot.text || '').slice(0, 400)}`;
+      pagesSeen.push(sig);
       if (sig !== lastSig) {
         strong = false;
         sameCount = 0;
