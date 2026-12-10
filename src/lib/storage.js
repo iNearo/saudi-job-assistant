@@ -197,9 +197,14 @@ export function normalizeJobUrl(url) {
 
 import { ANALYSIS_RULES } from './fit.js'; // analyses made under older rules are redone
 
+// "The page says applying is closed" (decided in code, no model call). Version 1 of that check took a
+// closing-date label ("تاريخ انتهاء التقديم: …") for "closed": its verdicts are read again.
+export const CLOSED_SUMMARY = 'الصفحة تقول التقديم غير متاح — تخطيت';
+
 export async function getCachedAnalysis(url) {
   const { analyses = {} } = await chrome.storage.local.get('analyses');
   const a = analyses[normalizeJobUrl(url)];
+  if (a?.summary === CLOSED_SUMMARY && a.closedCheck !== 2) return null;
   return a && a.rules === ANALYSIS_RULES ? a : null;
 }
 

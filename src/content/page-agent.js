@@ -369,10 +369,13 @@ export function uploadFile(id, base64, fileName) {
 
 // Gmail search results (optional "codes from Gmail"): the newest email in the window that carries a
 // verification code. An open email is read in full; a code only in a row that isn't open gets opened.
-// keys: words for the company / apply site, to prefer the right email. Returns { code } / { open } / { signedOut } / {}.
+// keys: words for the company / apply site. Only an email that names one of them is used, and never
+// one that looks like a bank, government-login or account-security code (those are never typed into a
+// job site, even when the employer's name is in them). Returns { code } / { open } / { signedOut } / {}.
 export function readGmailCode(keys) {
   if (/accounts\.google\.com/.test(location.host)) return { signedOut: true };
   const WORD = /code|verification|verify|otp|passcode|one[- ]time|رمز|كود|التحقق/i;
+  const PRIVATE = /\bbank\b|banking|بنك|مصرف|nafath|نفاذ|absher|أبشر|ابشر|tawakkalna|توكلنا|sadad|سداد|\bmada\b|مدى|stc ?pay|paypal|apple ?id|google account|microsoft account|transaction|purchase|payment|عملية شراء|عملية دفع|حوالة|تحويل|password reset|reset your password|إعادة تعيين كلمة المرور|2-step|two-step|التحقق بخطوتين/i;
   const pick = (t) => {
     const m = t.match(/(?:code|رمز|كود|otp|passcode|pin)[^0-9]{0,60}?(\d{4,8})(?!\d)/i) || t.match(/(?<!\d)(\d{4,8})(?!\d)[^0-9]{0,40}(?:is your|هو رمز|رمز التحقق)/i);
     return m ? m[1] : '';
@@ -383,13 +386,15 @@ export function readGmailCode(keys) {
   if (open) {
     const head = document.querySelector('h2.hP')?.innerText || '';
     const from = [...document.querySelectorAll('.gD[email]')].map((e) => e.getAttribute('email')).join(' ');
-    const code = WORD.test(head + open) ? pick(head + ' ' + open) : '';
-    return code ? { code, related: related(head + open + from) } : { none: true };
+    const all = `${head} ${open} ${from}`;
+    const code = WORD.test(head + open) && related(all) && !PRIVATE.test(all) ? pick(head + ' ' + open) : '';
+    return code ? { code, related: true } : { none: true };
   }
   const rows = [...document.querySelectorAll('tr.zA')].filter((r) => r.getClientRects().length && WORD.test(r.innerText || ''));
   if (!rows.length) return {};
   const scored = rows.map((r) => ({ r, text: (r.innerText || '') + ' ' + [...r.querySelectorAll('[email]')].map((e) => e.getAttribute('email')).join(' ') }));
-  const best = scored.find((x) => related(x.text)) || (scored.length === 1 ? scored[0] : null);
+  // Only an email from this employer / site — never "the only code there" (it could be a bank's).
+  const best = scored.find((x) => related(x.text) && !PRIVATE.test(x.text));
   if (!best) return {};
   const code = pick(best.text);
   if (code) return { code, related: related(best.text) };
@@ -425,7 +430,16 @@ export function typeCode(code) {
     boxes.slice(0, code.length).forEach((b, k) => type(b, code[k]));
     return boxes.slice(0, code.length).map((b) => b.value).join('') === code;
   }
-  const f = all.find((i) => /one-time-code|verif|otp|code|pin|رمز|كود|التحقق/i.test(label(i)));
+  // One box: the one that is plainly for the code. "Postcode", "country code", "promo code" aren't.
+  const NOT_IT = /country|post ?code|postal|zip|promo|coupon|discount|referral|voucher|dial|area code|بريدي|الدولة|خصم|ترويج|كوبون|قسيمة/i;
+  const score = (i) => {
+    const l = label(i);
+    if (i.autocomplete === 'one-time-code') return 3;
+    const strong = /verif|otp|one[- ]?time|passcode|التحقق|رمز التحقق|رمز التفعيل/i.test(l);
+    if (strong) return 2;
+    return /code|pin|رمز|كود/i.test(l) && !NOT_IT.test(l) ? 1 : 0;
+  };
+  const f = all.map((i) => ({ i, s: score(i) })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s)[0]?.i;
   if (!f) return false;
   type(f, code);
   return f.value.split(' ').join('') === code;
