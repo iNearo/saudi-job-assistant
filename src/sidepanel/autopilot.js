@@ -1059,7 +1059,7 @@ ${(snapshot.text || '').slice(0, 600)}`);
         const [r] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: readGmailCode, args: [keys] }).catch(() => [null]);
         const got = r?.result || {};
         if (got.signedOut) { log('step', 'Gmail مو مسجل دخول في هذا المتصفح — بطلب الرمز منك'); return ''; }
-        if (got.code) return got.code;
+        if (got.code && got.related) return got.code; // only a code from this employer's / site's email
         if (got.open) continue; // opened the email: read it on the next pass
         if (got.none) await chrome.tabs.update(tab.id, { url: `https://mail.google.com/mail/u/0/#search/${encodeURIComponent(`after:${after}`)}` }).catch(() => {});
         else await chrome.tabs.reload(tab.id).catch(() => {});

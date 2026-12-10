@@ -5,6 +5,7 @@ const root = new URL('../src/lib/', import.meta.url).href;
 const { matchOption, optionAlternatives } = await import(root + 'option-match.js');
 const { guardText, isAiTrap, isSuspicious } = await import(root + 'posting-guard.js');
 const { atsFor } = await import(root + 'ats.js');
+const { applyClosed } = await import(root + 'job-status.js');
 let n = 0; const t = (name, fn) => { fn(); n++; };
 
 t('gender ar->en', () => assert.equal(matchOption('ذكر', ['Select', 'Male', 'Female']), 'Male'));
@@ -38,4 +39,12 @@ t('not trap: job skill', () => assert.ok(!isAiTrap('Years of experience in accou
 t('not trap: email', () => assert.ok(!isAiTrap('Email address')));
 t('not trap: said', () => assert.ok(!isAiTrap('Detail what was said in your last review')));
 t('ats', () => { assert.equal(atsFor('https://aramco.wd3.myworkdayjobs.com/en-US/jobs/job/x')?.id, 'workday'); assert.equal(atsFor('https://career5.successfactors.eu/x')?.id, 'successfactors'); assert.equal(atsFor('https://example.com'), null); });
+for (const open of ['تاريخ انتهاء التقديم: 2026-12-30', 'آخر موعد لانتهاء التقديم ٢٠٢٦/١٢/٣٠', 'إغلاق التقديم: 15/12/2026',
+  'Applications closed: 30 Dec 2026', 'Deadline: applications close on 30 December', 'مطلوب محاسب في الرياض']) {
+  t(`open: ${open}`, () => assert.equal(applyClosed(open), false));
+}
+for (const closed of ['تم إغلاق التقديم على هذه الوظيفة', 'This job has expired', 'No longer accepting applications', 'انتهى التقديم',
+  'التقديم غير متاح حالياً', 'Applications are now closed.']) {
+  t(`closed: ${closed}`, () => assert.equal(applyClosed(closed), true));
+}
 console.log(`${n} passed`);

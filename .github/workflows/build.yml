@@ -16,6 +16,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - run: npm test
       - run: npm run build:release
       - name: Zip extension
         run: cd dist && zip -qr ../saudi-job-assistant.zip .

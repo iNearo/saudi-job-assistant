@@ -52,10 +52,15 @@ export async function rememberSkip(site, job, why) {
   await chrome.storage.local.set({ [SKIP_KEY]: map });
 }
 
+const CLOSED_FIX_AT = Date.UTC(2026, 11, 10); // version 2 of the "applying is closed" check (job-status.js)
+
 /** Why we skipped this job in the last month, or null. */
 export async function recentlySkipped(site, job) {
   const { [SKIP_KEY]: map = {} } = await chrome.storage.local.get(SKIP_KEY);
   const hit = map[skipKey(site, job)];
+  // "0%" skips from before the closing-date fix may be open jobs misread as closed: looked at again
+  // (a job that really scored 0 is skipped again from its saved analysis, at no cost).
+  if (hit?.why === '0% غير مناسبة' && hit.at < CLOSED_FIX_AT) return null;
   const fresh = hit && hit.rules === ANALYSIS_RULES && Date.now() - hit.at < SKIP_DAYS * 24 * 3600 * 1000;
   return fresh ? hit.why : null;
 }

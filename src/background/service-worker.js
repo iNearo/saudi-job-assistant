@@ -22,10 +22,10 @@ import { trustProblem } from '../lib/sites/companies.js';
 import { guardText, isSuspicious, isAiTrap } from '../lib/posting-guard.js';
 import { atsFor } from '../lib/ats.js';
 import { matchOption } from '../lib/option-match.js';
+import { applyClosed } from '../lib/job-status.js';
+import { CLOSED_SUMMARY } from '../lib/storage.js';
 import { debugLog, catchErrors } from '../lib/debug-log.js';
 
-// Wording a job page uses when it no longer takes applications (not a closing date in the future).
-const APPLY_CLOSED = /التقديم\s*(?:غير\s*(?:متاح|متوفر)|مغلق|متوقف)|(?:تم\s*)?(?:إغلاق|اغلاق|انتهاء)\s*(?:باب\s*)?التقديم|انتهى\s*(?:باب\s*)?التقديم|no longer accepting applications|applications? (?:are |is )?(?:now )?closed|this (?:job|position|posting) (?:has )?(?:expired|been filled|is no longer available)/i;
 
 catchErrors('worker');
 
@@ -348,8 +348,8 @@ const handlers = {
       throw new UserFacingError('ما لقينا نص إعلان في الصفحة. افتح صفحة الوظيفة نفسها (مو قائمة النتائج)، أو ظلّل نص الإعلان وجرّب.');
     }
     // The page itself says applying is closed: skip without asking the model (no cost, no guessing).
-    if (APPLY_CLOSED.test(job.text || '')) {
-      const data = { score: 0, verdict: 'skip', summary: 'الصفحة تقول التقديم غير متاح — تخطيت' };
+    if (applyClosed(job.text)) {
+      const data = { score: 0, verdict: 'skip', summary: CLOSED_SUMMARY, closedCheck: 2 };
       await cacheAnalysis(job.url, { ...data, url: job.url });
       return { ok: true, analysis: data };
     }
