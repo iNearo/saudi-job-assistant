@@ -1,0 +1,236 @@
+/* What «ابدأ الكل» / «تقديم تلقائي» will touch: ONE place that decides which jobs and which recruiters are eligible, used by the automation engine
+   (background) and by the toolbar popup data. Pure functions over a snapshot of storage — nothing here sends anything.
+   modes:  "all"      → everything the program can do (every fitting job, every recruiter the saved filters pick)
+           "selected" → only what the person ticked (jobs ticked in the jobs list, recruiters ticked / picked by name) */
+(function (g) {
+  const HA = g.HA;
+  const APPLIED = ["applied", "replied", "interview", "offer"];
+  const PRI = ["أولى", "ثانية", "ثالثة", "رابعة", "خامسة", "سادسة", "سابعة", "ثامنة", "تاسعة", "عاشرة"];
+  const PR = (r) => { const m = String(r.priority || "").match(new RegExp(PRI.join("|"))); return m ? PRI.indexOf(m[0]) : 99; };
+  const dayStart = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); };
+  const fits = (j) => j.goalOk === true && j.locOk === true;
+  /* when was it applied: the stamp, or — for an application whose stamp was lost by an older manual status change — the moment its history says «applied» */
+  const appliedTime = (a) => a?.appliedAt || (a?.history || []).find((x) => x.status === "applied")?.t || 0;
+  const todayCount = (apps) => Object.values(apps || {}).filter((a) => APPLIED.includes(a.status) && appliedTime(a) >= dayStart()).length;
+  /* the daily limit is PER SITE (settings.apply.siteCaps[site]); a site with no number of its own uses the general default (dailyCap) */
+  const siteKey = (a) => (a?.via === "email" || a?.site === "gmail" ? "gmail" : a?.source || a?.site || "");
+  const capOf = (ap, site) => { const v = ap?.siteCaps?.[site]; return v !== undefined && v !== null && v !== "" && Number.isFinite(+v) ? Math.max(0, Math.round(+v)) : (ap?.dailyCap ?? 25); };
+  const usedToday = (apps, site) => Object.values(apps || {}).filter((a) => APPLIED.includes(a.status) && appliedTime(a) >= dayStart() && siteKey(a) === site).length;
+  /* keep, per site, only as many jobs as that site still has room for today (the order is kept) */
+  function limitBySite(list, apps, ap, siteOf = (j) => j.source) {
+    const used = {}, out = [];
+    for (const j of list) { const k = siteOf(j), c = (used[k] ??= usedToday(apps, k)); if (c < capOf(ap, k)) { used[k]++; out.push(j); } }
+    return out;
+  }
+  const roomTotal = (apps, ap, sites) => sites.reduce((n, k) => n + Math.max(0, capOf(ap, k) - usedToday(apps, k)), 0);
+
+  /* the same job posted on two sites (same title + same company) is ONE job: never apply to it twice */
+  const clean = (s) => HA.norm(String(s || "")).replace(/[^\p{L}\p{N} ]/gu, " ").replace(/\s+/g, " ").trim();
+  const dupKey = (j) => { const t = clean(j.title), c = clean(j.company); return t.length >= 4 && c.length >= 2 ? t + "|" + c : ""; };
+  const appliedKeys = (apps, jobs) => {
+    const ks = new Set();
+    for (const [id, a] of Object.entries(apps || {})) if (APPLIED.includes(a.status)) { const k = dupKey({ title: a.title || jobs?.[id]?.title, company: a.company || jobs?.[id]?.company }); if (k) ks.add(k); }
+    return ks;
+  };
+
+  async function snapshot() {
+    const [jobs, apps, recs, settings, goals, profile, cv, cvFile, sel, accounts] = [await HA.store.get("jobs", {}), await HA.store.get("apps", {}), await HA.store.get("recruiters", {}), await HA.store.get("settings", {}), await HA.store.get("goals", null), await HA.store.get("profile", null), await HA.store.get("cv", null), await HA.store.get("cvFile", null), await HA.store.get("selection", {}), await HA.store.get("accounts", {})];
+    const [ap, gm] = [await HA.applySettings(), await HA.gmail.status().catch(() => ({ connected: false }))];
+    return { jobs, apps, recs, settings, goals, profile, cv, cvFile, accounts, ap, gm, O: HA.outreach.cfg(settings.outreach), sel: { jobs: new Set(sel.jobs || []), recs: new Set(sel.recs || []) } };
+  }
+
+  const applyOff = (j, s) => s.ap.enabled[j.source] === false && !(j.emails?.length && s.gm.connected && s.ap.enabled.gmail && s.ap.preferEmail !== false);
+  /* every fitting job not applied yet (nor already applied under the same title + company), best score first */
+  function eligibleJobs(s, loose = false) {
+    const done = appliedKeys(s.apps, s.jobs), seen = new Set();
+    /* loose = the customer's own filters gave too little: also the jobs whose place is right and that are in HIS field by major / CV (never an excluded word, never another field) */
+    const ok = (j) => fits(j) || (loose && j.locOk === true && j.goalOk !== true && jobFit(j, s.goals || {}, { profile: s.profile, cvText: s.cv?.text }) === "field");
+    return Object.values(s.jobs).filter((j) => ok(j) && !APPLIED.includes(s.apps[j.id]?.status) && !applyOff(j, s)).filter((j) => { const k = dupKey(j); if (k && done.has(k)) return false; if (k) { if (seen.has(k)) return false; seen.add(k); } return true; }).sort((a, b) => (b.score || 0) - (a.score || 0));
+  }
+  const SOFT_POOL = 8, SOFT_FLOOR = 3.5;
+  function jobIds(s, mode, minScore = s.settings?.auto?.minScore ?? 5) {
+    const el = eligibleJobs(s), sitesOn = Object.keys(s.ap.enabled || {}).filter((k) => s.ap.enabled[k] !== false), left = roomTotal(s.apps, s.ap, [...new Set([...sitesOn, ...el.map((j) => j.source)])]);
+    const strict = s.settings?.apply?.strict !== false, inField = (j) => !strict || jobFit(j, s.goals || {}, { profile: s.profile, cvText: s.cv?.text }) !== "off";      // «تقديم صارم» (default): a job outside his field (and not a general one) is never queued
+    let pick = mode === "selected" ? el.filter((j) => s.sel.jobs.has(j.id)) : el.filter((j) => (j.score || 0) >= minScore && inField(j));
+    /* too few → apply to MORE of what suits him instead of stopping: (1) a softer score floor for jobs in his field, (2) jobs in his field that his own title filter missed (e.g. IT support for a CS graduate) — best first, after the ones above */
+    if (mode !== "selected" && strict && pick.length < SOFT_POOL) {
+      const have = new Set(pick.map((j) => j.id)), add = (list) => { for (const j of list) if (!have.has(j.id)) { have.add(j.id); pick.push(j); } };
+      add(el.filter((j) => (j.score || 0) >= SOFT_FLOOR && inField(j)));
+      if (pick.length < SOFT_POOL) add(eligibleJobs(s, true).filter((j) => (j.score || 0) >= SOFT_FLOOR && inField(j)));
+    }
+    const list = limitBySite(pick, s.apps, s.ap);
+    return { ids: list.map((j) => j.id), left, eligible: el.length, soft: pick.length - el.filter((j) => (j.score || 0) >= minScore && inField(j)).length };
+  }
+
+  /* recruiters */
+  const usable = (ch, r) => (ch === "email" ? !!r.email && r.st?.email !== "sent" : !!r.linkedin && !["sent", "requested"].includes(r.st?.li));
+  const startCfg = (s) => { const any = Object.values(s.recs).some((r) => PR(r) < 99); const sf = { industry: "all", priorityOnly: any, perCompany: true, ...(s.O.start || {}) }; if (!any) sf.priorityOnly = false; return sf; };
+  function recIds(s, ch, mode) {
+    const base = Object.values(s.recs).filter((r) => usable(ch, r)).sort((a, b) => PR(a) - PR(b) || (a.company || "").localeCompare(b.company || "")), sf = startCfg(s);
+    const explicit = mode === "selected";
+    let ids;
+    if (explicit) ids = base.filter((r) => s.sel.recs.has(r.id)).map((r) => r.id);
+    else { ids = base.filter((r) => (sf.industry === "all" || r.industry === sf.industry) && (!sf.priorityOnly || PR(r) < 99)).map((r) => r.id); if (sf.perCompany) ids = HA.outreach.limitPerCompany(ids, s.recs, 1); }
+    const used = Object.values(s.recs).filter((r) => (ch === "email" ? r.st?.email === "sent" && r.st.emailAt >= dayStart() : ["sent", "requested"].includes(r.st?.li) && r.st.liAt >= dayStart())).length;
+    const room = Math.max(0, s.O[ch].dailyCap - used);
+    return { ids: ids.slice(0, room), eligible: ids.length, room, explicit, perCompany: !explicit && sf.perCompany ? 1 : 0 };
+  }
+  /* is this channel allowed to run at all (and if not, why — in the person's words) */
+  function channel(s, ch) {
+    if (ch === "email") return !s.gm.connected ? { ok: false, why: "Gmail غير مربوط" } : s.ap.enabled.gmail === false ? { ok: false, why: "التقديم بالإيميل (Gmail) متوقف من اللوحة" } : { ok: true };
+    if (s.ap.enabled.linkedin === false) return { ok: false, why: "LinkedIn متوقف من اللوحة" };
+    if (s.settings.apply?.liMessages === false) return { ok: false, why: "مراسلة المسؤولين على LinkedIn متوقفة" };
+    return { ok: true };
+  }
+
+  /* the dashboard numbers (today / total / streak / last 7 days) — the same rules the side panel uses */
+  const dkey = (t) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+  function stats(apps) {
+    const rows = Object.values(apps || {}).filter((a) => APPLIED.includes(a.status) && appliedTime(a)), byDay = {};
+    for (const a of rows) (byDay[dkey(appliedTime(a))] ||= []).push(a);
+    const cur = new Date(); cur.setHours(12, 0, 0, 0); if (!byDay[dkey(Date.now())]) cur.setDate(cur.getDate() - 1);
+    let streak = 0; while (byDay[dkey(cur)]) { streak++; cur.setDate(cur.getDate() - 1); }
+    const week = Array.from({ length: 7 }, (_, i) => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - (6 - i)); const k = dkey(d); return { k, n: byDay[k]?.length || 0 }; });
+    return { total: rows.length, today: byDay[dkey(Date.now())]?.length || 0, streak, hitToday: !!byDay[dkey(Date.now())], week };
+  }
+
+  /* when no job comes out: the next, gentler change we can try (one change per step). `text` is what the person reads in the countdown (5 seconds, cancellable).
+     A step changes the goals (apply) and/or the automation settings (auto: e.g. the lowest match score we accept); `search:false` = scoring only, no new search needed.
+     Order: gentler first — level wording, then any job type, any place, one level up, and last the minimum match score. The person's exclusions («استبعد») are never touched. */
+  /* the person's field → job titles to search. From the major he typed («التخصص») and, second, from his CV text. Only names of jobs —
+     nothing is added to his CV or profile. Keyword → titles (Arabic / English). */
+  const CS_MAJOR = /computer|software|informat|\bit\b|cyber|network|data science|artificial|machine learning|(?<![\u0600-\u06FF])(?:ال)?حاس(?:ب|وب)(?!ة)|برمج|معلومات|سيبران|شبكات|بيانات|ذكاء اصطناعي/i;
+  const FIELDS = [
+    [/civil|structur|construction|مدني|مدنية|إنشا|انشا/i, [["مهندس مدني", "civil engineer"], ["مهندس موقع", "site engineer"], ["مهندس كميات", "quantity surveyor"], ["مهندس إنشائي", "structural engineer"]]],
+    [/electric|كهرب/i, [["مهندس كهرباء", "electrical engineer"], ["مهندس صيانة", "maintenance engineer"]]],
+    [/mechanic|ميكانيك/i, [["مهندس ميكانيكا", "mechanical engineer"], ["مهندس صيانة", "maintenance engineer"]]],
+    [/chemical eng|هندسة كيميائية|الهندسة الكيميائية|هندسه كيميائيه/i, [["مهندس كيميائي", "chemical engineer"], ["مهندس عمليات", "process engineer"]]],
+    [/industrial|صناعي|صناعية/i, [["مهندس صناعي", "industrial engineer"], ["مهندس جودة", "quality engineer"]]],
+    [CS_MAJOR, [["مطور برمجيات", "software developer"], ["مبرمج", "programmer"], ["مطور ويب", "web developer"], ["مهندس برمجيات", "software engineer"], ["تقنية معلومات", "information technology"], ["دعم فني", "it support"], ["محلل نظم", "systems analyst"], ["محلل بيانات", "data analyst"], ["مهندس شبكات", "network engineer"], ["أمن سيبراني", "cybersecurity analyst"], ["مختبر برمجيات", "qa tester"], ["مدير قواعد بيانات", "database administrator"]]],
+    [/account|financ|محاسب|مالي|مالية/i, [["محاسب", "accountant"], ["محلل مالي", "financial analyst"], ["مراجع حسابات", "auditor"]]],
+    [/human resource|\bhr\b|موارد بشرية/i, [["أخصائي موارد بشرية", "hr specialist"], ["أخصائي استقطاب", "recruiter"]]],
+    [/marketing|تسويق/i, [["أخصائي تسويق", "marketing specialist"], ["تسويق رقمي", "digital marketing"]]],
+    [/business|management|إدارة أعمال|ادارة اعمال|إدارة/i, [["مساعد إداري", "administrative assistant"], ["منسق", "coordinator"], ["محلل أعمال", "business analyst"]]],
+    [/supply|logistic|لوجست|إمداد|امداد/i, [["سلاسل الإمداد", "supply chain specialist"], ["منسق لوجستي", "logistics coordinator"]]],
+    [/architect|عمارة|معماري/i, [["مهندس معماري", "architect"]]],
+    [/design|تصميم/i, [["مصمم جرافيك", "graphic designer"], ["مصمم واجهات", "ui ux designer"]]],
+    [/nurs|تمريض/i, [["ممرض", "nurse"]]],
+    [/pharm|صيدل/i, [["صيدلي", "pharmacist"]]],
+    [/law|legal|قانون|حقوق|أنظمة/i, [["مساعد قانوني", "legal assistant"], ["أخصائي قانوني", "legal specialist"]]],
+    [/english|translat|ترجمة|لغة إنجليزية|اللغة الانجليزية/i, [["مترجم", "translator"]]],
+    [/electronic|إلكترونيات|الكترونيات/i, [["مهندس إلكترونيات", "electronics engineer"]]],
+    [/telecom|اتصالات/i, [["مهندس اتصالات", "telecommunications engineer"]]],
+    [/petroleum|بترول|نفط/i, [["مهندس بترول", "petroleum engineer"]]],
+    [/biomedical|هندسة طبية|طبية حيوية/i, [["مهندس أجهزة طبية", "biomedical engineer"]]],
+    [/medicin|surgery|طب بشري|الطب والجراحة|طب وجراحة|\bmbbs\b/i, [["طبيب عام", "general practitioner"], ["طبيب مقيم", "resident doctor"]]],
+    [/dentist|dental|طب الأسنان|طب الاسنان|طب أسنان|طب اسنان/i, [["طبيب أسنان", "dentist"]]],
+    [/laborator|medical technolog|مختبر|تقنية طبية|تقنيه طبيه/i, [["أخصائي مختبر", "laboratory specialist"], ["فني مختبر", "laboratory technician"]]],
+    [/radiolog|أشعة|اشعة/i, [["أخصائي أشعة", "radiology specialist"]]],
+    [/physiotherap|physical therapy|علاج طبيعي/i, [["أخصائي علاج طبيعي", "physiotherapist"]]],
+    [/public health|health informatic|health administration|الصحة العامة|صحة عامة|معلومات صحية|إدارة صحية|ادارة صحية/i, [["أخصائي صحة عامة", "public health specialist"], ["أخصائي معلومات صحية", "health information specialist"], ["إدارة مستشفيات", "healthcare administrator"]]],
+    [/nutrition|dietet|تغذية/i, [["أخصائي تغذية", "clinical dietitian"]]],
+    [/physics|فيزياء/i, [["فيزيائي", "physicist"], ["مدرس فيزياء", "physics teacher"]]],
+    [/mathemat|statistic|رياضيات|إحصاء|احصاء/i, [["إحصائي", "statistician"], ["محلل بيانات", "data analyst"], ["مدرس رياضيات", "math teacher"]]],
+    [/chemistry|الكيمياء|كيمياء/i, [["كيميائي", "chemist"], ["أخصائي مختبر", "laboratory specialist"]]],
+    [/biolog|microbio|biotech|أحياء|احياء|تقنية حيوية/i, [["أخصائي أحياء", "biologist"], ["أخصائي مختبر", "laboratory specialist"]]],
+    [/geolog|جيولوج/i, [["جيولوجي", "geologist"]]],
+    [/environment|بيئة|بيئي/i, [["أخصائي بيئة", "environmental specialist"], ["أخصائي صحة وسلامة", "hse specialist"]]],
+    [/safety|سلامة/i, [["أخصائي صحة وسلامة مهنية", "hse officer"], ["مراقب سلامة", "safety officer"]]],
+    [/educat|teach|تربية|تربوي|تعليم|معلم/i, [["معلم", "teacher"], ["أخصائي تربوي", "educational specialist"], ["منسق تدريب", "training coordinator"]]],
+    [/psycholog|علم النفس|علم نفس/i, [["أخصائي نفسي", "psychologist"], ["مرشد طلابي", "student counselor"]]],
+    [/social work|sociolog|خدمة اجتماعية|الخدمة الاجتماعية|علم الاجتماع/i, [["أخصائي اجتماعي", "social worker"]]],
+    [/media|journalis|إعلام|اعلام|صحاف/i, [["أخصائي إعلام", "media specialist"], ["محرر محتوى", "content writer"], ["صحفي", "journalist"]]],
+    [/public relations|علاقات عامة|العلاقات العامة/i, [["أخصائي علاقات عامة", "public relations specialist"]]],
+    [/economic|اقتصاد/i, [["محلل اقتصادي", "economic analyst"], ["محلل مالي", "financial analyst"]]],
+    [/banking|مصرف|بنوك/i, [["موظف مصرفي", "banking officer"], ["أخصائي ائتمان", "credit analyst"]]],
+    [/shari|islamic|الشريعة|شريعة|دراسات إسلامية|دراسات اسلامية|أصول الدين/i, [["باحث شرعي", "sharia researcher"], ["معلم تربية إسلامية", "islamic studies teacher"]]],
+    [/arabic language|arabic literature|لغة عربية|اللغة العربية/i, [["مدقق لغوي", "proofreader"], ["محرر محتوى", "content writer"], ["معلم لغة عربية", "arabic teacher"]]],
+    [/agricultur|زراع/i, [["مهندس زراعي", "agricultural engineer"]]],
+    [/food|غذاء|أغذية|اغذية/i, [["أخصائي جودة أغذية", "food quality specialist"]]],
+    [/tourism|hospitality|سياحة|سياحه|فندق/i, [["أخصائي سياحة", "tourism specialist"], ["منسق فعاليات", "events coordinator"]]],
+    [/aviation|طيران/i, [["أخصائي عمليات طيران", "aviation operations specialist"]]],
+  ];
+  /* the broad WORDS of a field (major regex → job-title regex): a job whose title carries one of them is in that field even when the exact title is not in the lists above */
+  const FIELD_KW = [
+    [CS_MAJOR, /\b(?:software|developer|programmer|web|frontend|front end|backend|back end|full ?stack|mobile|android|ios|network|(?:information |computer )?systems? (?:analyst|administrator|admin|support|developer)|information systems?|database|dba|cyber|information security|infosec|devops|cloud|qa|tester|testing|data (?:analyst|analysis|scientist|engineer|science|warehouse)|analytics|machine learning|ai|it|information technology|technical support|help ?desk|sysadmin|erp|sap)\b|برمج|مطور|شبك|نظم|قواعد بيانات|تحليل بيانات|علم البيانات|محلل بيانات|مهندس بيانات|سيبران|أمن المعلومات|امن المعلومات|تقنية المعلومات|تقنيه المعلومات|دعم فني|ذكاء اصطناعي/i],
+    [/account|financ|محاسب|مالي|مالية/i, /\b(?:accountant|accounting|account|audit(?:or)?|finance|financial|payroll|tax|treasury)\b|محاسب|مراجع|مالي|مالية|ذمم|حسابات|رواتب/i],
+    [/human resource|\bhr\b|موارد بشرية/i, /\b(?:hr|human resources?|recruit(?:er|ment)?|talent|payroll|employee relations)\b|موارد بشرية|استقطاب|توظيف|شؤون موظفين|شوون موظفين/i],
+    [/marketing|تسويق/i, /\b(?:marketing|brand|seo|social media|content|digital|campaign)\b|تسويق|محتوى|إعلان|اعلان|سوشيال/i],
+  ];
+  /* jobs outside the field that ask for little experience — only when the person agrees (the «general» option) */
+  const GENERAL = [["خدمة عملاء", "customer service"], ["مركز اتصال", "call center"], ["موظف إداري", "administrative officer"], ["مساعد إداري", "administrative assistant"], ["موظف استقبال", "receptionist"], ["سكرتير", "secretary"], ["مدخل بيانات", "data entry"], ["دعم فني", "it support"], ["منسق", "coordinator"], ["مندوب مبيعات", "sales executive"]];
+  const GENERAL_TEMP = [["وظيفة مؤقتة", "temporary"], ["عمل موسمي", "seasonal"], ["عقد مؤقت", "temporary contract"]];
+  const fieldTitles = (text) => { const out = []; for (const [re, list] of FIELDS) if (re.test(String(text || ""))) for (const [ar, en] of list) if (!out.some((x) => x.en === en)) out.push({ ar, en }); return out; };
+  const hasT = (goals, t) => (goals.titles || []).some((x) => (typeof x === "string" ? x : x.en || x.ar || "").toLowerCase() === t.en);
+  const newOnes = (goals, list) => list.filter((t) => !hasT(goals, t));
+  const addTitles = (list) => (g) => ({ ...g, titlesAll: false, titles: [...(g.titles || []), ...list.filter((t) => !hasT(g, t))] });
+  const names = (list) => list.slice(0, 4).map((t) => t.ar).join("، ") + (list.length > 4 ? "…" : "");
+  /* titles named in the CV itself (the catalogue's names, or the field keywords) — the CV is read for its WORDS only, nothing is invented */
+  const cvTitles = (cvText) => {
+    const low = String(cvText || "").toLowerCase().slice(0, 12000), out = [];
+    for (const gr of HA.CATALOG || []) for (const [ar, en] of gr.items) if ((low.includes(en) || low.includes(ar)) && !out.some((x) => x.en === en)) out.push({ ar, en });
+    for (const t of fieldTitles(low)) if (!out.some((x) => x.en === t.en)) out.push(t);
+    return out.slice(0, 6);
+  };
+  /* ---- the field gate: a job is applied to only when it is IN the person's field (his chosen titles, his major, the titles in his CV) or one of the «open to anyone» jobs
+     (customer service, call centre, technical support, data entry, reception…). An electrician job for an IT graduate is «off» — never applied to, even when nothing else is left. ---- */
+  /* THE list of jobs that any bachelor's holder can take whatever the major (kept in one place; the gate and the search use it). Arabic words are compared after HA.norm (ة/ه، أ/ا …). */
+  const GEN_AR = ["خدمة العملاء", "خدمة عملاء", "علاقات العملاء", "نجاح العملاء", "تجربة العملاء", "سعادة العملاء", "مركز اتصال", "مركز الاتصال", "مركز اتصالات", "كول سنتر", "موظف استقبال", "موظفة استقبال", "استقبال", "سكرتير", "سكرتيرة", "سكرتاريا", "مساعد إداري", "مساعدة إدارية", "موظف إداري", "موظفة إدارية", "أخصائي إداري", "أخصائية إدارية", "مسؤول إداري", "شؤون إدارية", "مدخل بيانات", "إدخال بيانات", "موظف إدخال", "دعم فني", "مكتب المساعدة", "مساعد مكتب", "موظف مكتب", "موظف أرشيف", "أرشفة", "مساعد تنفيذي", "مساعد شخصي", "مندوب مبيعات", "مندوبة مبيعات", "موظف مبيعات", "موظفة مبيعات", "مستشار مبيعات", "ممثل مبيعات", "مبيعات هاتفية", "تسويق هاتفي", "منسق", "منسقة", "مؤقت", "موسمي", "علاقات حكومية"];
+  const GEN_EN = ["customer (?:service|care|support|success|experience|happiness|relations?)", "call ?cent(?:er|re)", "contact ?cent(?:er|re)", "help ?desk", "service desk", "(?:it|technical|tech|desktop) support", "receptionist", "front desk", "secretary", "(?:administrative|admin|executive|personal|office) assistant", "(?:administrative|admin) (?:officer|coordinator|specialist|clerk|executive)", "office (?:administrator|clerk|coordinator)", "data entry", "document control(?:ler)?", "coordinator", "sales (?:executive|representative|rep|associate|advisor|consultant|agent)", "inside sales", "tele ?sales", "tele ?marketing", "temporary", "seasonal", "government relations"];
+  const GENERAL_RE = new RegExp(GEN_AR.map((x) => HA.norm(x)).join("|") + "|\\b(?:" + GEN_EN.join("|") + ")\\b", "i");
+  const isGeneral = (job) => GENERAL_RE.test(HA.norm([job?.title, ...(job?.titles || [])].filter(Boolean).join(" | ")));
+  /* → "field" | "general" | "off" */
+  const jobFit = (job, goals = {}, ctx = {}) => {
+    if (!job) return "field";
+    const explicit = !goals.titlesAll && (goals.titles || []).length;
+    if (explicit && HA.goalCheck(job, goals).ok === true) return "field";
+    const mine = [...fieldTitles(String(ctx.profile?.eduMajor || "")), ...cvTitles(ctx.cvText || ctx.cv?.text || "")];
+    if (mine.length && HA.goalCheck(job, { titles: mine, exclude: goals.exclude }).ok === true) return "field";
+    const major = String(ctx.profile?.eduMajor || ""), jt = [job?.title, ...(job?.titles || [])].filter(Boolean).join(" | ");
+    if (major && FIELD_KW.some(([m, k]) => m.test(major) && k.test(jt)) && HA.goalCheck(job, { titles: [], exclude: goals.exclude }).ok !== false) return "field";
+    if (HA.goalCheck(job, { titles: [], exclude: goals.exclude }).ok === false) return "off";            // an excluded word
+    if (isGeneral(job)) return "general";
+    return "off";
+  };
+
+  /* ctx: { profile, cvText, skip:Set of step ids the person said no to }. Order: level → his field (major, then CV) → place → (asked) general jobs → one level up → any job → lower match score */
+  function widenStep(goals, auto = {}, ctx = {}) {
+    const t = goals.tracks || [], skip = ctx.skip || new Set(), ok = (st) => (st && !skip.has(st.id) ? st : null);
+    if (t.includes("intern")) return { id: "intern>fresh", search: true, text: "نحوّل الهدف من «تدريب» إلى «خريج جديد»", apply: (g) => ({ ...g, tracks: [...new Set(g.tracks.map((x) => (x === "intern" ? "fresh" : x)))] }) };
+    if (t.includes("fresh") && !t.includes("entry")) return { id: "fresh+entry", search: true, text: "نضيف «مستوى مبتدئ (Entry level)» جنب «خريج جديد»", apply: (g) => ({ ...g, tracks: [...new Set([...g.tracks, "entry"])] }) };
+    if (!goals.titlesAll || ctx.strict !== false) {
+      const major = String(ctx.profile?.eduMajor || "").trim(), byMajor = newOnes(goals, fieldTitles(major));
+      const s1 = byMajor.length && ok({ id: "major", search: true, text: `نبحث حسب تخصصك (${major.slice(0, 40)}): ${names(byMajor)}`, apply: addTitles(byMajor), titles: byMajor });
+      if (s1) return s1;
+      const byCv = newOnes(goals, cvTitles(ctx.cvText));
+      const s2 = byCv.length && ok({ id: "cv", search: true, text: `نبحث حسب مجال سيرتك: ${names(byCv)} — ونكيّف سيرتك لكل وظيفة`, apply: addTitles(byCv), titles: byCv });
+      if (s2) return s2;
+    }
+    if (!goals.placesAll) return { id: "places>all", search: true, ask: true, text: "نوسّع المكان إلى كل المدن والدول", apply: (g) => ({ ...g, placesAll: true }) };
+    if ((!goals.titlesAll || ctx.strict !== false) && !skip.has("general")) {
+      const gen = newOnes(goals, GENERAL.map(([ar, en]) => ({ ar, en })));
+      if (gen.length) {
+        const ms = Math.min(auto.minScore ?? 5, 4);
+        return { id: "general", search: true, ask: auto.general !== true, titles: gen, auto: { minScore: ms },
+          text: auto.general === true ? `نقدّم كمان على وظائف عامة ما تحتاج خبرة عالية: ${names(gen)}` : `نقدّم على وظائف عامة ما تحتاج خبرة عالية (${names(gen)}) حتى لو مو من تخصصك`,
+          apply: (g) => ({ ...addTitles(gen)(g), tracks: [...new Set([...(g.tracks || []).filter((x) => x !== "intern"), "fresh", "entry"])] }) };
+      }
+    }
+    if (!t.includes("mid")) return { id: "tracks+mid", search: true, text: "نضيف «متوسط الخبرة» (2–5 سنوات) لمساراتك", apply: (g) => ({ ...g, tracks: [...new Set([...(g.tracks || []), "mid"])] }) };
+    if (!goals.titlesAll && ctx.strict === false) return { id: "titles>all", search: true, text: "نبحث في كل الوظائف بدل الأنواع اللي حددتها", apply: (g) => ({ ...g, titlesAll: true }) };
+    if ((auto.minScore ?? 5) > 3) return { id: "minScore3", search: false, text: "نقبل الوظائف حتى لو التطابق ضعيف (وحتى لو مستواها أعلى من مسارك) — الأقوى أول", apply: (g) => g, auto: { minScore: 3 } };
+    /* the very last rung: temporary / seasonal jobs (open to anyone) — only when he says yes */
+    if (!skip.has("temp")) {
+      const tmp = newOnes(goals, GENERAL_TEMP.map(([ar, en]) => ({ ar, en })));
+      if (tmp.length) return { id: "temp", search: true, ask: true, titles: tmp, auto: { minScore: Math.min(auto.minScore ?? 5, 3) }, text: `نقدّم كمان على وظائف مؤقتة وموسمية (${names(tmp)}) — ما تحتاج تخصص`, apply: addTitles(tmp) };
+    }
+    return null;
+  }
+
+  /* the order the channels go in («طابور»): the person arranges it; anything missing is appended in the default order */
+  const CHANNELS = [["email", "✉ التقديم بالإيميل (Gmail)"], ["linkedin", "LinkedIn"], ["jadarat", "جدارات"], ["bayt", "Bayt"], ["others", "باقي المواقع (GulfTalent، Naukrigulf، Indeed، روابط الإعلانات)"], ["recruiters", "مراسلة مسؤولي التوظيف (إيميل + LinkedIn)"]];
+  const ORDER = (auto = {}) => { const ids = CHANNELS.map((c) => c[0]), mine = (Array.isArray(auto.order) ? auto.order : []).filter((x) => ids.includes(x)); return [...new Set([...mine, ...ids])]; };
+  /* which channels the person ticked in «ترتيب التقديم» (default: all) — only those run, in the saved order */
+  const ORDER_ON = (auto = {}) => { const all = ORDER(auto), on = Array.isArray(auto.orderOn) ? auto.orderOn.filter((x) => all.includes(x)) : null; return on && on.length ? all.filter((k) => on.includes(k)) : all; };
+  HA.plan = { jobFit, isGeneral, ORDER_ON, APPLIED, PR, fits, todayCount, appliedTime, siteKey, capOf, usedToday, limitBySite, roomTotal, dupKey, appliedKeys, snapshot, eligibleJobs, jobIds, recIds, channel, usable, startCfg, stats, widenStep, applyOff, fieldTitles, cvTitles, GENERAL, CHANNELS, ORDER };
+})(globalThis);

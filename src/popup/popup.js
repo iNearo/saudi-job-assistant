@@ -1,0 +1,52 @@
+/* the toolbar dropdown: name + streak + today/total, the two start buttons (full / detailed), live automation status, compact account switches */
+(function (g) {
+  const HA = g.HA, UI = HA.ui, h = UI.h, ext = HA.ext, send = UI.send;
+  const root = document.getElementById("pop");
+  const daysAr = (n) => (n === 1 ? "يوم" : n === 2 ? "يومين" : n >= 3 && n <= 10 ? `${n} أيام` : `${n} يوم`);
+  const open = (hash) => { send({ type: "app:open", hash }).catch(() => {}); try { window.close(); } catch { /* ignore */ } };
+  const photoUrl = (f) => (f?.b64 ? `data:${f.type || "image/jpeg"};base64,${f.b64}` : "");
+  let card = null;
+
+  async function draw() {
+    let d; try { d = await send({ type: "popup:data" }); } catch (e) { return root.replaceChildren(h("p", { class: "err" }, e.message)); }
+    const au = await HA.store.get("autoState", null), ap = await HA.store.get("applyState", null), oe = await HA.store.get("outreachState:email", null), ol = await HA.store.get("outreachState:li", null);
+    const run = !!(au?.running || ap?.running || oe?.running || ol?.running);
+    if (!d.onboarded || !d.profile) {
+      return root.replaceChildren(h("div", { class: "card", id: "popSetup" }, h("h2", { style: "margin-top:0" }, "مساعد التوظيف"), h("p", {}, "أكمل إعداد بياناتك وسيرتك مرة وحدة، وبعدها تقدر تبدأ التقديم من هنا بضغطة."), h("button", { class: "btn p", style: "width:100%", id: "popOpen", onclick: () => open("welcome") }, "ابدأ الإعداد ←")));
+    }
+    const p = d.profile, nameAr = [p.firstName, p.lastName].filter(Boolean).join(" "), nameEn = [p.firstNameEn, p.lastNameEn].filter(Boolean).join(" "), st = d.stats, nSel = d.selected.jobs + d.selected.recs;
+    const ready = d.accounts.filter((a) => a.kind !== "listing" && a.on && a.state === "on").length, need = d.accounts.filter((a) => a.kind !== "listing").length;
+    card = card || HA.autoui.card({ noStop: true });
+    const ctl = run
+      ? h("button", { class: "btn danger", id: "popStop", style: "width:100%", onclick: async (e) => { await UI.busy(e.target, async () => { try { await send({ type: "auto:stop" }); await send({ type: "apply:stop" }); await send({ type: "outreach:stop" }); } catch (er) { UI.toast(er.message, 5000); } }); draw(); } }, "⏸ إيقاف الكل")
+      : h("div", { class: "pbtns", style: "display:grid;gap:8px" },
+        h("button", { class: "btn p", id: "popAll", style: "font-size:16px;padding:12px", onclick: () => open("start") }, "🤖 الأتمتة الكاملة (كل شي)"),
+        h("button", { class: "btn", id: "popAuto", onclick: () => open("detailed") }, `🎛 الأتمتة التفصيلية${nSel ? ` (${nSel})` : ""}`));
+    root.replaceChildren(
+      h("div", { class: "card prof", id: "popProf" },
+        h("div", { class: "pr-top" }, h("div", { class: "avatar", "aria-hidden": "true" }, d.photo ? h("img", { src: photoUrl(d.photo), alt: "" }) : (p.firstName || "؟").trim()[0]),
+          h("div", { style: "flex:1;min-width:0" }, h("b", { class: "pr-name" }, nameAr), nameEn ? h("div", { class: "pr-en", dir: "ltr" }, nameEn) : null),
+          h("button", { class: "btn sm", id: "popApp", onclick: () => open("jobs") }, "فتح البرنامج ↗")),
+        h("div", { class: "streak" + (st.hitToday ? " on" : "") }, h("span", { class: "fire", "aria-hidden": "true" }, "🔥"), h("div", {}, h("b", {}, st.streak ? `${daysAr(st.streak)} متتالية` : "لا توجد سلسلة بعد"), h("div", { class: "sub" }, st.hitToday ? "قدّمت اليوم ✔" : "قدّم اليوم وابدأ سلسلتك"))),
+        h("div", { class: "kpis" }, h("div", {}, h("b", {}, String(st.today)), h("span", {}, "اليوم")), h("div", {}, h("b", {}, String(st.total)), h("span", {}, "الإجمالي")), h("div", {}, h("b", {}, String(d.cap)), h("span", {}, "الحد اليومي"))),
+        !d.ready ? h("div", { class: "warn", style: "margin-top:8px" }, "بياناتك ناقصة (الاسم أو السيرة أو الهدف) — أكملها من البرنامج.") : null,
+        d.aiReady ? null : h("div", { class: "hint", id: "popAiHint", style: "margin-top:8px;background:var(--maybe-bg);color:var(--maybe);padding:8px 10px;border-radius:12px" }, "🤖 الوكيل الذكي غير جاهز — يكمّل التقديم المتعثّر (LinkedIn، مواقع الجهات). أضف مفتاح Claude من ", h("a", { href: "#", id: "popAiSet", onclick: (e) => { e.preventDefault(); open("settings"); } }, "الإعدادات"), "."),
+        h("div", { style: "margin-top:8px" }, card), ctl,
+        d.review ? h("button", { class: "btn", style: "width:100%;margin-top:8px", onclick: () => send({ type: "review:open" }) }, `✉ مراجعة ${d.review} رسالة قبل الإرسال`) : null),
+      h("div", { class: "card", id: "popAccts" },
+        h("div", { class: "row space" }, h("b", {}, "حساباتي والتقديم"), h("span", { class: "tag " + (ready === need ? "good" : ready ? "maybe" : "weak") }, `${ready} من ${need} جاهز`)),
+        h("div", { class: "plist", style: "margin-top:6px" }, d.accounts.map((a) => {
+          const sw = h("button", { class: "sw", type: "button", role: "switch", "aria-checked": String(a.on), "aria-label": a.ar, onclick: async () => { try { await send({ type: "apply:toggle", id: a.id, on: !a.on }); } catch (e) { UI.toast(e.message, 5000); } draw(); } }, h("i"));
+          const stT = a.kind === "listing" ? "موقع إعلانات" : a.state === "on" ? "الحساب مربوط" : a.state === "off" ? (a.id === "gmail" ? "غير مربوط" : "سجّل دخولك") : "ما انفحص بعد";
+          const li = a.id === "linkedin" ? h("label", { class: "row", style: "grid-column:2/-1;gap:6px;cursor:pointer;flex-wrap:nowrap;align-items:center;margin:0" }, (() => { const c = h("input", { type: "checkbox", id: "popLiMsg", checked: d.liMessages || undefined, style: "width:16px;height:16px;min-height:0;flex:none" }); c.addEventListener("change", async () => { try { await send({ type: "apply:liMessages", on: c.checked }); } catch (e) { UI.toast(e.message, 4000); } }); return c; })(), h("small", {}, "راسل المسؤولين (رسائل خاصة) مع التقديم")) : null;
+          return h("div", { class: "pacc", id: "pa-" + a.id }, h("div", { class: "mark m-" + a.id, "aria-hidden": "true" }, a.logo ? h("img", { src: a.logo, alt: "" }) : a.ar.trim()[0]), h("div", { style: "min-width:0" }, h("b", {}, a.ar), h("small", {}, h("span", { class: "dot " + a.state }), stT)), sw, li);
+        }))),
+      h("div", { class: "links" }, h("button", { class: "btn", id: "popSettings", onclick: () => open("settings") }, "الإعدادات")));
+  }
+  ext.storage.onChanged.addListener((c, area) => {
+    if (area !== "local") return;
+    if (!(c.apps || c.accounts || c.applyState || c.settings || c.selection || c.profile || c["outreachState:email"] || c["outreachState:li"] || c.reviewQ || (c.autoState && !!c.autoState.oldValue?.running !== !!c.autoState.newValue?.running))) return;
+    clearTimeout(draw._t); draw._t = setTimeout(draw, 250);
+  });
+  draw();
+})(globalThis);

@@ -4,12 +4,6 @@ dist/
 release/
 *.zip
 
-# training data and artifacts (large / personal)
-training/data/
-training/out/
-training/mlc/
-training/.pack/
-
 # local scratch
 .preview/
 *.log

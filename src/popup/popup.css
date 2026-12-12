@@ -1,0 +1,27 @@
+/* the dropdown that opens from the toolbar icon: the dashboard, shortened to fit */
+html{background:var(--bg)}
+body.pop{width:372px;max-height:600px;overflow-y:auto;overflow-x:hidden;font-size:14px;line-height:1.55}
+#pop{padding:10px}
+#pop .card{padding:12px;margin-bottom:10px;box-shadow:none}
+.pop .pr-top{margin-bottom:8px}
+.pop .avatar{width:40px;height:40px;font-size:18px}
+.pop .pr-name{font-size:15px}
+.pop .pr-en{font-size:12px}
+.pop .streak{padding:6px 10px}
+.pop .streak .fire{font-size:20px}
+.pop .kpis{margin:8px 0 2px}
+.pop .kpis b{font-size:17px}
+.pop .btn{min-height:40px}
+.pop .pbtns{display:grid;gap:8px;margin-top:10px}
+.pop .pacc{display:grid;grid-template-columns:auto 1fr auto;gap:8px;align-items:center;padding:6px 0;border-top:1px solid var(--line)}
+.pop .pacc:first-child{border-top:0}
+.pop .pacc .mark{width:28px;height:28px;border-radius:8px;font-size:13px}
+.pop .pacc .mark img{width:20px;height:20px;object-fit:contain}
+.pop .pacc b{font-size:13.5px;display:block;line-height:1.25}
+.pop .pacc small{font-size:11.5px;color:var(--mute)}
+.pop .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-inline-end:4px;background:var(--line2)}
+.pop .dot.on{background:var(--good)}.pop .dot.off{background:var(--weak)}.pop .dot.unk{background:var(--gold)}
+.pop .plist{max-height:190px;overflow:auto}
+.pop .links{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
+.pop .links .btn{min-height:32px;padding:4px 10px;font-size:13px}
+#toast{bottom:8px}

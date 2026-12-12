@@ -1,37 +1,9 @@
 {
   "manifest_version": 3,
-  "name": "مساعد التقديم الوظيفي",
-  "version": "0.4.0",
-  "description": "يدور على الوظائف المناسبة لك ويقدّم عنك، وينبهك إذا احتاجك.",
-  "permissions": [
-    "storage",
-    "sidePanel",
-    "activeTab",
-    "scripting",
-    "offscreen",
-    "unlimitedStorage"
-  ],
-  "content_security_policy": {
-    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
-  },
-  "host_permissions": [
-    "https://api.anthropic.com/*",
-    "https://generativelanguage.googleapis.com/*"
-  ],
-  "optional_host_permissions": [
-    "<all_urls>",
-    "https://*/*",
-    "http://localhost/*",
-    "http://127.0.0.1/*"
-  ],
-  "background": {
-    "service_worker": "background/service-worker.js",
-    "type": "module"
-  },
-  "side_panel": {
-    "default_path": "sidepanel/sidepanel.html"
-  },
-  "options_page": "options/options.html",
+  "name": "مساعد التوظيف",
+  "short_name": "مساعد التوظيف",
+  "version": "1.0.79",
+  "description": "يبحث لك عن وظائف تناسب مستواك في جدارات وLinkedIn وBayt، يفحص سيرتك (ATS)، ويقدّم لك بالإيميل عبر Gmail.",
   "icons": {
     "16": "icons/icon16.png",
     "32": "icons/icon32.png",
@@ -39,10 +11,123 @@
     "128": "icons/icon128.png"
   },
   "action": {
-    "default_title": "مساعد التقديم الوظيفي",
+    "default_title": "مساعد التوظيف",
+    "default_popup": "popup/popup.html",
     "default_icon": {
       "16": "icons/icon16.png",
-      "32": "icons/icon32.png"
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png"
+    }
+  },
+  "permissions": [
+    "storage",
+    "unlimitedStorage",
+    "identity",
+    "alarms",
+    "activeTab",
+    "scripting",
+    "contextMenus",
+    "notifications",
+    "favicon"
+  ],
+  "host_permissions": [
+    "https://www.linkedin.com/*",
+    "https://*.bayt.com/*",
+    "https://jadarat.sa/*",
+    "https://*.jadarat.sa/*",
+    "https://*.gulftalent.com/*",
+    "https://*.naukrigulf.com/*",
+    "https://*.indeed.com/*",
+    "https://*.awamirtawzif.com/*",
+    "https://*.ejob3.com/*",
+    "https://gmail.googleapis.com/*",
+    "https://oauth2.googleapis.com/*",
+    "https://generativelanguage.googleapis.com/*",
+    "https://api.anthropic.com/*",
+    "https://api.openai.com/*",
+    "https://www.hrdf.org.sa/*",
+    "https://ssl.gstatic.com/*",
+    "https://www.gstatic.com/*",
+    "https://mail.google.com/*"
+  ],
+  "optional_permissions": [
+    "debugger"
+  ],
+  "optional_host_permissions": [
+    "*://*/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.linkedin.com/*",
+        "https://*.bayt.com/*",
+        "https://jadarat.sa/*",
+        "https://*.jadarat.sa/*",
+        "https://*.gulftalent.com/*",
+        "https://*.naukrigulf.com/*",
+        "https://*.indeed.com/*",
+        "https://*.awamirtawzif.com/*",
+        "https://*.ejob3.com/*"
+      ],
+      "js": [
+        "lib/util.js",
+        "lib/guard.js",
+        "lib/places.js",
+        "lib/tracks.js",
+        "lib/sites.js",
+        "lib/autofill.js",
+        "lib/apply.js",
+        "content/assistant.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": false
+    }
+  ],
+  "minimum_chrome_version": "121",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA5s61t48pOAJeVduEOQeiQd28sd0jJsn1XGQOFwnRnTTT4eKORNpQ20Ep/rGuSPrqsQhtXEKWD75E2zgEYCj0BuxCePoHEG54j/22rq6bNMUHAeSxjJp6awrH/2UUZfRZ4LegZCezp1fzVpB5oAykkYOoQYIGpwl8cjT9CpFPowM1PZnYW/7szGyfYvLQsLIa9eQbPOCSR6IxmXXpMmIciZFRKwRhOb3a4s140MXQqAYY9JOL0wx5l4urrJn1zMkkHd7ZdI1e1RHDQLg3BMu8zns5guNeGbeKnLIPAYXU+MZc4SNhj0RprN2vutIXPvvmba/PFQu1c6FkLPnHFantmwIDAQAB",
+  "background": {
+    "service_worker": "background/sw.js",
+    "scripts": [
+      "lib/util.js",
+      "lib/guard.js",
+      "lib/atshints.js",
+      "lib/listing.js",
+      "lib/places.js",
+      "lib/tracks.js",
+      "lib/ai.js",
+      "lib/mime.js",
+      "lib/gmail.js",
+      "lib/mail.js",
+      "lib/names.js",
+      "lib/outreach.js",
+      "lib/signin.js",
+      "lib/update.js",
+      "lib/plan.js",
+      "lib/screen.js",
+      "lib/cvlib.js",
+      "lib/ats.js",
+      "lib/cvtailor.js",
+      "background/popups.js",
+      "background/pulse.js",
+      "background/agent.js",
+      "background/outreach.js",
+      "background/auto.js",
+      "background/main.js"
+    ]
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "{a3c9f1e2-6b7d-4e58-9f0a-2d4c8b1e7a35}",
+      "strict_min_version": "128.0",
+      "data_collection_permissions": {
+        "required": [
+          "none"
+        ],
+        "optional": [
+          "personalCommunications",
+          "personallyIdentifyingInfo"
+        ]
+      }
     }
   }
 }
