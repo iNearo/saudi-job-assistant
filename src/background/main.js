@@ -154,12 +154,14 @@
   const autoCfg = async () => (await HA.store.get("settings", {})).auto || {};
   const showTabs = async (kind) => { const a = await autoCfg(); if (a.showTabs === false) return false; return kind === "apply" ? (a.flow || "queue") === "queue" : true; };
   /* the work pages open in a small pop-up WINDOW (no tab bar, nothing mixed into the person's own tabs) — «auto.window: "tab"» brings back a normal tab */
+  const PERF = { tabs: 0, wins: 0, t0: 0 };          // [PERF] what a search opens (Live Debug / debug bridge)
   async function openTab(url, kind, text) {
     const cfg = await autoCfg(), active = await showTabs(kind);
+    if (kind === "search") PERF.tabs++;
     const prev = active ? (await ext.tabs.query({ active: true, lastFocusedWindow: true }).catch(() => []))[0] : null;
     let tab = null, win = null;
     if (active && cfg.window !== "tab" && ext.windows?.create) {
-      try { win = await ext.windows.create({ url, type: "popup", width: 1180, height: 840, focused: true }); tab = win?.tabs?.[0] || null; } catch { win = null; tab = null; }
+      try { win = await ext.windows.create({ url, type: "popup", width: 1180, height: 840, focused: true }); tab = win?.tabs?.[0] || null; if (kind === "search") PERF.wins++; } catch { win = null; tab = null; }
     }
     if (!tab) tab = await ext.tabs.create({ url, active });
     if (text) BANNER.set(tab.id, { text, lines: [] });
@@ -190,6 +192,7 @@
   let looping = false;
   const setSearch = (patch) => HA.store.patch("searchState", (s) => ({ ...s, ...patch }), {});
   async function startSearch({ platforms, auto } = {}) {
+    Object.assign(PERF, { tabs: 0, wins: 0, t0: Date.now() });
     const goals = await getGoals();
     if (platforms?.length) goals.platforms = [...new Set(platforms)];
     else if (!goals.platforms?.length) goals.platforms = await HA.ensurePlatforms().catch(() => []);          // «الأتمتة التفصيلية»: only the sites the person ticked (even if they were not in the saved goals)
@@ -354,6 +357,8 @@
   async function finish() {
     const st = await HA.store.get("searchState");
     await setSearch({ running: false, phase: "done", msg: `انتهينا — ${st.found} وظيفة جديدة`, finishedAt: Date.now() });
+    HA.devlog.auto("info", `[PERF] search took ${Math.round((Date.now() - PERF.t0) / 1000)} s — ${PERF.tabs} search tabs opened (${PERF.wins} as pop-up windows), ${st.found} new jobs`, { did: { ms: Date.now() - PERF.t0, tabs: PERF.tabs, windows: PERF.wins, found: st.found } });
+    perfStorage("after search");
     await ext.alarms.clear("ha-watch");
   }
 
@@ -501,15 +506,22 @@
     if (prefs.delayMode === "custom") { const a = Math.max(3, +prefs.delayMin || 3), b = Math.max(a, +prefs.delayMax || a); return a + Math.random() * (b - a); }
     return kind === "email" ? 10 + Math.random() * 15 : 20 + Math.random() * 35;      // default: 20–55 s between site applications, 10–25 s between e-mails
   };
+  /* [PERF] the biggest storage keys (sizes only) */
+  async function perfStorage(when) {
+    try { const all = await ext.storage.local.get(null), sz = Object.entries(all).map(([k, v]) => [k, JSON.stringify(v ?? null).length]).sort((a, b) => b[1] - a[1]);
+      HA.devlog.auto("info", `[PERF] storage ${when}: ${Math.round(sz.reduce((n, [, b]) => n + b, 0) / 1024)} KB in ${sz.length} keys — ${sz.slice(0, 6).map(([k, b]) => `${k} ${Math.round(b / 1024)} KB`).join(", ")}`, { did: Object.fromEntries(sz.slice(0, 15)) }); } catch { /* */ }
+  }
+  setTimeout(() => perfStorage("at start"), 8000);
   async function startApply({ ids, dryRun: dry0, tabId, assist, tailor, agentFirst }) {
-    const dryRun = !!dry0 || (await HA.devlog.dry());                 // Dev & Live Logs → «Dry-Run (Stop Before Final Submit)», ON by default
+    const dryRun = !!dry0 || (await HA.devlog.dry());                 // Dev & Live Logs → «Dry-Run (Stop Before Final Submit)», ON by default (always on in test mode)
+    const test = await HA.devlog.testOn(), tlog = (id, what) => HA.devlog.test(`filter skipped — a normal run would reject it: ${what}`, jobs[id]);
     const [p, cv, goals, apps, jobs] = [await HA.store.get("profile", null), await HA.store.get("cvFile", null), await getGoals(), await HA.store.get("apps", {}), await HA.store.get("jobs", {})];
     try { HA.auto?.note?.(cv ? `📄 السيرة اللي بتنرسل: «${cv.name || "بدون اسم"}»${(tailor ? " — وبنعدّل نسخة لكل وظيفة" : " — بدون تعديل")}` : "⚠ ما فيه ملف سيرة محفوظ — التقديم بيكون بدون سيرة مرفقة. ارفع سيرتك أول."); } catch { /* */ }
     if (!p || !cv) throw new Error("أكمل بياناتك وارفع السيرة أولاً.");
     const doneKeys = HA.plan.appliedKeys(apps, jobs), seenKeys = new Set();
-    const fresh0 = [...new Set(ids)].filter((id) => jobs[id] && !DONE_STATES.includes(apps[id]?.status));
+    const fresh0 = [...new Set(ids)].filter((id) => jobs[id] && (!DONE_STATES.includes(apps[id]?.status) || (test && tlog(id, `already applied (${apps[id]?.status})`))));
     /* the same job on two sites (same title + same company) is one job: skip it when already applied, and keep only one copy inside this batch */
-    const fresh = fresh0.filter((id) => { const k = HA.plan.dupKey(jobs[id]); if (!k) return true; if (doneKeys.has(k) || seenKeys.has(k)) return false; seenKeys.add(k); return true; });
+    const fresh = fresh0.filter((id) => { const k = HA.plan.dupKey(jobs[id]); if (!k) return true; if (doneKeys.has(k) || seenKeys.has(k)) return test ? tlog(id, "same title + company as another application (duplicate)") : false; seenKeys.add(k); return true; });
     const dupSkipped = fresh0.length - fresh.length;
     if (!fresh.length) throw new Error(dupSkipped ? "كل الوظائف المختارة سبق التقديم عليها (نفس الاسم والشركة في موقع ثاني)." : "ما فيه وظائف جديدة في الاختيار (يمكن قدّمت عليها).");
     const [pf, gm0] = [await HA.applySettings(), await HA.gmail.status().catch(() => ({ connected: false }))];
@@ -517,7 +529,8 @@
        «apply.strict» (Settings → فحص السيرة) brings the old behaviour back: only jobs that match the goal AND the place are applied to. */
     const cvc = await cvCtx(), warns = {}, strict = pf.strict !== false, prof0 = await HA.store.get("profile", null);       // strict is the DEFAULT now: off-field jobs are not applied to
     for (const id of fresh) { const sc = HA.scoreJob(jobs[id], goals, cvc), fit0 = HA.plan.jobFit(jobs[id], goals, { profile: prof0, cvText: cvc?.text }); if (fit0 === "off") warns[id] = "تنبيه: الوظيفة خارج تخصصك وما هي من الوظائف العامة"; else if (sc.locOk !== true) warns[id] = "تنبيه: مكان الوظيفة خارج المدينة/الدولة اللي حددتها"; }
-    const fitOk = strict ? fresh.filter((id) => !warns[id]) : fresh;
+    if (test) for (const id of fresh) if (warns[id]) tlog(id, `field / place / strict gate — ${warns[id]}`);
+    const fitOk = strict && !test ? fresh.filter((id) => !warns[id]) : fresh;
     const gateSkipped = fresh.length - fitOk.length + dupSkipped;
     if (!fitOk.length) throw new Error(`الوظائف المختارة (${fresh.length}) ما هي من تخصصك ولا من الوظائف العامة (خدمة عملاء، دعم فني، مركز اتصال، إدخال بيانات…) أو خارج المدينة/الدولة اللي حددتها.`);
     const queue = fitOk.filter((id) => (jobs[id].emails?.length && gm0.connected && pf.enabled.gmail && pf.preferEmail) || pf.enabled[jobs[id].source] !== false);
@@ -527,6 +540,7 @@
     await HA.store.set("applyState", { running: true, queue, idx: 0, warns, dryRun: !!dryRun, assist: !!assist, tailor: !!tailor, agentFirst: !!agentFirst, tabId: tabId || null, results: {}, blocked: [], waits: {}, lanes: {}, startedAt: Date.now(), msg: gateSkipped ? `نبدأ… (استبعدنا ${gateSkipped} لأنها ما تطابق هدفك/مكانك)` : "نبدأ…", cap, gateSkipped });
     HA.devlog.auto("info", `apply run started: ${queue.length} jobs${dryRun ? " (Dry-Run: stops before every final submit)" : " (LIVE: real submissions)"}`, { sees: { queue: queue.slice(0, 40).map((id) => `${jobs[id]?.title || id} — ${jobs[id]?.source || ""}`), skippedByGate: gateSkipped, warnings: Object.keys(warns).length } });
     if (!dryRun) HA.devlog.safety("warn", "Dry-Run is OFF — this run submits applications for real", {});
+    if (test) HA.devlog.test(`test run of ${queue.length} jobs: daily / hourly limits and the pause between jobs are not applied; every job stops before its final submit`);
     await ext.alarms.create("ha-watch", { periodInMinutes: 1 });
     applyLoop();
   }
@@ -584,7 +598,7 @@
       try {
         await setLane(lane, `${laneName(lane)}: نقدّم ${String(job.title || "").slice(0, 36)}`);
         st = await HA.store.get("applyState", null);
-        res = await applyOne(job, st);
+        const t0 = Date.now(); res = await applyOne(job, st); res.ms = Date.now() - t0;
       } catch (e) { res = { status: "failed", reason: String(e.message || e).slice(0, 120), trace: [] }; }
       try { await recordApply(job, res, st?.dryRun); } finally { if (counted) { inflight = Math.max(0, inflight - 1); laneInf[capKey] = Math.max(0, (laneInf[capKey] || 0) - 1); } }
       const cur = await HA.store.get("applyState");
@@ -905,7 +919,7 @@
     if (res.status === "closed") patch.reason = "closed";
     await setApp(job.id, patch, status === "applied" ? (res.status === "already" ? "مقدّم مسبقاً" : "قدّم الإضافة نيابة عنك") : res.reason || "");
     HA.log("apply", { job: job.title.slice(0, 40), src: job.source, status: res.status, reason: res.reason || "" });
-    HA.devlog.apply(res.status === "failed" ? "error" : res.status === "needs_user" ? "warn" : "info", `result: ${res.status}${res.reason ? " — " + res.reason : ""}`, { url: job.url, job: job.title, did: { status: res.status, via: res.via || "site", site: res.site || job.source, answers: (res.answers || []).slice(0, 30).map((x) => HA.devlog.pair(x.q, x.a)) } });
+    HA.devlog.apply(res.status === "failed" ? "error" : res.status === "needs_user" ? "warn" : "info", `result: ${res.status}${res.reason ? " — " + res.reason : ""}${res.ms ? ` [PERF] ${Math.round(res.ms / 1000)} s on ${res.site || job.source}` : ""}`, { url: job.url, job: job.title, did: { status: res.status, via: res.via || "site", site: res.site || job.source, answers: (res.answers || []).slice(0, 30).map((x) => HA.devlog.pair(x.q, x.a)) } });
     /* the run log says what REALLY happened to each job — never «applied» unless it was */
     try { const au = HA.auto?.note && (await HA.store.get("autoState", null)); if (au?.running) { const t = String(job.title || "").slice(0, 38), w = status === "applied" ? (res.status === "already" ? "مقدّم مسبقاً" : "✔ تم التقديم") : status === "dry_run" ? "تجربة (وقفنا قبل الإرسال)" : status === "needs_user" ? "✋ ما تم — " + (res.reason || "يحتاجك") : "✗ ما تم — " + (res.reason || "فشل"); await HA.auto.note(`${t}: ${w}`); } } catch { /* */ }
   }
@@ -926,7 +940,8 @@
     HA.devlog.auto("info", `quick test started on ${host}${dryRun ? " (Dry-Run)" : " (LIVE — Dry-Run is off)"}`, { url, job: job.title, sees: { route: source } });
     (async () => {
       let res;
-      try { res = source === "external" ? await externalLane(job, url, st) : await applyOne(job, st); }
+      const t0 = Date.now();
+      try { res = source === "external" ? await externalLane(job, url, st) : await applyOne(job, st); res.ms = Date.now() - t0; }
       catch (e) { res = { status: "failed", reason: String(e.message || e).slice(0, 160), trace: [] }; }
       HA.devlog.auto(res.status === "failed" ? "error" : res.status === "needs_user" ? "warn" : "info", `quick test finished: ${res.status}${res.reason ? " — " + res.reason : ""}`, { url, job: job.title, did: { status: res.status, trace: (res.trace || []).slice(-25) } });
       await HA.store.set("devTest", { running: false, url, dryRun, startedAt: Date.now(), endedAt: Date.now(), status: res.status, reason: res.reason || "" });

@@ -48,7 +48,17 @@
     return Object.values(s.jobs).filter((j) => ok(j) && !APPLIED.includes(s.apps[j.id]?.status) && !applyOff(j, s)).filter((j) => { const k = dupKey(j); if (k && done.has(k)) return false; if (k) { if (seen.has(k)) return false; seen.add(k); } return true; }).sort((a, b) => (b.score || 0) - (a.score || 0));
   }
   const SOFT_POOL = 8, SOFT_FLOOR = 3.5;
+  /* test mode (Live Debug): every job found (or every job ticked) is queued; `bypassed` says what a normal run would have left out and why */
   function jobIds(s, mode, minScore = s.settings?.auto?.minScore ?? 5) {
+    const r = jobIds0(s, mode, minScore);
+    if (s.settings?.dev?.testAny !== true) return r;
+    const keep = new Set(r.ids), all = Object.values(s.jobs).filter((j) => !applyOff(j, s)).sort((a, b) => (b.score || 0) - (a.score || 0));
+    const pick = mode === "selected" ? all.filter((j) => s.sel.jobs.has(j.id)) : all;
+    const why = (j) => (APPLIED.includes(s.apps[j.id]?.status) ? "already applied" : j.goalOk === false ? "not one of the chosen job types" : j.locOk === false ? "outside the chosen places" : !fits(j) ? "goal / place not confirmed yet"
+      : (j.score || 0) < minScore ? `score ${j.score || 0} below the minimum ${minScore}` : jobFit(j, s.goals || {}, { profile: s.profile, cvText: s.cv?.text }) === "off" ? "outside the field (strict)" : "duplicate, or over the daily / per-site limit");
+    return { ...r, ids: pick.map((j) => j.id), left: Math.max(r.left, pick.length), test: true, bypassed: pick.filter((j) => !keep.has(j.id)).map((j) => ({ title: j.title, url: j.url, why: why(j) })) };
+  }
+  function jobIds0(s, mode, minScore) {
     const el = eligibleJobs(s), sitesOn = Object.keys(s.ap.enabled || {}).filter((k) => s.ap.enabled[k] !== false), left = roomTotal(s.apps, s.ap, [...new Set([...sitesOn, ...el.map((j) => j.source)])]);
     const strict = s.settings?.apply?.strict !== false, inField = (j) => !strict || jobFit(j, s.goals || {}, { profile: s.profile, cvText: s.cv?.text }) !== "off";      // «تقديم صارم» (default): a job outside his field (and not a general one) is never queued
     let pick = mode === "selected" ? el.filter((j) => s.sel.jobs.has(j.id)) : el.filter((j) => (j.score || 0) >= minScore && inField(j));

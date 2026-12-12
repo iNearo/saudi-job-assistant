@@ -4,7 +4,7 @@
    «Copy Debug Report» (recent events + the active page + the last page snapshot, as plain text to paste into a chat), export (.json / .txt). */
 (function (g) {
   const HA = g.HA, UI = HA.ui, h = UI.h, ext = HA.ext, send = UI.send, DL = HA.devlog;
-  const FILTERS = [["all", "الكل (All)"], ["heal", "التشخيص الذاتي (Self-Debug)"], ["err", "أخطاء وتنبيهات (Errors)"], ["fill", "تعبئة (Fills)"], ["agent", "الوكيل (Agent)"], ["scan", "فحص الصفحة (Page Scan)"]];
+  const FILTERS = [["all", "الكل (All)"], ["heal", "التشخيص الذاتي (Self-Debug)"], ["err", "أخطاء وتنبيهات (Errors)"], ["fill", "تعبئة (Fills)"], ["agent", "الوكيل (Agent)"], ["scan", "فحص الصفحة (Page Scan)"], ["test", "وضع الاختبار (Test mode)"]];
   const isHeal = (e) => e.kind === "heal" || /\[SELF-DEBUG\]/.test(e.msg || "");
   const inFilter = (e, f) => f === "all" || (f === "heal" ? isHeal(e) : f === "err" ? ["warn", "error", "pause"].includes(e.kind) : f === "agent" ? e.src === "AGENT" : f === "fill" ? e.kind === "fill" || e.src === "FILL" : e.kind === f);
   const st = { filter: "all", follow: true, rows: new Map(), list: [] };
@@ -50,6 +50,17 @@
       await DL.setDry(sw.checked); UI.toast(sw.checked ? "وضع التجربة شغّال — ما ينضغط زر الإرسال النهائي" : "وضع التجربة مطفأ — الإرسال فعلي");
     });
     return card;
+  }
+
+  /* «Test mode»: test runs skip the job filters and log each one; they always stop before the final submit */
+  function testCard(on) {
+    const sw = h("input", { type: "checkbox", id: "dvTestAny", role: "switch", checked: on || undefined });
+    sw.addEventListener("change", async () => { await DL.setTest(sw.checked); UI.toast(sw.checked ? "وضع الاختبار شغّال — نقدّم على أي وظيفة ونوقف قبل الإرسال" : "وضع الاختبار مطفأ — رجعت الفلاتر"); });
+    return h("label", { class: `card dv-dry ${on ? "on" : "off"}`, for: "dvTestAny", id: "dvTestCard" }, sw,
+      h("div", {}, h("b", {}, "Test mode — وضع الاختبار"),
+        h("div", { class: "hint" }, on
+          ? "شغّال: التشغيلات تتجاهل فلاتر المجال والمكان والتكرار والحد اليومي/بالساعة، وكل وظيفة توقف قبل الإرسال النهائي. كل فلتر تخطيناه ينكتب هنا."
+          : "مطفأ: التشغيلات العادية بكل فلاترها.")));
   }
 
   /* «Self-Debug Auto-Heal»: a value the page threw away is retried (native events), re-found by its label, then handed to the AI agent */
@@ -106,7 +117,7 @@
     const btn = (id, label, fn, cls = "btn sm") => h("button", { class: cls, id, type: "button", onclick: fn }, label);
     $main.replaceChildren(h("div", { id: "devView" },
       h("h1", {}, "Live Debug"), h("p", { class: "lead" }, "كل خطوة يسويها البرنامج لحظة بلحظة: وش يشوف في الصفحة، وش عبّى، ووش قرر الوكيل. كلمات المرور والرموز وأرقام الهوية والآيبان ما تنحفظ أبداً."),
-      h("div", { class: "grid g2" }, healCard(DL.healOf(settings)), dryCard(DL.dryOf(settings))), testBox(t),
+      h("div", { class: "grid g2" }, healCard(DL.healOf(settings)), dryCard(DL.dryOf(settings)), testCard(DL.testOf(settings))), testBox(t),
       h("div", { class: "card dv-log" },
         h("div", { class: "row space dv-bar" },
           h("div", { class: "row" }, h("h2", { style: "margin:0" }, "Live Logs"), h("span", { class: "tag gray", id: "dvCount" }, "")),
@@ -128,7 +139,7 @@
   ext.storage.onChanged.addListener((c, area) => {
     if (area !== "local" || !document.getElementById("devView")) return;
     if (c[DL.KEY]) paint(c[DL.KEY].newValue || []);
-    if (c.settings) { const nv = c.settings.newValue || {}, on = DL.dryOf(nv), card = document.getElementById("dvDryCard"), hon = DL.healOf(nv), hc = document.getElementById("dvHealCard"); if (card && card.classList.contains("on") !== on) card.replaceWith(dryCard(on)); if (hc && hc.classList.contains("on") !== hon) hc.replaceWith(healCard(hon)); }
+    if (c.settings) { const nv = c.settings.newValue || {}, on = DL.dryOf(nv), card = document.getElementById("dvDryCard"), hon = DL.healOf(nv), hc = document.getElementById("dvHealCard"); if (card && card.classList.contains("on") !== on) card.replaceWith(dryCard(on)); if (hc && hc.classList.contains("on") !== hon) hc.replaceWith(healCard(hon)); const ton = DL.testOf(nv), tc = document.getElementById("dvTestCard"); if (tc && tc.classList.contains("on") !== ton) tc.replaceWith(testCard(ton)); }
     if (c.devTest) { const t = c.devTest.newValue, l = document.getElementById("dvTestSt"), s = document.getElementById("dvStop"); if (l) l.textContent = testLine(t); if (s) s.hidden = !t?.running; }
   });
 

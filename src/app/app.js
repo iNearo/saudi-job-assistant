@@ -2245,5 +2245,13 @@
     (async () => { try { const st = await HA.store.get("settings", {}), pr = await HA.store.get("profile", null); if (!pr || st.autoBackup === false || Date.now() - (st.autoBackupAt || 0) < 2 * 864e5) return; const env = await HA.backup.collect({ includeKeys: true }); UI.download(`tawzeef-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(env)); await HA.store.patch("settings", (x) => ({ ...x, autoBackupAt: Date.now() }), {}); UI.toast("حفظنا نسخة احتياطية تلقائية في التنزيلات (احتياط لو أزلت الإضافة يوماً)", 5000); } catch { /* */ } })();
     if (!location.hash) location.hash = S.onboarded ? "jobs" : "welcome";
     route();
+    /* [PERF] how long this page took to show, and how often storage changes make it redraw (numbers only, to Live Debug) */
+    try {
+      const perfLog = (msg, did) => HA.ext.runtime.sendMessage({ type: "dev:log", e: { src: "AUTO", kind: "info", msg: "[PERF] dashboard " + msg, did } }).catch(() => {});
+      requestAnimationFrame(() => setTimeout(() => perfLog(`opened in ${Math.round(performance.now())} ms`, { ms: Math.round(performance.now()) }), 0));
+      let ev = 0, bytes = 0; const keys = {};
+      HA.ext.storage.onChanged.addListener((c, area) => { if (area !== "local") return; ev++; for (const k in c) { const b = JSON.stringify(c[k].newValue ?? null).length; bytes += b; keys[k] = (keys[k] || 0) + 1; } });
+      setInterval(() => { if (!ev) return; perfLog(`${ev} storage changes in the last 60 s (${Math.round(bytes / 1024)} KB re-read): ${Object.entries(keys).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([k, n]) => `${k}×${n}`).join(", ")}`, { events: ev, kb: Math.round(bytes / 1024), keys: { ...keys } }); ev = 0; bytes = 0; for (const k in keys) delete keys[k]; }, 60e3);
+    } catch { /* */ }
   })().catch((e) => { $main.replaceChildren(h("div", { class: "card" }, h("h2", {}, "تعذّر تشغيل الواجهة"), h("pre", { dir: "ltr" }, String(e.stack || e)))); });
 })(globalThis);
