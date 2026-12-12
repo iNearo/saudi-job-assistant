@@ -491,7 +491,7 @@
       setTimeout(() => cp.el.scrollIntoView?.({ block: "nearest", behavior: "smooth" }), 200);
     };
     return h("div", {}, h("div", { class: "chips" }, HA.PLATFORMS.map((p) => UI.chip([logoEl(p.id), p.ar], G.platforms.includes(p.id), async (on) => { await setPlatform(p.id, on); drawSum(); on ? afterPick(p.id) : cp.draw(); }))), sum, cp.el,
-      h("ul", { class: "hint", style: "margin:4px 0;padding:0 18px" }, HA.PLATFORMS.map((p) => h("li", {}, `${p.ar}: ${p.note}`))),
+      h("details", { class: "how" }, h("summary", {}, "ملاحظات عن كل موقع"), h("ul", { class: "hint", style: "margin:4px 0;padding:0 18px" }, HA.PLATFORMS.map((p) => h("li", {}, `${p.ar}: ${p.note}`)))),
       h("p", { class: "hint" }, "البحث يفتح صفحات المنصات في تبويبات خلفية بحسابك أنت (لازم تكون مسجّل دخول). لا نخزّن كلمات سر ولا نضغط «إرسال» نيابة عنك في المواقع."));
   }
   function gmailBlock(rerender) {
@@ -1316,7 +1316,7 @@
       h("div", { class: "pc pc2" },
       run ? runLines(ap, oe, ol) : null,
       h("div", { style: "margin-top:10px" }, HA.autoui.card({ noStop: true })),
-      HA.ai.ready({ ...HA.ai.DEFAULTS, ...(S.settings.ai || {}) }) ? null : HA.autoui.aiNotice(HA.autoui.aiState(S.settings.ai), { id: "aiHint", soft: true, why: "هو اللي يكمّل التقديم اللي يتعثّر (LinkedIn، مواقع الجهات) ويكيّف سيرتك للوظيفة — أضف مفتاح Claude (أو Gemini / ChatGPT) من الإعدادات.", onFixed: async () => { S.settings = await HA.store.get("settings", {}); drawSide(); } }),
+      HA.ai.ready({ ...HA.ai.DEFAULTS, ...(S.settings.ai || {}) }) ? null : HA.autoui.aiNotice(HA.autoui.aiState(S.settings.ai), { id: "aiHint", soft: true, why: "يكمّل التقديم المتعثّر ويكيّف سيرتك — أضف مفتاحه من الإعدادات.", onFixed: async () => { S.settings = await HA.store.get("settings", {}); drawSide(); } }),
       null), h("div", { class: "pc pc3" },
       h("div", { style: "margin-top:2px;display:grid;gap:8px" }, ctl, rq.length ? h("button", { class: "btn", onclick: () => send({ type: "review:open" }) }, `✉ مراجعة ${rq.length} رسالة قبل الإرسال`) : null, h("button", { class: "btn sm", onclick: () => historyModal() }, "سجل التقديم بالأيام"))));
   }
@@ -1383,8 +1383,9 @@
     const need = ACCT.filter((a) => a.kind !== "listing"), ready = need.filter((a) => en[a.id] && stateOf(a) === "on").length;
     /* checks on top; the long list of accounts hides behind one button (open/closed is remembered) */
     const ui = (S.settings.ui = S.settings.ui || {}), open0 = ui.accountsOpen === true;
-    const list = h("div", { id: "acctList", hidden: !open0 }, h("p", { class: "hint", style: "margin:0 0 4px" }, "«جاهز» = الحساب مربوط والتقديم مفعّل."), ...rows, compRows);
-    const tglLabel = (on) => [h("span", { "aria-hidden": "true" }, on ? "▴ " : "▾ "), on ? "إخفاء الحسابات" : "عرض الحسابات", ` (${ready} من ${need.length} جاهز)`];
+    const list = h("div", { id: "acctList", hidden: !open0 }, h("p", { class: "hint", style: "margin:0 0 4px" }, "«جاهز» = الحساب مربوط والتقديم مفعّل."), ...rows, compRows,
+      h("button", { class: "btn sm", id: "checkReady", style: "margin-top:8px", onclick: () => readinessModal() }, "🩺 فحص جاهزية التقديم بالتفصيل"));
+    const tglLabel = (on) => [h("span", { "aria-hidden": "true" }, on ? "▴ " : "▾ "), on ? "إخفاء الحسابات" : "عرض الحسابات"];
     const tgl = h("button", { class: "btn acct-toggle", id: "acctToggle", type: "button", "aria-expanded": String(open0), "aria-controls": "acctList" }, ...tglLabel(open0));
     const setOpen = async (on) => { list.hidden = !on; tgl.setAttribute("aria-expanded", String(on)); tgl.replaceChildren(...tglLabel(on)); if ((S.settings.ui ||= {}).accountsOpen !== on) { S.settings.ui.accountsOpen = on; await saveSettings(); } };
     tgl.addEventListener("click", () => setOpen(list.hidden));
@@ -1393,13 +1394,12 @@
     const wideBtn = h("button", { class: "btn sm", id: "wideToggle", type: "button", "aria-pressed": String(wide), title: wide ? "رجّع اللوحة عمود جنب الوظائف" : "اعرض اللوحة بالعرض فوق الوظائف — كل التفاصيل ظاهرة بدون التفاف", onclick: async () => { S.settings.ui.wide = !wide; await saveSettings(); drawSide(); } }, wide ? "↕ عرض جانبي" : "↔ عرض بالعرض");
     const inboxEl = await inboxCard().catch(() => null);
     $side.replaceChildren(h("div", { class: "row space side-bar" }, h("span", { class: "hint", style: "margin:0" }, "لوحة التحكم"), wideBtn), prof, ...(inboxEl ? [inboxEl] : []), h("div", { class: "card acct-card" },
-      h("div", { class: "row space" }, h("h2", {}, "حساباتي والتقديم"), h("span", { class: "tag " + (ready === need.length ? "good" : ready ? "maybe" : "weak") }, `${ready} من ${need.length} جاهز`)),
+      h("div", { class: "row space" }, h("h2", {}, "حساباتي"), h("span", { class: "tag " + (ready === need.length ? "good" : ready ? "maybe" : "weak") }, `${ready} من ${need.length} جاهز`)),
       h("div", { class: "sumbar", "aria-hidden": "true" }, need.map((a) => h("i", { class: en[a.id] && stateOf(a) === "on" ? "ok" : "" }))),
-      h("div", { class: "row", id: "acctChecks", style: "margin:8px 0" },
-        h("button", { class: "btn sm", id: "checkAll", onclick: () => { setOpen(true); checkPlatforms(SITE_IDS.filter((p) => en[p])); } }, "فحص كل الحسابات"),
-        h("button", { class: "btn sm", id: "checkReady", onclick: () => readinessModal() }, "فحص جاهزية التقديم")),
-      tgl, list,
-      h("p", { class: "hint", style: "margin:10px 0 0" }, "تسجيل الدخول (نفاذ، كلمات المرور، الرموز) دائماً من عندك أنت — الإضافة ما تكتبها.")));
+      h("div", { class: "row acct-bar", id: "acctChecks" }, tgl,
+        h("button", { class: "btn sm", id: "checkAll", title: "يفحص إذا حساباتك مربوطة", onclick: () => { setOpen(true); checkPlatforms(SITE_IDS.filter((p) => en[p])); } }, "🔄 افحص")),
+      list,
+      h("p", { class: "hint", style: "margin:10px 0 0" }, "🔒 تسجيل الدخول دائماً منك أنت.")));
   }
   const applyMoved = (ch) => { const o = ch?.oldValue || {}, n = ch?.newValue || {}; return !!o.running !== !!n.running || Object.keys(o.results || {}).length !== Object.keys(n.results || {}).length || !!o.waiting !== !!n.waiting; };
   ext.storage.onChanged.addListener((c, area) => {
@@ -1483,7 +1483,7 @@
         h("button", { class: "btn sm" + (F.showAll ? " p" : ""), title: "الوظائف اللي تطابق هدفك ومكانك فقط تظهر وتُقدَّم. هذا الزر للاطلاع فقط.", onclick: () => { F.showAll = !F.showAll; drawList(); } }, F.showAll ? "إخفاء غير المطابقة" : `اعرض غير المطابقة (${jobs.length - matching})`),
         h("span", { class: "hint" }, `${pass.length} من ${jobs.length}`),
         offN ? h("button", { class: "btn sm" + (F.showOff ? " p" : ""), id: "showOff", title: "وظائف مواقع مطفّاة من «حساباتي والتقديم» — ما تُقدَّم ولا تُبحث", onclick: () => { F.showOff = !F.showOff; drawList(); } }, F.showOff ? `إخفاء وظائف المواقع المطفّاة (${offN})` : `مخفي ${offN} وظيفة من مواقع مطفّاة — أظهرها`) : null);
-      list.replaceChildren(filters, pass.length ? pass.slice(0, 200).map((j) => jobCard(j, apps[j.id], drawList, drawBar)) : !jobs.length ? UI.empty("🔎", "ما فيه وظائف بعد", "اضغط «▶ ابدأ» ونبحث لك في المواقع اللي اخترتها.", h("button", { class: "btn p", onclick: () => document.getElementById("startAll")?.click() }, "▶ ابدأ")) : h("div", { class: "card empty" }, jobs.length ? (matching ? "ما فيه وظائف بهذه الفلاتر. خفّف التقييم الأدنى أو غيّر المسار." : "ما فيه وظائف تطابق هدفك ومكانك بعد. وسّع هدفك أو أماكنك من «هدفي»، أو اعرض غير المطابقة للاطلاع.") : `لسا ما فيه وظائف. اضغط «ابدأ البحث» ليفتح الإضافة صفحات البحث في ${(S.goals.platforms || []).length ? (S.goals.platforms || []).map((id) => PNAME[id] || id).join("، ") : "المنصات اللي تختارها"}، أو افتح أي وظيفة في أي منصة من منصاتك وأضفها بزر الإضافة العائم.`));
+      list.replaceChildren(jobs.length ? filters : "", pass.length ? pass.slice(0, 200).map((j) => jobCard(j, apps[j.id], drawList, drawBar)) : !jobs.length ? UI.empty("🔎", "ما فيه وظائف بعد", "اضغط «▶ ابدأ» ونبحث لك في المواقع اللي اخترتها.", h("button", { class: "btn p", onclick: () => document.getElementById("startAll")?.click() }, "▶ ابدأ")) : h("div", { class: "card empty" }, jobs.length ? (matching ? "ما فيه وظائف بهذه الفلاتر. خفّف التقييم الأدنى أو غيّر المسار." : "ما فيه وظائف تطابق هدفك ومكانك بعد. وسّع هدفك أو أماكنك من «هدفي»، أو اعرض غير المطابقة للاطلاع.") : `لسا ما فيه وظائف. اضغط «ابدأ البحث» ليفتح الإضافة صفحات البحث في ${(S.goals.platforms || []).length ? (S.goals.platforms || []).map((id) => PNAME[id] || id).join("، ") : "المنصات اللي تختارها"}، أو افتح أي وظيفة في أي منصة من منصاتك وأضفها بزر الإضافة العائم.`));
       drawBar();
     };
     /* direct links from the announcement sites (كل الوظائف / أوامر توظيف): shown as soon as they are switched on, whatever the goals */
@@ -1909,10 +1909,12 @@
         r.url ? h("a", { class: "btn sm", href: r.url, target: "_blank", rel: "noopener" }, "فتح") : null)) : h("p", { class: "hint" }, doneRows.length ? "ما فيه نتيجة." : "ما قدّمت على شي بعد."));
     };
     q.addEventListener("input", drawApplied); drawApplied();
+    const noneYet = !doneRows.length;
     const appliedBox = h("div", { class: "card", id: "appliedBox" }, h("div", { class: "row space" }, h("h3", { style: "margin:0" }, "الوظائف اللي قدّمت عليها"), h("span", { class: "tag good", id: "appliedCount" }, `${doneRows.length} وظيفة`)),
       h("p", { class: "hint", style: "margin:4px 0 8px" }, "أي وظيفة هنا ما نقدّم عليها مرة ثانية — لا بنفس الرابط ولا بنفس الاسم والشركة من موقع ثاني."), h("div", { class: "row", style: "margin-bottom:8px" }, q, h("button", { class: "btn sm", id: "apCvs", onclick: () => nav("cv") }, "عرض السير المقدَّم بها")), listEl,
       h("details", { class: "how", style: "margin-top:8px" }, h("summary", {}, "أضف وظائف قدّمت عليها خارج البرنامج"), imp,
         h("div", { class: "row", style: "margin-top:6px" }, h("button", { class: "btn sm", id: "apImportGo", onclick: async (e) => { await UI.busy(e.target, async () => { try { const r = await send({ type: "applied:import", text: imp.value }); UI.toast(`أضفنا ${r.added} وظيفة${r.skipped ? ` (تجاوزنا ${r.skipped})` : ""}`); viewApps(); } catch (er) { UI.toast(er.message, 5000); } }); } }, "أضفها للمقدَّم عليها"))));
+    if (noneYet) { q.parentElement.hidden = true; listEl.hidden = true; }          // nothing applied yet: no empty search box or list, only the «add from outside» fold
     S.gm = gm; { const ib = await inboxCard().catch(() => null); if (ib) wrap.append(ib); }
     { const w = waitingOnMe(apps); if (w.length) { const qs = [...new Set(w.flatMap((a) => (a.questions || []).map((q) => String(q.q || "").trim()).filter(Boolean)))].slice(0, 8);
         wrap.append(h("div", { class: "card", id: "waitBanner", style: "border:1px solid var(--maybe);background:var(--maybe-bg);margin-bottom:12px" }, h("b", {}, `⚠ ${w.length} وظيفة واقفة — البرنامج يحتاج إجابتك`),
@@ -1920,7 +1922,7 @@
           h("ul", { style: "margin:4px 0;padding-inline-start:20px" }, qs.map((x) => h("li", {}, x))),
           h("div", { class: "hint" }, "تاريخ الميلاد ومكان الميلاد والجنس والحالة الاجتماعية: تقدر تضيفها مرة وحدة في «الإعدادات ← إجاباتي الجاهزة ← بيانات شخصية»."))); } }
     wrap.append(h("div", { class: "row space", style: "margin-bottom:12px" }, h("h2", { style: "margin:0" }, "طلباتي"), sync), appliedBox,
-      h("div", { class: "grid g3", style: "grid-template-columns:repeat(auto-fit,minmax(110px,1fr));margin-bottom:14px" }, counts.map(([s, n]) => h("div", { class: "card", style: "text-align:center;margin:0;padding:12px" }, h("div", { style: "font-size:26px;font-weight:700" }, n), h("div", { class: "hint" }, STATUS_AR[s])))),
+      rows.length ? h("div", { class: "grid g3", style: "grid-template-columns:repeat(auto-fit,minmax(110px,1fr));margin-bottom:14px" }, counts.map(([s, n]) => h("div", { class: "card", style: "text-align:center;margin:0;padding:12px" }, h("div", { style: "font-size:26px;font-weight:700" }, n), h("div", { class: "hint" }, STATUS_AR[s])))) : null,
       !gm.connected ? h("p", { class: "hint" }, "اربط Gmail من الإعدادات لنتابع الردود تلقائياً كل نصف ساعة.") : null,
       rows.length ? rows.map((r) => h("div", { class: "card" }, h("div", { class: "row space" }, h("div", {}, h("h3", { style: "margin:0" }, r.job?.title || r.title || "وظيفة"), h("div", { class: "meta muted" }, [r.job?.company || r.company, UI.fmtDate(r.appliedAt), r.via === "email" ? "بالإيميل" : r.via === "site" ? "من الموقع" : "يدوي", cvLabel(r)].filter(Boolean).join(" • "))),
         h("select", { style: "width:auto", "aria-label": "الحالة", onchange: async (e) => { await send({ type: "app:set", id: r.id, status: e.target.value, via: r.via, note: "تعديل يدوي" }); viewApps(); } }, Object.entries(STATUS_AR).map(([v, l]) => h("option", { value: v, selected: v === r.status }, l)))),

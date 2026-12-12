@@ -98,9 +98,11 @@
     const col = (c) => (c.score / c.max >= 0.75 ? "var(--good)" : c.score / c.max >= 0.5 ? "var(--gold)" : "var(--weak)");
     const ORD = { hi: 0, me: 1, lo: 2 };
     const tips = res.cats.flatMap((c) => c.tips || []).sort((a, b) => (ORD[a.p] ?? 3) - (ORD[b.p] ?? 3));
+    const li = (L) => h("ul", { class: "tips", style: "margin-top:8px" }, L.map((t) => h("li", { class: "p-" + (t.p || "lo") }, typeof t === "string" ? t : t.t)));
     return h("div", {},
       h("div", { class: "scorerow" }, UI.ring(res.total), h("div", { style: "flex:1;min-width:220px" }, res.cats.map((c) => h("div", { class: "bar" }, h("div", { class: "t" }, h("span", {}, c.key), h("span", { class: "muted" }, `${c.score}/${c.max}`)), h("div", { class: "track" }, h("div", { class: "fill", style: `width:${(c.score / c.max) * 100}%;background:${col(c)}` })))))),
-      tips.length ? h("ul", { class: "tips", style: "margin-top:14px" }, tips.map((t) => h("li", { class: "p-" + (t.p || "lo") }, typeof t === "string" ? t : t.t))) : h("p", { class: "ok" }, "سيرتك ممتازة من ناحية قراءة أنظمة التوظيف."));
+      tips.length ? h("div", {}, h("h3", { style: "margin:14px 0 0" }, "أهم التحسينات"), li(tips.slice(0, 3)),
+        tips.length > 3 ? h("details", { class: "how" }, h("summary", {}, `باقي الملاحظات (${tips.length - 3})`), li(tips.slice(3))) : null) : h("p", { class: "ok" }, "سيرتك ممتازة من ناحية قراءة أنظمة التوظيف."));
   };
   UI.fmtDate = (t) => (t ? new Date(t).toLocaleDateString("ar-SA-u-ca-gregory-nu-latn", { day: "numeric", month: "short" }) : "");
   UI.ago = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? "الآن" : m < 60 ? `قبل ${m} د` : m < 1440 ? `قبل ${Math.round(m / 60)} س` : `قبل ${Math.round(m / 1440)} يوم`; };

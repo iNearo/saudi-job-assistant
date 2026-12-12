@@ -361,3 +361,4 @@ body.pop #verBadge{left:6px;bottom:6px;font-size:11px;padding:1px 8px}
   .modal{border-radius:18px 18px 0 0;max-height:92vh;padding:18px 16px}
   .rc-row{grid-template-columns:90px 1fr}.rc-row em{grid-column:2}
 }
+.acct-bar{display:flex;gap:8px;margin:8px 0;flex-wrap:nowrap}.acct-bar .acct-toggle{flex:1;margin:0;width:auto}
