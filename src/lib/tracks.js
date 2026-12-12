@@ -1,0 +1,258 @@
+/* Career tracks, job-type catalogue, search-URL builders, level inference and fit scoring (1–10).
+   Fresh-graduate and entry-level are deliberately separate tracks. Fit-score idea ported from ApplyPilot (re-written, not copied). */
+(function (g) {
+  const HA = g.HA;
+
+  HA.TRACKS = [
+    { id: "intern", ar: "تدريب تعاوني / متدرب", desc: "للطلاب: تدريب تعاوني أو تدريب منتهي بالتوظيف", years: [0, 0], li: "1", mod: { en: ["intern", "co-op"], ar: ["تدريب تعاوني", "متدرب"] } },
+    { id: "fresh", ar: "خريج جديد", desc: "حديث التخرج، بدون خبرة أو أقل من سنة", years: [0, 1], li: "2", mod: { en: ["fresh graduate", "graduate"], ar: ["خريج", "حديث التخرج"] } },
+    { id: "entry", ar: "مستوى مبتدئ (Entry level)", desc: "من سنة إلى سنتين خبرة", years: [1, 2], li: "2", mod: { en: ["junior", "entry level"], ar: ["مبتدئ"] } },
+    { id: "mid", ar: "متوسط الخبرة", desc: "من 3 إلى 5 سنوات", years: [3, 5], li: "3,4", mod: { en: [], ar: [] } },
+    { id: "senior", ar: "خبير / أول", desc: "من 6 إلى 10 سنوات", years: [6, 10], li: "4", mod: { en: ["senior"], ar: ["أول"] } },
+    { id: "lead", ar: "قيادي / مدير", desc: "إدارة فرق وأقسام", years: [8, 99], li: "5,6", mod: { en: ["manager", "head"], ar: ["مدير"] } },
+  ];
+  const ORDER = HA.TRACKS.map((t) => t.id);
+
+  /* job-type catalogue: groups of target titles (ar / en) */
+  HA.CATALOG = [
+    { g: "هندسة", items: [["مهندس مدني", "civil engineer"], ["مهندس كهرباء", "electrical engineer"], ["مهندس ميكانيكا", "mechanical engineer"], ["مهندس كيميائي", "chemical engineer"], ["مهندس صناعي", "industrial engineer"], ["مهندس موقع", "site engineer"], ["مهندس سلامة", "hse engineer"]] },
+    { g: "تقنية المعلومات", items: [["مطور برمجيات", "software developer"], ["محلل بيانات", "data analyst"], ["مهندس شبكات", "network engineer"], ["أمن سيبراني", "cybersecurity analyst"], ["دعم فني", "it support"], ["مصمم واجهات", "ui ux designer"]] },
+    { g: "محاسبة ومالية", items: [["محاسب", "accountant"], ["محلل مالي", "financial analyst"], ["مراجع حسابات", "auditor"], ["أمين صندوق", "cashier"]] },
+    { g: "موارد بشرية", items: [["أخصائي موارد بشرية", "hr specialist"], ["أخصائي استقطاب", "recruiter"], ["شؤون موظفين", "hr coordinator"]] },
+    { g: "مبيعات وتسويق", items: [["مندوب مبيعات", "sales executive"], ["أخصائي تسويق", "marketing specialist"], ["تسويق رقمي", "digital marketing"], ["مدير حساب", "account manager"], ["صانع محتوى", "content creator"]] },
+    { g: "إدارة ومكتبية", items: [["مساعد إداري", "administrative assistant"], ["سكرتير تنفيذي", "executive assistant"], ["منسق", "coordinator"], ["موظف استقبال", "receptionist"], ["مدخل بيانات", "data entry"]] },
+    { g: "خدمة العملاء", items: [["خدمة عملاء", "customer service"], ["نجاح العملاء", "customer success"]] },
+    { g: "لوجستيات ومشتريات", items: [["سلاسل الإمداد", "supply chain specialist"], ["منسق لوجستي", "logistics coordinator"], ["مشتريات", "procurement specialist"], ["أمين مستودع", "warehouse"]] },
+    { g: "صحة", items: [["ممرض", "nurse"], ["صيدلي", "pharmacist"], ["فني مختبر", "lab technician"], ["أخصائي أشعة", "radiology technician"]] },
+    { g: "تعليم وقانون وتصميم", items: [["معلم", "teacher"], ["مستشار قانوني", "legal advisor"], ["مصمم جرافيك", "graphic designer"], ["مدير مشاريع", "project manager"], ["مدير عمليات", "operations manager"]] },
+  ];
+  HA.CITIES = [
+    ["الرياض", "Riyadh"], ["جدة", "Jeddah"], ["الدمام", "Dammam"], ["الخبر", "Khobar"], ["مكة المكرمة", "Makkah"], ["المدينة المنورة", "Madinah"],
+    ["الجبيل", "Jubail"], ["ينبع", "Yanbu"], ["أبها", "Abha"], ["تبوك", "Tabuk"], ["القصيم", "Qassim"], ["نيوم", "NEOM"],
+  ];
+  /* kind "site": we search AND apply on the site itself. kind "listing": an announcements site — we sort its ads and apply through
+     the official link in each ad (or by e-mail when the ad has one). `countries`: which GCC countries it covers. */
+  const ALLC = ["sa", "ae", "qa", "kw", "bh", "om"];
+  HA.PLATFORMS = [
+    { id: "linkedin", ar: "LinkedIn", kind: "site", countries: ALLC, url: "https://www.linkedin.com/jobs/", note: "يحتاج حسابك مسجّل دخول في المتصفح" },
+    { id: "bayt", ar: "Bayt", kind: "site", countries: ALLC, url: "https://www.bayt.com/", note: "bayt.com" },
+    { id: "jadarat", ar: "جدارات", kind: "site", countries: ["sa"], url: "https://jadarat.sa/", note: "المنصة الوطنية للتوظيف (تسجيل الدخول عبر نفاذ) — السعودية فقط" },
+    { id: "gulftalent", ar: "GulfTalent", kind: "site", countries: ALLC, url: "https://www.gulftalent.com/", note: "gulftalent.com — دول الخليج" },
+    { id: "naukrigulf", ar: "Naukrigulf", kind: "site", countries: ALLC, url: "https://www.naukrigulf.com/", note: "naukrigulf.com — دول الخليج" },
+    { id: "indeed", ar: "Indeed", kind: "site", countries: ALLC, url: "https://www.indeed.com/", note: "قد يطلب اختبار تحقق بشري — تكمله أنت" },
+    { id: "awamir", ar: "أوامر توظيف", kind: "listing", countries: ["sa"], url: "https://www.awamirtawzif.com/", note: "موقع إعلانات: نفرز إعلاناته ونقدّم عبر الرابط الرسمي لكل إعلان" },
+    { id: "ejob3", ar: "كل الوظائف", kind: "listing", countries: ["sa"], url: "https://www.ejob3.com/", note: "موقع إعلانات: نفرز إعلاناته ونقدّم عبر الرابط الرسمي لكل إعلان" },
+  ];
+  HA.PNAME = Object.fromEntries(HA.PLATFORMS.map((p) => [p.id, p.ar]));
+
+
+  /* Arabic → canonical English tokens so Arabic titles match English postings and vice-versa */
+  const SYN = { مهندس: "engineer", مهندسه: "engineer", محاسب: "accountant", محاسبه: "accounting", مبرمج: "developer", مطور: "developer", برمجيات: "software", بيانات: "data", محلل: "analyst", تحليل: "analyst", مبيعات: "sales", مندوب: "sales", تسويق: "marketing", موارد: "hr", بشريه: "hr", استقطاب: "recruiter", اداري: "administrative", اداريه: "administrative", مساعد: "assistant", سكرتير: "secretary", منسق: "coordinator", عملاء: "customer", خدمه: "service", مشتريات: "procurement", لوجستي: "logistics", لوجستيات: "logistics", مستودع: "warehouse", امدادات: "supply", ممرض: "nurse", ممرضه: "nurse", صيدلي: "pharmacist", مختبر: "lab", معلم: "teacher", قانوني: "legal", مصمم: "designer", مشاريع: "project", مدير: "manager", عمليات: "operations", كهرباء: "electrical", مدني: "civil", ميكانيكا: "mechanical", كيميايي: "chemical", صناعي: "industrial", سلامه: "hse", شبكات: "network", سيبراني: "cybersecurity", امن: "security", دعم: "support", فني: "technical", مالي: "financial", ماليه: "finance", مراجع: "auditor", حسابات: "accounts", موظفين: "hr", شيون: "affairs", موقع: "site", استقبال: "reception", ادخال: "entry", هندسه: "engineer", هندسيه: "engineer", مدنيه: "civil", كهربايه: "electrical", ميكانيكيه: "mechanical", صناعيه: "industrial", برمجه: "developer", مبرمج: "developer", support: "service", programmer: "developer", representative: "rep", representatives: "rep", agent: "rep" };
+  const LEVELW = new Set("junior senior sr jr fresh graduate graduates grad intern internship trainee entry level lead head principal associate خريج جديد متدرب مبتدئ تدريب تعاوني حديث التخرج اول".split(" ").map(HA.norm));
+  const GENERIC = new Set("job jobs position vacancy opening full time part team member specialist officer مطلوب وظيفه وظيفة شاغره فرصه".split(" ").map(HA.norm));
+  const canon = (w) => SYN[w] || w;
+  const titleTokens = (s) => [...new Set(HA.tokens(s).map(canon).filter((w) => w.length > 1 && !LEVELW.has(w) && !GENERIC.has(w)))];
+
+  /* light English stemmer used ONLY for the strict goal match: accountant≈accounting, engineer≈engineering, manager≈management */
+  const stemEn = (w) => { w = w.replace(/^account(?:ant|ants|ing)$/, "accountg"); for (let i = 0; i < 2; i++) { const n = w.replace(/(ing|ers|er|ors|or|ants|ant|ists|ist|ions|ion|ments|ment|s)$/, ""); if (n.length >= 4 && n !== w) w = n; else break; } return w.replace(/e$/, ""); };
+  const gateTokens = (s) => titleTokens(s).map((w) => (/^[a-z]+$/.test(w) ? stemEn(w) : w));
+  /* wanted token-set → alternatives (a "developer" target also accepts "engineer": Software Engineer ≈ Software Developer) */
+  const altSets = (set) => { const out = [set]; const i = set.indexOf(stemEn("developer")); if (i >= 0 && set.length > 1) out.push(set.map((x, k) => (k === i ? stemEn("engineer") : x))); return out; };
+
+  /* ---------------- search URLs ---------------- */
+  const enc = encodeURIComponent;
+  const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  HA.buildQuery = (title, track, lang) => {
+    const m = track.mod[lang] || [];
+    if (!title) return m.length && track.id !== "mid" ? m[0] : "";          // «كل الوظائف»: only the level word (or nothing)
+    return m.length && track.id !== "mid" ? `${title} ${m[0]}` : title;
+  };
+  const byIdP = (id) => HA.PLATFORMS.find((p) => p.id === id);
+  const gccCountry = (spec) => spec.country || HA.places.byId.sa;
+  /* LinkedIn's own place ids for the six GCC countries: a country-level search is pinned to the right country (a bare name can fall back to the account's home country) */
+  const LI_GEO = { sa: "100459316", ae: "104305776", qa: "104170880", kw: "103239229", bh: "100425729", om: "103619019" };
+  /* spec = { country, place, label } from HA.places.specs */
+  HA.searchUrl = (platform, { title, track, spec, remote }) => {
+    const en = title ? title.en || title : "", ar = title ? title.ar || title : "";
+    const c = gccCountry(spec), place = spec.place;
+    const locName = place ? (place.kind === "custom" ? place.search : place.search + (c.id ? ", " + c.en : "")) : c.en;
+    if (platform === "linkedin") {
+      const q = HA.buildQuery(en, track, "en");
+      return `https://www.linkedin.com/jobs/search/?keywords=${enc(q)}&location=${enc(locName)}${!place && LI_GEO[c.id] ? "&geoId=" + LI_GEO[c.id] : ""}${track.li ? "&f_E=" + enc(track.li) : ""}&f_TPR=r2592000&sortBy=DD${remote ? "&f_WT=2" : ""}`;
+    }
+    if (platform === "bayt") {
+      const q = slug(HA.buildQuery(en, track, "en"));
+      const city = place?.bayt || "";
+      return `https://www.bayt.com/en/${c.slug}/jobs/${q ? q + "-jobs" : "jobs"}${city ? "-in-" + city : ""}/`;
+    }
+    if (platform === "jadarat") return `https://jadarat.sa/Jadarat/ExploreJobs#ha-q=${enc(ar)}`;
+    if (platform === "gulftalent") return en ? `https://www.gulftalent.com/${c.slug}/jobs/title/${slug(en)}` : `https://www.gulftalent.com/${c.slug}/jobs`;
+    if (platform === "naukrigulf") {
+      const where = place?.bayt || c.slug, q = slug(HA.buildQuery(en, track, "en"));
+      return `https://www.naukrigulf.com/${q ? q + "-" : ""}jobs-in-${where}`;
+    }
+    if (platform === "indeed") return `https://${c.indeed}.indeed.com/jobs?q=${enc(HA.buildQuery(en, track, "en"))}&l=${enc(place ? place.search : "")}&sort=date&fromage=30`;
+    if (platform === "awamir") return "https://www.awamirtawzif.com/jobs";
+    if (platform === "ejob3") { const head = String(ar).trim().split(/\s+/)[0]; return head ? `https://www.ejob3.com/jobs?q=${enc(head)}` : "https://www.ejob3.com/jobs"; }   // ads list several positions: search the head word, the strict check decides
+    return "";
+  };
+
+  /* Build the ordered plan of searches (interleaved so every track/platform is covered before the cap). */
+  HA.buildPlan = (goals, cap = 28) => {
+    let tracks = HA.TRACKS.filter((t) => (goals.tracks || []).includes(t.id));
+    if (!tracks.length) tracks = [{ id: "any", ar: "أي مستوى", years: [0, 30], li: "", mod: { en: [], ar: [] } }];          // no level chosen = every level (no filter), never «search nothing»
+    const titles = goals.titlesAll || !(goals.titles || []).length ? [null] : goals.titles.map((t) => (typeof t === "string" ? { ar: t, en: t } : t));
+    const specs = HA.places.specs(goals);
+    const remote = (goals.workModes || []).includes("remote") && !(goals.workModes || []).some((m) => m !== "remote");
+    const buckets = [], seenUrl = new Set();
+    /* announcement sites («كل الوظائف» / «أوامر توظيف»): part of the search from the first step — their list page, whatever goals are (or aren't) set */
+    for (const pl of goals.platforms || []) {
+      const P = byIdP(pl); if (!P || P.kind !== "listing") continue;
+      const url = P.url.replace(/\/$/, "") + "/jobs";
+      if (!seenUrl.has(url)) { seenUrl.add(url); buckets.push([{ platform: pl, track: tracks[0]?.id || "", title: "كل الوظائف", city: "", url }]); }
+    }
+    for (const tr of tracks) for (const pl of goals.platforms || []) {
+      const P = byIdP(pl); if (!P) continue;
+      const list = [];
+      const sCountry = (sp) => (sp.country ? sp.country.id : "sa");
+      const usable = specs.filter((sp) => P.countries.includes(sCountry(sp)));
+      const usedSpecs = P.kind === "listing" || pl === "jadarat" ? usable.slice(0, 1) : usable;     // these sites can't search by place — one query, the location check filters
+      for (const ti of titles) for (const sp of usedSpecs) {
+        const url = HA.searchUrl(pl, { title: ti, track: tr, spec: sp, remote });
+        if (url && !seenUrl.has(url)) { seenUrl.add(url); list.push({ platform: pl, track: tr.id, title: ti ? ti.en || ti.ar : "كل الوظائف", city: P.kind === "listing" || pl === "jadarat" ? "" : sp.label, cc: sCountry(sp), url }); }
+        /* Jadarat has two lists: «وظائف القطاع الخاص» (ExploreJobs) and «الإعلانات الوظيفية» (GlobalJobadvertisements — government, semi-government and private) */
+        const url2 = pl === "jadarat" && url ? url.replace("/Jadarat/ExploreJobs", "/GlobalJobadvertisements") : "";
+        if (url2 && !seenUrl.has(url2)) { seenUrl.add(url2); list.push({ platform: pl, track: tr.id, title: ti ? ti.en || ti.ar : "كل الوظائف", city: "", url: url2 }); }
+      }
+      buckets.push(list);
+    }
+    const plan = [];
+    for (let i = 0; plan.length < cap; i++) {
+      let any = false;
+      for (const b of buckets) if (b[i] && plan.length < cap) { plan.push(b[i]); any = true; }
+      if (!any) break;
+    }
+    return plan;
+  };
+
+  /* ---------------- level inference ---------------- */
+  const YR = "(?:years?|yrs?|yr|سنوات|سنه|سنين)";
+  HA.inferLevel = (job) => {
+    const title = HA.norm(job.title || "");
+    const text = HA.norm(`${job.title || ""}\n${job.description || job.snippet || ""}`);
+    const reasons = [];
+    let min = null, max = null;
+    const near = (idx, len) => /experience|exp\b|خبره/.test(text.slice(Math.max(0, idx - 45), idx + len + 45));
+    const pats = [
+      [new RegExp(`(\\d{1,2})\\s*(?:-|–|to|الي)\\s*(\\d{1,2})\\s*\\+?\\s*${YR}`, "g"), (m) => [+m[1], +m[2]]],
+      [new RegExp(`(?:minimum|min\\.?|at least|لا تقل عن|لاتقل عن|على الاقل|اكثر من|more than|over)\\s*(?:of\\s*)?(\\d{1,2})\\s*\\+?\\s*${YR}`, "g"), (m) => [+m[1], null]],
+      [new RegExp(`(\\d{1,2})\\s*\\+\\s*${YR}`, "g"), (m) => [+m[1], null]],
+      [new RegExp(`(\\d{1,2})\\s*${YR}\\s*(?:of\\s*)?(?:relevant\\s*|related\\s*|working\\s*|work\\s*|professional\\s*)?(?:experience|exp|خبره)`, "g"), (m) => [+m[1], +m[1]]],
+      [new RegExp(`خبره\\s*(?:العمليه\\s*)?(?:لا تقل عن|لاتقل عن|من|تصل الي|حوالي)?\\s*(\\d{1,2})\\s*${YR}`, "g"), (m) => [+m[1], null]],
+    ];
+    outer: for (const [re, fn] of pats) { let m; while ((m = re.exec(text))) { if (near(m.index, m[0].length) || re === pats[3][0]) { [min, max] = fn(m); break outer; } } }
+    if (min === null && /سنتين|two years/.test(text) && /خبره|experience/.test(text)) { min = 2; max = 2; }
+    if (min !== null && min > 30) min = null;
+
+    const internRe = /\b(intern|internship|co-?op|trainee)\b|تدريب تعاوني|متدرب|تدريب منتهي بالتوظيف|تمهير/;
+    const freshRe = /fresh(?:ly)? (?:grad|graduate)|recent graduate|new grad|graduate (?:program|engineer|trainee|scheme)|\bgraduates?\b(?! school)|حديث(?:ي)? التخرج|خريج(?:ين|ات)? جدد|خريج جديد|برنامج الخريجين|no experience (?:required|needed)|without experience|بدون خبره|لا تشترط خبره|لاتشترط خبره/;
+    const isIntern = internRe.test(title) || (internRe.test(text) && /^(intern|trainee)/.test(title));
+    const isFresh = freshRe.test(text);
+    let level = "unknown";
+    if (isIntern) { level = "intern"; reasons.push("تدريب"); }
+    else if (/\b(manager|head of|director|vp|chief|supervisor|team lead|lead)\b|مدير|رئيس قسم|مشرف/.test(title)) { level = "lead"; reasons.push("مسمى قيادي"); }
+    else if (/\b(senior|sr\.?|principal|staff)\b|(?:^|\s)اول(?:\s|$)|رئيسي|خبير/.test(title)) { level = "senior"; reasons.push("مسمى أول"); }
+    else if (min !== null) {
+      level = min <= 0 ? (isFresh ? "fresh" : "fresh") : min === 1 ? (isFresh ? "fresh" : "entry") : min <= 2 ? "entry" : min <= 5 ? "mid" : "senior";
+      reasons.push(`خبرة مطلوبة ${min}${max && max !== min ? "–" + max : "+"} سنة`);
+    } else if (isFresh) { level = "fresh"; reasons.push("خريج جديد"); }
+    else if (/\b(junior|jr\.?|entry)\b|مبتدئ/.test(title)) { level = "entry"; reasons.push("مسمى مبتدئ"); }
+    else if (/\bentry level\b/.test(text)) { level = "entry"; reasons.push("مستوى مبتدئ"); }
+    else if (/\bmid career\b/.test(text)) { level = "mid"; reasons.push("متوسط الخبرة"); }
+    if (isFresh && level === "entry" && (min === null || min <= 1)) level = "fresh";
+    return { level, min, max, fresh: isFresh, reasons };
+  };
+
+  /* how well does a job of level L suit track T (0..1)? Fresh-graduate and entry-level are strict and separate. */
+  const FIT = {
+    intern: { intern: 1, fresh: 0.35 },
+    fresh: { fresh: 1, intern: 0.3, entry: 0.5 },
+    entry: { entry: 1, fresh: 0.35, mid: 0.4 },
+    mid: { mid: 1, entry: 0.45, senior: 0.45 },
+    senior: { senior: 1, mid: 0.45, lead: 0.35 },
+    lead: { lead: 1, senior: 0.4 },
+  };
+  HA.trackFit = (trackId, lv) => {
+    if (lv.level === "unknown") return 0.4;
+    const tr = HA.TRACKS.find((t) => t.id === trackId);
+    if (lv.min !== null && tr && lv.min >= tr.years[1] + 2 && trackId !== "lead") return 0;
+    if (trackId === "fresh" && lv.level === "entry" && lv.min !== null) return lv.min >= 2 ? 0 : 0.2;
+    if (trackId === "mid" && lv.level === "mid" && lv.min !== null && (lv.min < 2 || lv.min > 6)) return 0.5;
+    return (FIT[trackId] || {})[lv.level] || 0;
+  };
+
+  /* ---------------- scoring ---------------- */
+  const wantedTitles = (goals) => (goals.titles || []).map((t) => (typeof t === "string" ? { ar: t, en: t } : t));
+  const hasAny = (hay, arr) => arr.some((x) => x && hay.includes(HA.norm(x)));
+  /* STRICT goal match: every word of a chosen job type must be in the job's title (or in one of the positions an announcement lists).
+     true / false, or null while an announcement's positions are still unknown. «كل الوظائف» turns the gate off. */
+  HA.goalCheck = (job, goals) => {
+    const wanted = wantedTitles(goals);
+    const excluded = (goals.exclude || []).find((x) => x && HA.norm(`${job.title || ""} ${job.description || job.snippet || ""}`).includes(HA.norm(x)));
+    if (excluded) return { ok: false, why: `يحتوي «${excluded}»` };
+    if (goals.titlesAll || !wanted.length) return { ok: true, why: "كل الوظائف", all: true };
+    if (job.announcement && !(job.titles || []).length) return { ok: null, why: "المسميات داخل الإعلان — نقرؤها بعد" };
+    const cands = [job.title, ...(job.titles || [])].filter(Boolean).map((c) => ({ c, set: new Set(gateTokens(c)) }));
+    for (const w of wanted) {
+      /* the Arabic wording and the English wording are two ways to say the same goal: ALL words of either one must be in the title */
+      const sets = [gateTokens(w.ar || ""), gateTokens(w.en || "")].filter((x) => x.length).flatMap((x) => altSets([...new Set(x)]));
+      if (!sets.length) continue;
+      for (const { c, set } of cands) if (sets.some((alt) => alt.every((x) => set.has(x)))) return { ok: true, why: `يطابق «${w.ar || w.en}»`, best: w, matched: c };
+    }
+    return { ok: false, why: "المسمى ما يطابق أنواع الوظائف اللي اخترتها" };
+  };
+
+  HA.scoreJob = (job, goals, cv) => {
+    const lv = HA.inferLevel(job);
+    const gc = HA.goalCheck(job, goals), lc = HA.places.check(job, goals);
+    const cands = [job.title, ...(job.titles || [])].filter(Boolean).map((c) => new Set(titleTokens(c)));
+    let title = 0, best = gc.best || null;
+    for (const w of wantedTitles(goals)) {
+      const wt = [...new Set([...titleTokens(w.ar || ""), ...titleTokens(w.en || "")])];
+      if (!wt.length) continue;
+      for (const jt of cands) { const s = wt.filter((x) => jt.has(x)).length / Math.min(wt.length, 3); if (s > title) { title = Math.min(1, s); best = best || w; } }
+    }
+    if (gc.ok === true && !gc.all) title = 1;                      // passed the strict match: every word of the wanted title is in the job title
+    else if (gc.all || gc.ok === null || !wantedTitles(goals).length) title = 0.5;
+    const tracks = (goals.tracks || []).length ? goals.tracks : ["entry"];
+    let level = 0, trackId = tracks[0];
+    for (const t of tracks) { const f = HA.trackFit(t, lv); if (f > level) { level = f; trackId = t; } }
+    // skills overlap (job text keywords present in the CV)
+    let skills = 0.5;
+    const text = `${job.title || ""} ${job.description || job.snippet || ""}`;
+    if (cv?.tokenSet && text.length > 120) {
+      const freq = {};
+      HA.tokens(text).filter((w) => w.length > 3 && !GENERIC.has(w)).forEach((w) => (freq[w] = (freq[w] || 0) + 1));
+      const keys = Object.keys(freq).sort((a, b) => freq[b] - freq[a]).slice(0, 25);
+      if (keys.length >= 5) skills = keys.filter((k) => cv.tokenSet.has(k)).length / keys.length;
+    }
+    // location (strict check below; this part only ranks)
+    const loc = HA.norm(`${job.location || ""} ${job.title || ""}`);
+    let location = lc.ok === true ? 1 : lc.ok === null ? 0.5 : 0.1;
+    if ((goals.workModes || []).includes("remote") && /remote|عن بعد|work from home/.test(loc + " " + HA.norm(text))) location = 1;
+    // exclusions
+    const excluded = (goals.exclude || []).find((x) => x && HA.norm(text).includes(HA.norm(x)));
+    let score = 10 * (0.4 * title + 0.3 * level + 0.2 * skills + 0.1 * location);
+    if (title < 0.2) score = Math.min(score, 4);
+    if (level === 0) score = Math.min(score, 3);
+    if (excluded) score = Math.min(score, 1);
+    if (gc.ok === false || lc.ok === false) score = Math.min(score, 3);
+    score = Math.max(1, Math.min(10, Math.round(score)));
+    const why = [];
+    if (best && title >= 0.5) why.push(`يطابق «${best.ar || best.en}»`);
+    if (lv.reasons.length) why.push(lv.reasons[0]);
+    if (level >= 0.8) why.push("يناسب مسارك"); else if (level === 0) why.push("مستوى الخبرة لا يناسب مسارك");
+    if (excluded) why.push(`يحتوي «${excluded}»`);
+    return { score, level: lv.level, years: lv.min, trackId, goalOk: gc.ok, locOk: lc.ok, gateWhy: [gc.ok === false ? gc.why : "", lc.ok === false ? lc.why : ""].filter(Boolean).join(" • "), parts: { title, level, skills, location }, why, verdict: score >= 7 ? "good" : score >= 5 ? "maybe" : "weak" };
+  };
+})(globalThis);

@@ -1,4 +1,4 @@
-# Every push: build the extension (minified) and keep the zip as a downloadable artifact.
+# Every push: test, then keep the ready-to-install zip as a downloadable artifact.
 name: Build
 
 on:
@@ -14,8 +14,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-      - run: npm ci
       - run: npm test
       - run: npm run build:release
       - name: Zip extension

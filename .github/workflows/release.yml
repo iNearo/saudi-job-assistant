@@ -20,8 +20,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-      - run: npm ci
       - name: Build (versioned from the tag)
         run: node build.mjs --release --version=${GITHUB_REF_NAME}
       - name: Zip extension
@@ -43,4 +41,8 @@ jobs:
           CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
           CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
           REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
-        run: npx --yes chrome-webstore-upload-cli@3.5.0 --source "saudi-job-assistant-${GITHUB_REF_NAME}.zip" --auto-publish
+        # The store gives the extension its own ID: its copy goes without the manifest "key" (the store refuses it).
+        run: |
+          node -e "const f='dist/manifest.json',fs=require('fs'),m=JSON.parse(fs.readFileSync(f));delete m.key;fs.writeFileSync(f,JSON.stringify(m,null,2))"
+          (cd dist && zip -qr ../store.zip .)
+          npx --yes chrome-webstore-upload-cli@3.5.0 --source store.zip --auto-publish

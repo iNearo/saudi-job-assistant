@@ -1,0 +1,208 @@
+/* The smart agent's hands and eyes inside one page (injected on demand into the tab the agent works in; never auto-injected on every site).
+   snapshot → a numbered list of what can be clicked/typed (the model only sees this, never the page's scripts)
+   act      → ONE action on one numbered element, with the safety rules enforced HERE as well as in the background:
+              never password / one-time-code / ID / passport / IBAN / card / birth-date fields, never consent boxes, never captcha,
+              final-submit / account-creation / leaving-the-site clicks only when the background marks the action as confirmed by the person. */
+(function (g) {
+  if (g.__haAgentLoaded) return; g.__haAgentLoaded = true;
+  const HA = g.HA, ext = HA.ext, A = HA.autofill, FX = g.__haFx || HA.fx;
+  let els = [], seq = 0;
+
+  const N = (s) => HA.norm(String(s || ""));
+  const clip = (s, n = 90) => String(s || "").replace(/\s+/g, " ").trim().slice(0, n);
+  const vis = (el) => { if (!el.isConnected) return false; const r = el.getBoundingClientRect(); if (r.width < 2 || r.height < 2) return false; const cs = getComputedStyle(el); return cs.visibility !== "hidden" && cs.display !== "none" && +cs.opacity !== 0; };
+
+  const CONSENT = new RegExp(["agree", "accept", "terms", "privacy", "consent", "policy", "i have read", "i confirm", "acknowledge", "اوافق", "موافق", "الشروط", "الاحكام", "الخصوصيه", "سياسه", "اقر", "اطلعت", "اتعهد"].join("|"), "i");
+  const SUBMIT = /\b(submit( application)?|send application|confirm application|complete application|finish application|finalize)\b|ارسال الطلب|تقديم الطلب|اعتماد الطلب|تاكيد الطلب|اتمام التقديم|ارسال طلب|قدم الان/;
+  const APPLYWORD = /\b(apply|submit|send|finish|confirm)\b|^تقديم$|^تقدم$|^ارسال$|^ارسل$|^اعتماد$|تقدم الان|قدم/;
+  const LOGIN = /\b(log ?in|sign ?in)\b|تسجيل الدخول|دخول/;
+  const ACCOUNT = /\b(sign ?up|register|create (an |your )?account|join now|get started)\b|انشاء حساب|حساب جديد|تسجيل جديد|^تسجيل$|سجل الان/;
+  const CAPTXT = /verify (that )?you('| a)?re (a )?human|i'?m not a robot|are you a robot|لست روبوت|اثبت انك انسان|التحقق من انك انسان/i;
+  const ATS = ["greenhouse.io", "lever.co", "myworkdayjobs.com", "workday.com", "smartrecruiters.com", "icims.com", "taleo.net", "oraclecloud.com", "successfactors.com", "successfactors.eu", "bamboohr.com", "jobvite.com", "ashbyhq.com", "recruitee.com", "teamtailor.com", "breezy.hr", "workable.com", "personio.com", "personio.de", "applytojob.com", "dayforcehiring.com", "ultipro.com", "paylocity.com", "zohorecruit.com", "zohorecruit.sa", "talentlyft.com", "hirehive.com", "jazz.co"];
+  const rd = (host) => { const p = String(host).toLowerCase().split("."); if (p.length >= 3 && p[p.length - 1].length === 2 && ["com", "co", "org", "net", "gov", "edu"].includes(p[p.length - 2])) return p.slice(-3).join("."); return p.slice(-2).join("."); };
+  const sameSite = (u) => { try { const x = new URL(u, location.href); return /^https?:$/.test(x.protocol) && (rd(x.hostname) === rd(location.hostname) || ATS.some((a) => x.hostname === a || x.hostname.endsWith("." + a))); } catch { return false; } };
+
+  const isFileIn = (el) => el.tagName === "INPUT" && el.type === "file";
+  const roleOf = (el) => el.getAttribute("role") || "";
+  const TYPES = ["text", "search", "email", "tel", "url", "number", "date", "datetime-local", "month", "week", "time", "textarea"];
+  const kindOf = (el) => {
+    if (el.tagName === "SELECT") return "select";
+    if (el.tagName === "TEXTAREA") return "textarea";
+    if (el.tagName === "INPUT") { const t = (el.type || "text").toLowerCase(); if (t === "checkbox") return "checkbox"; if (t === "radio") return "radio"; if (t === "file") return "file"; if (["submit", "button", "image", "reset"].includes(t)) return "button"; if (t === "password") return "password"; return "input"; }
+    const r = roleOf(el);
+    if (r === "checkbox" || r === "radio" || r === "switch") return r === "radio" ? "radio" : "checkbox";
+    if (r === "combobox" || r === "textbox" || r === "searchbox") return "input";
+    if (el.isContentEditable && !el.closest("a,button")) return "textarea";
+    if (el.tagName === "A") return "link";
+    return "button";
+  };
+  const labelOf = (el, kind) => {
+    if (["input", "textarea", "select", "checkbox", "radio", "file", "password"].includes(kind) && el.tagName !== "DIV" && el.tagName !== "SPAN") return clip(A.labelOf(el) || el.name || el.id, 110);
+    return clip(el.innerText || el.getAttribute("aria-label") || el.value || el.title || el.querySelector("img[alt]")?.alt, 90);
+  };
+  const sensitiveEl = (el, kind) => kind === "password" || A.BLOCK.test(A.blobOf(el)) || /one-time-code/.test(el.getAttribute("autocomplete") || "");
+
+  function collect() {
+    const out = [], seen = new Set();
+    const SEL = 'a[href],button,input:not([type=hidden]),select,textarea,summary,[role=button],[role=link],[role=checkbox],[role=radio],[role=switch],[role=combobox],[role=option],[role=menuitem],[role=tab],[onclick],[contenteditable=""],[contenteditable="true"]';
+    const walk = (root) => {
+      for (const el of root.querySelectorAll(SEL)) { if (!seen.has(el)) { seen.add(el); out.push(el); } }
+      for (const el of root.querySelectorAll("*")) if (el.shadowRoot) walk(el.shadowRoot);
+    };
+    walk(document);
+    return out.filter((el) => !el.closest("[aria-hidden=true]") && !el.disabled && vis(el) && el !== document.getElementById("ha-fx-host"));
+  }
+  /* what would clicking this do? login | account | final (submits an application) | null */
+  const classify = (el, n) => {
+    if (LOGIN.test(n) && !SUBMIT.test(n)) return "login";
+    if (ACCOUNT.test(n) && !SUBMIT.test(n)) return "account";
+    const form = el.closest("form"), inForm = !!form && !!form.querySelector("input:not([type=hidden]):not([type=submit]):not([type=button]),select,textarea");
+    if (SUBMIT.test(n) || (APPLYWORD.test(n) && (el.type === "submit" || inForm))) return "final";
+    return null;
+  };
+  const describe = () => {
+    const list = collect(); els = []; const items = [];
+    for (const el of list) {
+      if (items.length >= 110) break;
+      const kind = kindOf(el), label = labelOf(el, kind);
+      if (!label && !["input", "textarea", "select", "file", "password", "checkbox", "radio"].includes(kind)) continue;
+      const i = els.push(el) - 1, sens = sensitiveEl(el, kind), n = N(label);
+      const d = { i, kind, label: HA.guard ? HA.guard.text(label).text : label };
+      if (HA.guard?.isAiTrap(label)) d.aiTrap = true;
+      if (el.type && !["text", "button", "submit"].includes(el.type) && el.tagName === "INPUT") d.type = el.type;
+      if (kind === "input" || kind === "textarea" || kind === "select" || kind === "password") {
+        d.value = sens ? (el.value ? "[hidden]" : "") : clip(el.tagName === "SELECT" ? el.selectedOptions[0]?.textContent : el.value ?? el.textContent, 80);
+        if (A.isRequired(el)) d.required = true;
+        if (el.placeholder && !sens) d.hint = clip(el.placeholder, 40);
+        if (el.tagName === "SELECT") d.options = [...el.options].filter((o) => o.value !== "" || o.textContent.trim()).slice(0, 40).map((o) => clip(o.textContent, 50));
+      }
+      if (kind === "checkbox" || kind === "radio") { d.checked = el.checked ?? el.getAttribute("aria-checked") === "true"; if (CONSENT.test(n)) d.consent = true; if (A.isRequired(el)) d.required = true; }
+      if (sens) d.sensitive = true;
+      if (kind === "file") d.fileKind = A.fileKind(el);
+      if (kind === "link") { try { const u = new URL(el.href, location.href); d.href = u.hostname + clip(u.pathname, 40); if (!sameSite(u.href)) d.external = true; } catch { /* */ } }
+      if (kind === "button" || kind === "link") {
+        const c = classify(el, n); if (c) d.act = c;
+      }
+      items.push(d);
+    }
+    return items;
+  };
+
+  function flags() {
+    const pw = [...document.querySelectorAll("input[type=password]")].filter(vis);
+    const cap = [...document.querySelectorAll('iframe[src*="recaptcha"],iframe[src*="hcaptcha"],iframe[src*="turnstile"],iframe[src*="captcha"],.g-recaptcha,.h-captcha,.cf-turnstile,[data-sitekey]')].some((e) => { const r = e.getBoundingClientRect(); return r.width >= 100 && r.height >= 40 && vis(e); }) || CAPTXT.test(document.body?.innerText?.slice(0, 4000) || "");
+    const otp = [...document.querySelectorAll("input")].some((i) => vis(i) && !i.value && (/one-time-code/.test(i.getAttribute("autocomplete") || "") || /\b(otp|verification code|one.?time)\b|رمز التحقق|رمز التاكيد|رمز التفعيل/.test(N(A.labelOf(i) + " " + (i.name || "") + " " + (i.id || "")))));
+    const confirmPw = [...document.querySelectorAll("input")].some((i) => vis(i) && /confirm.{0,6}password|retype|repeat password|تاكيد كلمه المرور|اعاده كلمه المرور/.test(N(A.labelOf(i) + " " + (i.name || ""))));
+    return { captcha: !!cap, otp: !!otp, password: pw.length, passwordEmpty: pw.some((i) => !i.value), register: pw.length >= 2 || confirmPw };
+  }
+  const fillable = () => [...document.querySelectorAll("input:not([type=hidden]):not([type=password]):not([type=file]):not([type=checkbox]):not([type=radio]):not([type=submit]):not([type=button]),textarea,select")].filter((e) => vis(e) && !e.disabled && !e.readOnly && !sensitiveEl(e, kindOf(e)));
+
+  const snapshot = () => ({
+    url: location.href, host: location.hostname, title: clip(document.title, 120), flags: flags(),
+    emptyFields: fillable().filter((e) => !e.value || !String(e.value).trim()).length,
+    scroll: { y: Math.round(scrollY), max: Math.max(0, Math.round(document.documentElement.scrollHeight - innerHeight)) },
+    elements: describe(),
+    ...(() => {                                       /* lib/guard.js: hidden text removed, lines that talk to an AI quoted as data */
+      if (!HA.guard) return { text: clip(document.body?.innerText, 2600) };
+      const g = HA.guard.pageText(document.body, 6000);
+      return { text: clip(g.text, 2600), suspicious: g.suspicious || undefined };
+    })(),
+  });
+
+  const sleep = HA.sleep;
+  const setVal = A.setVal;
+  const fail = (err) => ({ ok: false, err });
+  const pickOpt = (el, want) => {
+    const w = N(want), opts = [...el.options].filter((o) => o.value !== "" || o.textContent.trim());
+    return opts.find((o) => N(o.textContent) === w) || opts.find((o) => N(o.value) === w) || opts.find((o) => w.length > 1 && N(o.textContent).includes(w)) || opts.find((o) => N(o.textContent).length > 1 && w.includes(N(o.textContent)));
+  };
+
+  async function act(a) {
+    const type = String(a?.type || "");
+    if (type === "wait") { await sleep(Math.min(+a.ms || 1200, 4000)); return { ok: true, note: "waited" }; }
+    if (type === "scroll") { scrollBy({ top: (a.dir === "up" ? -1 : 1) * Math.round(innerHeight * 0.8), behavior: "smooth" }); await sleep(450); return { ok: true, note: "scrolled" }; }
+    const el = els[a.index];
+    if (!el || !el.isConnected) return fail("العنصر ما عاد موجود — خذ لقطة جديدة");
+    const kind = kindOf(el), label = labelOf(el, kind);
+    await HA.userGate?.wait();                      // the person touched the page → wait (5 s hands-off / 15 s with intervention)
+    el.scrollIntoView({ block: "center", behavior: "instant" });
+    FX?.highlight(el, label);
+    await sleep(380);
+    const n = N(label);
+
+    if (type === "fill") {
+      if (!["input", "textarea"].includes(kind)) return fail("هذا العنصر ما يقبل كتابة");
+      if (sensitiveEl(el, kind)) return fail("حقل حسّاس (كلمة مرور/رمز/هوية/جواز/آيبان/بطاقة/تاريخ ميلاد) — يعبّيه المستخدم بنفسه");
+      if (HA.guard?.isAiTrap(label)) return fail("سؤال عن الذكاء الاصطناعي أو فخ للبوتات — يجاوبه المستخدم بنفسه (ask_user)");
+      const v = String(a.value ?? ""); if (v.length > 2000) return fail("النص طويل");
+      el.focus?.();
+      if (el.isContentEditable) { el.textContent = v; el.dispatchEvent(new InputEvent("input", { bubbles: true, data: v })); } else setVal(el, v);
+      A.mark(el);
+      if (el.getAttribute("role") === "combobox" || el.getAttribute("aria-autocomplete")) await sleep(900);
+      return { ok: true, note: "typed" };
+    }
+    if (type === "select") {
+      if (sensitiveEl(el, kind)) return fail("حقل حسّاس");
+      if (HA.guard?.isAiTrap(label)) return fail("سؤال عن الذكاء الاصطناعي أو فخ للبوتات — يجاوبه المستخدم بنفسه (ask_user)");
+      if (el.tagName === "SELECT") { const o = pickOpt(el, a.value); if (!o) return fail("ما لقيت خيار يطابق «" + clip(a.value, 40) + "». الخيارات: " + [...el.options].slice(0, 12).map((x) => clip(x.textContent, 30)).join(" | ")); setVal(el, o.value); A.mark(el); return { ok: true, note: "selected " + clip(o.textContent, 40) }; }
+      FX?.ripple(el); el.click(); await sleep(500); return { ok: true, note: "opened — pick the option in the next snapshot" };
+    }
+    if (type === "check") {
+      if (!["checkbox", "radio"].includes(kind)) return fail("هذا مو خانة اختيار");
+      if (CONSENT.test(n) || el.closest("label")?.textContent && CONSENT.test(N(el.closest("label").textContent))) return fail("خانة موافقة/شروط — المستخدم يحددها بنفسه");
+      const cur = el.checked ?? el.getAttribute("aria-checked") === "true", want = a.checked !== false;
+      if (cur !== want && !(kind === "radio" && !want)) { FX?.ripple(el); el.click(); }
+      return { ok: true, note: want ? "checked" : "unchecked" };
+    }
+    if (type === "upload") {
+      if (!isFileIn(el)) return fail("هذا مو حقل رفع ملف");
+      const fk = A.fileKind(el); if (fk === "blocked") return fail("حقل رفع هوية/جواز — ما نرفع وثائق الهوية");
+      const files = (a.files || []).slice(0, 3); if (!files.length) return fail("ما فيه ملف");
+      const dt = new DataTransfer();
+      for (const f of el.multiple ? files : files.slice(0, 1)) dt.items.add(new File([HA.fromB64(f.b64)], f.name, { type: f.type || "application/octet-stream" }));
+      el.files = dt.files; el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true })); A.mark(el);
+      return { ok: true, note: "uploaded " + files.map((f) => f.name).join(", ") };
+    }
+    if (type === "click") {
+      if (kind === "file") return fail("استخدم upload لحقول الملفات");
+      if (kind === "password" || sensitiveEl(el, kind)) return fail("حقل حسّاس");
+      if ((kind === "checkbox" || kind === "radio") && CONSENT.test(n)) return fail("خانة موافقة/شروط — المستخدم يحددها بنفسه");
+      const act2 = kind === "button" || kind === "link" ? classify(el, n) : null;
+      if ((act2 === "final" || act2 === "account") && !a.confirmed) return fail("needs_confirm:" + act2);
+      if (el.tagName === "A" && el.href && !sameSite(el.href) && !a.confirmed) return fail("needs_confirm:external");
+      if (el.tagName === "A" && /^https?:/i.test(el.href) && el.target && el.target !== "_self") el.target = "_self";
+      FX?.ripple(el); await sleep(120); el.click();
+      return { ok: true, note: "clicked" };
+    }
+    return fail("نوع الإجراء غير مسموح: " + type);
+  }
+
+  async function autofill() {
+    const d = await ext.runtime.sendMessage({ type: "fill:data" });
+    if (!d?.ok || !d.profile) return { ok: false, err: "ما فيه بيانات محفوظة" };
+    const r = await A.fillIn(document, { ...d, strictFiles: true });
+    const first = document.querySelector("[data-ha-filled]"); if (first) FX?.highlight(first, "عبّينا " + r.filled.length + " حقل", 1600);
+    return { ok: true, filled: r.filled.slice(0, 30), unknown: r.unknown.slice(0, 12), files: r.files };
+  }
+
+  ext.runtime.onMessage.addListener((m, sender, reply) => {
+    if (!m || sender.id !== ext.runtime.id) return false;
+    const run = async () => {
+      switch (m.type) {
+        case "agent:ping": return { ok: true, url: location.href };
+        case "agent:snapshot": return { ok: true, snap: snapshot() };
+        case "agent:act": return await act(m.action || {});
+        case "agent:autofill": return await autofill();
+        case "fx:cfg": FX?.cfg(m.cfg); return { ok: true };
+        case "fx:frame": FX?.frame(!!m.on); return { ok: true };
+        case "fx:panel": FX?.panel(m.panel); return { ok: true };
+        case "fx:clear": FX?.clearPanel(); return { ok: true };
+        case "fx:destroy": FX?.destroy(); return { ok: true };
+        default: return null;
+      }
+    };
+    if (!/^(agent|fx):/.test(m.type || "")) return false;
+    run().then((r) => reply(r), (e) => reply({ ok: false, err: String(e.message || e).slice(0, 160) }));
+    return true;
+  });
+})(globalThis);
