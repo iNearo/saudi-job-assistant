@@ -362,3 +362,113 @@ body.pop #verBadge{left:6px;bottom:6px;font-size:11px;padding:1px 8px}
   .rc-row{grid-template-columns:90px 1fr}.rc-row em{grid-column:2}
 }
 .acct-bar{display:flex;gap:8px;margin:8px 0;flex-wrap:nowrap}.acct-bar .acct-toggle{flex:1;margin:0;width:auto}
+
+/* ================= Design v2 — one icon set (Lucide), quiet surfaces, one accent, smooth motion =================
+   Ideas from shadcn/ui and Radix (neutral tokens, 1px borders, small shadows), Linear and Vercel (segmented nav, quick
+   fades), GitHub Primer (status colours that mean one thing each). Everything here only changes how things look. */
+:root{
+  --bg:#f6f7f7;--card:#fff;--ink:#0f1714;--ink2:#3b4743;--mute:#66736e;--line:#e6eae8;--line2:#d5dcd9;--field:#fafbfb;--hover:#f1f4f3;
+  --brand:#0b6b4f;--brand-ink:#fff;--brand-soft:#e3f3ec;
+  --r:14px;--r-sm:10px;--shadow:0 1px 2px rgba(15,23,20,.04),0 1px 3px rgba(15,23,20,.04);--shadow-lg:0 12px 32px -8px rgba(15,23,20,.18),0 4px 10px -4px rgba(15,23,20,.08);
+  --ease:cubic-bezier(.2,.8,.2,1);--t-fast:.15s;--t:.25s;
+}
+:root[data-theme=dark]{--bg:#0b0f0e;--card:#121816;--ink:#ecf2ef;--ink2:#c0ccc7;--mute:#8a9993;--line:#1f2926;--line2:#2c3834;--field:#0f1513;--hover:#18201d;--brand-soft:#10372a;--shadow:0 1px 2px rgba(0,0,0,.4);--shadow-lg:0 16px 40px -10px rgba(0,0,0,.7)}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0b0f0e;--card:#121816;--ink:#ecf2ef;--ink2:#c0ccc7;--mute:#8a9993;--line:#1f2926;--line2:#2c3834;--field:#0f1513;--hover:#18201d;--brand-soft:#10372a;--shadow:0 1px 2px rgba(0,0,0,.4);--shadow-lg:0 16px 40px -10px rgba(0,0,0,.7)}}
+body{font-size:15px;line-height:1.65}
+h1{font-size:24px;font-weight:700;letter-spacing:-.01em}h2{font-size:18px;font-weight:700}h3{font-size:15px;font-weight:700}
+.hint{font-size:13px;line-height:1.6}
+
+/* icons */
+.ic{width:1.15em;height:1.15em;flex:none;vertical-align:-.2em;stroke-width:2}
+.ic.fill{fill:currentColor}
+.btn .ic,.chip .ic,.tag .ic,.ib .ic,.seg .ic{width:16px;height:16px;vertical-align:middle}
+.tag .ic{width:13px;height:13px;margin-inline-end:2px}
+h2 .ic,h3 .ic{width:18px;height:18px;color:var(--brand);margin-inline-end:4px}
+.empty .empty-ic{display:grid;place-items:center;width:56px;height:56px;border-radius:16px;background:var(--brand-soft);color:var(--brand);margin-bottom:6px}
+.empty .empty-ic .ic{width:26px;height:26px}
+@keyframes spin{to{transform:rotate(360deg)}}.ic.spin{animation:spin .8s linear infinite}
+
+/* top bar: brand, a segmented nav with icons, tools */
+.top{background:color-mix(in srgb,var(--card) 82%,transparent);backdrop-filter:saturate(1.4) blur(12px);padding:10px 24px;gap:20px}
+.brand{font-size:16px}
+.nav{gap:2px;background:var(--field);border:1px solid var(--line);border-radius:12px;padding:3px}
+.nav button{display:inline-flex;align-items:center;gap:7px;padding:7px 13px;border-radius:9px;font-size:14px;color:var(--mute);transition:background var(--t-fast),color var(--t-fast),box-shadow var(--t-fast)}
+.nav button .ic{width:16px;height:16px}
+.nav button:hover{background:var(--hover);color:var(--ink)}
+.nav button[aria-current=page]{background:var(--card);color:var(--ink);box-shadow:0 1px 2px rgba(15,23,20,.08),0 0 0 1px var(--line)}
+.nav button[aria-current=page] .ic{color:var(--brand)}
+.ib{height:38px;min-width:38px;border-radius:var(--r-sm);background:var(--card);border-color:var(--line2);transition:background var(--t-fast),border-color var(--t-fast),color var(--t-fast)}
+.ib:hover{background:var(--hover);border-color:var(--line2)}
+
+/* surfaces */
+.card{border-radius:var(--r);border-color:var(--line);box-shadow:var(--shadow);padding:20px}
+.card .card{box-shadow:none}
+.side .card,.prof{padding:18px}
+hr{border:0;border-top:1px solid var(--line)}
+
+/* buttons */
+.btn{border-radius:var(--r-sm);min-height:40px;padding:8px 16px;font-size:14.5px;background:var(--card);border-color:var(--line2);box-shadow:0 1px 1px rgba(15,23,20,.03);transition:background var(--t-fast),border-color var(--t-fast),color var(--t-fast),transform var(--t-fast),box-shadow var(--t-fast)}
+.btn:hover{background:var(--hover);border-color:var(--line2)}
+.btn:active:not(:disabled){transform:scale(.98)}
+.btn:focus-visible,.chip:focus-visible,.nav button:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+.btn.p{background:var(--brand);border-color:transparent;color:var(--brand-ink);box-shadow:0 1px 2px rgba(11,107,79,.25),inset 0 1px 0 rgba(255,255,255,.12)}
+.btn.p:hover{background:color-mix(in srgb,var(--brand) 90%,#000);filter:none}
+:root[data-theme=dark] .btn.p:hover{background:color-mix(in srgb,var(--brand) 88%,#fff)}
+.btn.sm{min-height:32px;padding:4px 11px;font-size:13.5px;border-radius:8px}
+.btn.danger{color:var(--weak);border-color:color-mix(in srgb,var(--weak) 30%,var(--line2))}
+.btn.danger:hover{background:var(--weak-bg)}
+.btn.is-busy{pointer-events:none}
+
+/* fields */
+input:not([type]),input[type=text],input[type=email],input[type=tel],input[type=password],input[type=number],input[type=search],input[type=url],select,textarea{border-radius:var(--r-sm);border-color:var(--line2);background:var(--card);transition:border-color var(--t-fast),box-shadow var(--t-fast)}
+input:hover,select:hover,textarea:hover{border-color:color-mix(in srgb,var(--ink2) 35%,var(--line2))}
+input[type=checkbox],input[type=radio]{accent-color:var(--brand)}
+
+/* chips, tags, segmented, switch */
+.chip{border-color:var(--line2);font-weight:500;transition:background var(--t-fast),border-color var(--t-fast),color var(--t-fast)}
+.chip:hover{background:var(--hover)}
+.chip[aria-pressed=true]{background:var(--brand-soft);border-color:color-mix(in srgb,var(--brand) 45%,transparent);color:var(--brand)}
+:root[data-theme=dark] .chip[aria-pressed=true]{color:var(--good)}
+.tag{display:inline-flex;align-items:center;gap:3px;font-weight:600;border-radius:7px;padding:2px 8px}
+.seg{border-color:var(--line);background:var(--field);padding:3px;border-radius:11px;gap:2px}
+.seg button{border-radius:8px;min-height:34px;transition:background var(--t-fast),color var(--t-fast)}
+.seg button.on{background:var(--card);color:var(--ink);box-shadow:0 1px 2px rgba(15,23,20,.08),0 0 0 1px var(--line)}
+.sw{transition:background var(--t) var(--ease)}.sw i{transition:transform var(--t) var(--ease)}
+
+/* folds: a chevron that turns, content that fades in */
+details.how,.stats-fold{background:transparent;border-color:var(--line);border-radius:var(--r-sm)}
+details>summary{list-style:none;display:flex;align-items:center;gap:8px}
+details>summary::-webkit-details-marker{display:none}
+details.how>summary::after,.stats-fold>summary::after{content:"";margin-inline-start:auto;width:8px;height:8px;border-inline-end:2px solid var(--mute);border-block-end:2px solid var(--mute);transform:rotate(45deg);transition:transform var(--t) var(--ease);flex:none}
+details[open].how>summary::after,.stats-fold[open]>summary::after{transform:rotate(-135deg)}
+details[open]>*:not(summary){animation:fadeUp var(--t) var(--ease)}
+
+/* progress: smooth width + a soft moving sheen while something runs */
+.prog{height:6px;background:var(--line)}.prog i{border-radius:99px;transition:width .6s var(--ease);background:linear-gradient(90deg,var(--brand),color-mix(in srgb,var(--brand) 70%,#4ade80))}
+.runcard .prog i{background-size:200% 100%;animation:sheen 2.2s linear infinite;background-image:linear-gradient(90deg,var(--brand) 0%,color-mix(in srgb,var(--brand) 60%,#a7f3d0) 50%,var(--brand) 100%)}
+@keyframes sheen{from{background-position:200% 0}to{background-position:0 0}}
+.runcard{border-color:color-mix(in srgb,var(--brand) 35%,var(--line))}
+
+.sec-h{margin:22px 4px 12px}.side-bar{margin-bottom:8px}
+/* motion: pages slide in, cards follow one after another, dialogs grow in, the toast rises */
+@keyframes fadeUp{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes fadeIn{from{opacity:0}to{opacity:1}}
+@keyframes popIn{from{opacity:0;transform:translateY(8px) scale(.97)}to{opacity:1;transform:none}}
+#main>*>.card,#main>*>.row,#main>*>h1,#main>*>h2,#side>*{animation:fadeUp .32s var(--ease) both}
+#main>*>:nth-child(2),#side>:nth-child(2){animation-delay:.03s}#main>*>:nth-child(3),#side>:nth-child(3){animation-delay:.06s}
+#main>*>:nth-child(4),#side>:nth-child(4){animation-delay:.09s}#main>*>:nth-child(n+5),#side>:nth-child(n+5){animation-delay:.12s}
+.modal-bg{background:rgba(8,12,11,.5);backdrop-filter:blur(3px);animation:fadeIn .2s ease both}
+.modal{border-radius:18px;box-shadow:var(--shadow-lg);animation:popIn .26s var(--ease) both}
+#toast{display:inline-flex;align-items:center;gap:8px;border-radius:12px;box-shadow:var(--shadow-lg);transform:translate(-50%,10px);transition:opacity .2s,transform .3s var(--ease)}
+#toast.show{transform:translate(-50%,0)}
+.job,.card.empty{transition:border-color var(--t-fast),box-shadow var(--t-fast)}
+.job:hover{border-color:var(--line2);box-shadow:0 2px 8px rgba(15,23,20,.06)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-delay:0s!important;transition-duration:.01ms!important}}
+/* on/off settings look like switches (the input stays a real checkbox: keyboard, screen readers and saved values unchanged) */
+input[type=checkbox][role=switch],.set-row>input[type=checkbox]{appearance:none;-webkit-appearance:none;width:40px;height:24px;margin:0;border-radius:99px;background:var(--line2);position:relative;cursor:pointer;flex:none;transition:background var(--t) var(--ease)}
+input[type=checkbox][role=switch]::before,.set-row>input[type=checkbox]::before{content:"";position:absolute;top:3px;inset-inline-start:3px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.25);transition:inset-inline-start var(--t) var(--ease)}
+input[type=checkbox][role=switch]:checked,.set-row>input[type=checkbox]:checked{background:var(--brand)}
+input[type=checkbox][role=switch]:checked::before,.set-row>input[type=checkbox]:checked::before{inset-inline-start:19px}
+input[type=checkbox][role=switch]:focus-visible,.set-row>input[type=checkbox]:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+input[type=checkbox][role=switch]:disabled{opacity:.5;cursor:not-allowed}
+.set-row{transition:background var(--t-fast)}
