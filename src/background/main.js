@@ -129,14 +129,14 @@
     try {
       const P = (mode === "dark" || (mode !== "light" && matchMedia("(prefers-color-scheme: dark)").matches) ? PD : PL) || { bg: "#081c16", ink: "#e8fff5", line: "#1d3a31", brand: "#0b6b4f", brandInk: "#fff", good: "#7ff0c4" };
       let b = document.getElementById("ha-auto-banner");
-      if (!b) { b = document.createElement("div"); b.id = "ha-auto-banner"; b.setAttribute("role", "status"); b.style.cssText = "all:initial;position:fixed;top:0;left:0;right:0;z-index:2147483647;background:#0b6b4f;color:#fff;font:600 14px/1.6 Tahoma,Arial,sans-serif;padding:7px 14px;direction:rtl;text-align:right;box-shadow:0 2px 10px rgba(0,0,0,.35);pointer-events:none"; (document.body || document.documentElement).appendChild(b); }
+      if (!b) { b = document.createElement("div"); b.id = "ha-auto-banner"; b.setAttribute("role", "status"); b.style.cssText = "all:initial;position:fixed;top:0;left:0;right:0;z-index:2147483647;background:#0b6b4f;color:#fff;font:600 13.5px/1.6 'IBM Plex Sans Arabic','Segoe UI',Tahoma,Arial,sans-serif;padding:8px 16px;direction:rtl;text-align:right;box-shadow:0 2px 10px rgba(0,0,0,.35);pointer-events:none"; (document.body || document.documentElement).appendChild(b); }
       b.style.background = P.brand; b.style.color = P.brandInk;
-      b.textContent = "🤖 مساعد التوظيف — " + text;
+      b.textContent = "مساعد التوظيف — " + text;
       let f = document.getElementById("ha-feed");
-      if (!f) { f = document.createElement("div"); f.id = "ha-feed"; f.setAttribute("role", "log"); f.style.cssText = "all:initial;position:fixed;left:12px;bottom:12px;width:390px;max-width:46vw;z-index:2147483647;background:rgba(8,28,22,.93);color:#e8fff5;font:500 12.5px/1.65 Tahoma,Arial,sans-serif;padding:8px 11px;border-radius:12px;direction:rtl;text-align:right;box-shadow:0 4px 18px rgba(0,0,0,.45);border:1px solid #1f8f6a;pointer-events:none"; (document.body || document.documentElement).appendChild(f); }
+      if (!f) { f = document.createElement("div"); f.id = "ha-feed"; f.setAttribute("role", "log"); f.style.cssText = "all:initial;position:fixed;left:12px;bottom:12px;width:390px;max-width:46vw;z-index:2147483647;background:rgba(8,28,22,.93);color:#e8fff5;font:500 12.5px/1.65 'IBM Plex Sans Arabic','Segoe UI',Tahoma,Arial,sans-serif;padding:10px 14px;border-radius:14px;direction:rtl;text-align:right;box-shadow:0 4px 18px rgba(0,0,0,.45);border:1px solid #1f8f6a;pointer-events:none"; (document.body || document.documentElement).appendChild(f); }
       Object.assign(f.style, { background: P.bg, color: P.ink, border: "1px solid " + P.line });
       f.replaceChildren();
-      const hd = document.createElement("div"); hd.style.cssText = "font-weight:700;margin-bottom:3px;color:" + P.brand; hd.textContent = "📋 وش قاعدين نسوي الحين"; f.appendChild(hd);
+      const hd = document.createElement("div"); hd.style.cssText = "font-weight:700;margin-bottom:3px;color:" + P.brand; hd.textContent = "وش قاعدين نسوي الحين"; f.appendChild(hd);
       const ls = (lines || []).slice(-7);
       ls.forEach((l, i) => { const d = document.createElement("div"); d.dataset.key = l.key || ""; d.style.cssText = "display:block;margin:1px 0;" + (i === ls.length - 1 ? "font-weight:700;color:" + P.ink : "opacity:.82"); d.textContent = l.t; f.appendChild(d); });
     } catch { /* */ }

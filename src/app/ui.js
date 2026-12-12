@@ -13,7 +13,13 @@
       else if (v === true) e.setAttribute(k, "");
       else e.setAttribute(k, v);
     }
-    for (const kid of kids.flat(9)) if (kid != null && kid !== false) e.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+    const plain = tag === "option" || tag === "textarea" || tag === "title";          // these can only hold text: the symbol is dropped, not drawn
+    for (const kid of kids.flat(9)) {
+      if (kid == null || kid === false) continue;
+      if (kid.nodeType) { e.append(kid); continue; }
+      const s = String(kid), parts = plain ? null : HA.icon?.split(s);
+      e.append(...(parts || [plain && HA.icon ? HA.icon.strip(s) : s]));
+    }
     return e;
   };
   const h = UI.h;
@@ -22,9 +28,15 @@
   /* the version that is REALLY running, in the corner of every page (dashboard + toolbar popup) from the first moment */
   { const put = () => { if (document.getElementById("verBadge")) return; let v = ""; try { v = HA.ext.runtime.getManifest().version; } catch { /* */ } if (!v) return; document.body.append(h("div", { id: "verBadge", dir: "ltr", title: "رقم إصدار الإضافة المشغّل الحين" }, "v" + v)); };
     if (document.body) put(); else document.addEventListener("DOMContentLoaded", put); }
-  UI.toast = (t, ms = 3200) => { const el = document.getElementById("toast"); el.textContent = t; el.classList.add("show"); clearTimeout(UI._t); UI._t = setTimeout(() => el.classList.remove("show"), ms); };
+  UI.toast = (t, ms = 3200) => { const el = document.getElementById("toast"); el.replaceChildren(...(HA.icon?.split(String(t)) || [String(t)])); el.classList.add("show"); clearTimeout(UI._t); UI._t = setTimeout(() => el.classList.remove("show"), ms); };
   UI.send = async (m) => { const r = await HA.ext.runtime.sendMessage(m); if (!r) throw new Error("الإضافة ما ردّت. أعد تحميلها."); if (!r.ok) throw new Error(r.error || "خطأ غير معروف"); return r; };
-  UI.busy = async (btn, fn) => { const t = btn.textContent; btn.disabled = true; try { return await fn(); } finally { btn.disabled = false; btn.textContent = t; } };
+  UI.busy = async (btn, fn) => {          // spinner while it works; the label (with its icon) comes back as it was
+    const kids = [...btn.childNodes]; btn.disabled = true; btn.classList.add("is-busy"); btn.prepend(HA.icon ? HA.icon("loader-circle", "spin") : "");
+    try { return await fn(); } finally { btn.disabled = false; btn.classList.remove("is-busy"); btn.replaceChildren(...kids); }
+  };
+  /* icons for elements written in the page HTML (nav): <button data-icon="search"> */
+  const iconizeStatic = () => document.querySelectorAll("[data-icon]").forEach((el) => { if (HA.icon && !el.querySelector(":scope > svg.ic")) el.prepend(HA.icon(el.dataset.icon)); });
+  document.readyState === "loading" ? document.addEventListener("DOMContentLoaded", iconizeStatic) : iconizeStatic();
   UI.field = (label, input, hint) => h("div", { class: "field" }, h("label", { class: "f" }, label), input, hint ? h("div", { class: "hint" }, hint) : null);
   /* the theme button (top bar): Automatic → Light → Dark; the same choice as Settings → المظهر واللغة */
   const THEME_AR = { auto: ["◐", "المظهر: تلقائي (حسب الجهاز)"], light: ["☀", "المظهر: فاتح"], dark: ["☾", "المظهر: داكن"] };
@@ -98,9 +110,11 @@
     const col = (c) => (c.score / c.max >= 0.75 ? "var(--good)" : c.score / c.max >= 0.5 ? "var(--gold)" : "var(--weak)");
     const ORD = { hi: 0, me: 1, lo: 2 };
     const tips = res.cats.flatMap((c) => c.tips || []).sort((a, b) => (ORD[a.p] ?? 3) - (ORD[b.p] ?? 3));
+    const li = (L) => h("ul", { class: "tips", style: "margin-top:8px" }, L.map((t) => h("li", { class: "p-" + (t.p || "lo") }, typeof t === "string" ? t : t.t)));
     return h("div", {},
       h("div", { class: "scorerow" }, UI.ring(res.total), h("div", { style: "flex:1;min-width:220px" }, res.cats.map((c) => h("div", { class: "bar" }, h("div", { class: "t" }, h("span", {}, c.key), h("span", { class: "muted" }, `${c.score}/${c.max}`)), h("div", { class: "track" }, h("div", { class: "fill", style: `width:${(c.score / c.max) * 100}%;background:${col(c)}` })))))),
-      tips.length ? h("ul", { class: "tips", style: "margin-top:14px" }, tips.map((t) => h("li", { class: "p-" + (t.p || "lo") }, typeof t === "string" ? t : t.t))) : h("p", { class: "ok" }, "سيرتك ممتازة من ناحية قراءة أنظمة التوظيف."));
+      tips.length ? h("div", {}, h("h3", { style: "margin:14px 0 0" }, "أهم التحسينات"), li(tips.slice(0, 3)),
+        tips.length > 3 ? h("details", { class: "how" }, h("summary", {}, `باقي الملاحظات (${tips.length - 3})`), li(tips.slice(3))) : null) : h("p", { class: "ok" }, "سيرتك ممتازة من ناحية قراءة أنظمة التوظيف."));
   };
   UI.fmtDate = (t) => (t ? new Date(t).toLocaleDateString("ar-SA-u-ca-gregory-nu-latn", { day: "numeric", month: "short" }) : "");
   UI.ago = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? "الآن" : m < 60 ? `قبل ${m} د` : m < 1440 ? `قبل ${Math.round(m / 60)} س` : `قبل ${Math.round(m / 1440)} يوم`; };
