@@ -35,6 +35,8 @@
 
 مفتوح المصدر برخصة **MIT** (ملف `LICENSE`). نرحب بالمساهمات: افتح Issue إذا لقيت مشكلة، أو Pull Request إذا عندك تحسين.
 
+**الواجهة:** أيقونات [Lucide](https://lucide.dev) (رخصة ISC، في `src/app/icons.js`)، ونظام التصميم (الألوان، الأزرار، الحقول، النوافذ) على طريقة [shadcn/ui](https://ui.shadcn.com) بـ CSS عادي بدون React، وحركات خفيفة بـ CSS فقط تتوقف مع إعداد «تقليل الحركة».
+
 **أفكار استفدنا منها (كلها برخصة MIT):** [browser-use](https://github.com/browser-use/browser-use) (حلقة الوكيل)، ATS Resume Checker لـ hugounoclaw (هيكل فحص السيرة)، [workday-autofill](https://github.com/HarshadLambate/workday-autofill) (طريقة Workday)، [application-autofill](https://github.com/nusyislam/application-autofill) (أسئلة الذكاء الاصطناعي)، [ai-job-search](https://github.com/ai-job-search-dev/ai-job-search) (فحص الإعلان قبل ما يقرأه الذكاء الاصطناعي).
 
 ## التطوير
