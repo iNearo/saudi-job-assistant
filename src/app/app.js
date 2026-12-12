@@ -1393,7 +1393,7 @@
     document.getElementById("shell").classList.toggle("wide", wide);
     const wideBtn = h("button", { class: "btn sm", id: "wideToggle", type: "button", "aria-pressed": String(wide), title: wide ? "رجّع اللوحة عمود جنب الوظائف" : "اعرض اللوحة بالعرض فوق الوظائف — كل التفاصيل ظاهرة بدون التفاف", onclick: async () => { S.settings.ui.wide = !wide; await saveSettings(); drawSide(); } }, wide ? "↕ عرض جانبي" : "↔ عرض بالعرض");
     const inboxEl = await inboxCard().catch(() => null);
-    $side.replaceChildren(h("div", { class: "row space side-bar" }, h("span", { class: "hint", style: "margin:0" }, "لوحة التحكم"), wideBtn), prof, ...(inboxEl ? [inboxEl] : []), h("div", { class: "card acct-card" },
+    $side.replaceChildren(h("div", { class: "row space side-bar" }, h("span"), wideBtn), prof, ...(inboxEl ? [inboxEl] : []), h("div", { class: "card acct-card" },
       h("div", { class: "row space" }, h("h2", {}, "حساباتي"), h("span", { class: "tag " + (ready === need.length ? "good" : ready ? "maybe" : "weak") }, `${ready} من ${need.length} جاهز`)),
       h("div", { class: "sumbar", "aria-hidden": "true" }, need.map((a) => h("i", { class: en[a.id] && stateOf(a) === "on" ? "ok" : "" }))),
       h("div", { class: "row acct-bar", id: "acctChecks" }, tgl,
@@ -1434,7 +1434,7 @@
       const pct = st?.plan?.length ? Math.round(((st.phase === "search" ? st.idx : st.plan.length) / st.plan.length) * (st.phase === "enrich" ? 85 : 80) + (st.phase === "enrich" && st.enrich?.length ? (st.eidx / st.enrich.length) * 15 : 0)) : 0;
       const head = h("div", { class: "row space" }, h("div", {}, h("h2", { style: "margin:0" }, "الوظائف"), !run ? h("div", { class: "hint" }, st ? "آخر بحث: " + (st.msg || "") + (st.finishedAt ? " • " + UI.ago(st.finishedAt) : "") : "اضغط «▶ ابدأ» — نبحث في المواقع اللي اخترتها ونرتّب النتائج لك.") : null));
       const errs = st?.errors?.length ? h("ul", { class: "hint err", style: "margin:10px 0 0;padding:0 18px" }, [...new Set(st.errors)].slice(-4).map((x) => h("li", {}, x))) : null;
-      if (!run) return prog.replaceChildren(h("div", { class: "card" }, head, errs));
+      if (!run) return prog.replaceChildren(h("div", { class: "sec-h" }, head, errs));          // idle: a plain section title, not another card
       const bySite = {}; (st.plan || []).forEach((p, i) => { const k = p.platform || "?"; (bySite[k] ||= { n: 0, done: 0 }).n++; if (st.phase !== "search" || i < st.idx) bySite[k].done++; });
       const rows = Object.entries(bySite).map(([k, v]) => [PNAME[k] || k, (st.blocked || []).includes(k) ? "يحتاج تسجيل دخولك" : v.done >= v.n ? "✓ خلصنا" : st.site === k ? `${v.done + 1} من ${v.n} بحث — الحين` : v.done ? `${v.done} من ${v.n}` : "بالانتظار", ""]);
       const sub = st.phase === "enrich" && st.enrich?.length ? `نقرأ تفاصيل أفضل الوظائف: ${Math.min(st.eidx + 1, st.enrich.length)} من ${st.enrich.length}` : `بحث ${Math.min(st.idx + 1, st.plan?.length || 0)} من ${st.plan?.length || 0} • ${st.msg || ""} • ${st.found || 0} وظيفة جديدة حتى الآن`;
