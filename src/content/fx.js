@@ -26,6 +26,8 @@
   @keyframes rp{from{transform:scale(.4);opacity:.95}to{transform:scale(5.5);opacity:0}}
   .panel{position:fixed;inset-inline:0;inset-block-end:18px;margin-inline:auto;width:min(540px,calc(100vw - 20px));pointer-events:auto;direction:rtl;text-align:right;
     font:14px/1.65 system-ui,'Segoe UI',Tahoma,sans-serif;color:#f8fafc;background:#0f172a;border:1px solid #334155;border-radius:16px;padding:12px 14px;box-shadow:0 12px 40px rgba(0,0,0,.45)}
+  .panel.up{inset-block-end:auto;inset-block-start:18px}
+  @media (min-width:900px){.panel{margin:0;left:auto;right:18px}}          /* wide screens: right side, so it never sits on the run log in the left corner */
   .hd{display:flex;align-items:center;gap:10px}
   .dot{width:10px;height:10px;border-radius:50%;background:#f59e0b;box-shadow:0 0 0 0 rgba(245,158,11,.7);animation:ping 1.4s infinite;flex:none}
   .dot.idle{animation:none;background:#64748b}.dot.ok{animation:none;background:#10b981}.dot.bad{animation:none;background:#f43f5e}
@@ -79,6 +81,7 @@
         if (!el.isConnected) return;
         const r = el.getBoundingClientRect();
         Object.assign(hlEl.style, { left: r.left - 3 + "px", top: r.top - 3 + "px", width: r.width + 6 + "px", height: r.height + 6 + "px" });
+        { const p = root.querySelector(".panel"); if (p) p.classList.toggle("up", r.bottom > innerHeight - (p.getBoundingClientRect().height + 36)); }          // never cover the field being filled: the panel moves to the top while the field is in its zone
         hlRaf = requestAnimationFrame(place);
       };
       place(); hlEl.classList.add("on");

@@ -20,7 +20,7 @@
     const ctl = run
       ? h("button", { class: "btn danger", id: "popStop", style: "width:100%", onclick: async (e) => { await UI.busy(e.target, async () => { try { await send({ type: "auto:stop" }); await send({ type: "apply:stop" }); await send({ type: "outreach:stop" }); } catch (er) { UI.toast(er.message, 5000); } }); draw(); } }, "⏸ إيقاف الكل")
       : h("div", { class: "pbtns", style: "display:grid;gap:8px" },
-        h("button", { class: "btn p", id: "popAll", style: "font-size:16px;padding:12px", onclick: () => open("start") }, "🤖 الأتمتة الكاملة (كل شي)"),
+        h("button", { class: "btn p", id: "popAll", style: "font-size:16px;padding:12px", onclick: () => open("start") }, "▶ ابدأ (بحث + تقديم)"),
         h("button", { class: "btn", id: "popAuto", onclick: () => open("detailed") }, `🎛 الأتمتة التفصيلية${nSel ? ` (${nSel})` : ""}`));
     root.replaceChildren(
       h("div", { class: "card prof", id: "popProf" },
@@ -31,6 +31,7 @@
         h("div", { class: "kpis" }, h("div", {}, h("b", {}, String(st.today)), h("span", {}, "اليوم")), h("div", {}, h("b", {}, String(st.total)), h("span", {}, "الإجمالي")), h("div", {}, h("b", {}, String(d.cap)), h("span", {}, "الحد اليومي"))),
         !d.ready ? h("div", { class: "warn", style: "margin-top:8px" }, "بياناتك ناقصة (الاسم أو السيرة أو الهدف) — أكملها من البرنامج.") : null,
         d.aiReady ? null : h("div", { class: "hint", id: "popAiHint", style: "margin-top:8px;background:var(--maybe-bg);color:var(--maybe);padding:8px 10px;border-radius:12px" }, "🤖 الوكيل الذكي غير جاهز — يكمّل التقديم المتعثّر (LinkedIn، مواقع الجهات). أضف مفتاح Claude من ", h("a", { href: "#", id: "popAiSet", onclick: (e) => { e.preventDefault(); open("settings"); } }, "الإعدادات"), "."),
+        ap?.running && ap.queue?.length ? h("div", { class: "runcard pop-run", id: "popRun" }, h("b", {}, `📨 التقديم: ${Math.min((ap.idx || 0) + 1, ap.queue.length)} من ${ap.queue.length}${ap.dryRun ? " — اختبار" : ""}`), h("div", { class: "prog", style: "margin:6px 0" }, h("i", { style: `width:${Math.max(2, Math.round(((ap.idx || 0) / ap.queue.length) * 100))}%` })), (() => { const m = Object.values(ap.lanes || {}).find((x) => /فاصل/.test(x)) || ap.msg; return m ? h("div", { class: "hint", style: "margin:0" }, "⏱ " + String(m).slice(0, 90)) : null; })()) : null,
         h("div", { style: "margin-top:8px" }, card), ctl,
         d.review ? h("button", { class: "btn", style: "width:100%;margin-top:8px", onclick: () => send({ type: "review:open" }) }, `✉ مراجعة ${d.review} رسالة قبل الإرسال`) : null),
       h("div", { class: "card", id: "popAccts" },

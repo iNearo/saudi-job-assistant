@@ -76,6 +76,8 @@
     return box;
   };
   UI.chip = (label, on, onToggle) => { const b = h("button", { type: "button", class: "chip", "aria-pressed": String(!!on) }, label); b.addEventListener("click", () => { const v = b.getAttribute("aria-pressed") !== "true"; b.setAttribute("aria-pressed", String(v)); onToggle(v); }); return b; };
+  /* one empty state everywhere: an icon, one title, one line, at most one button */
+  UI.empty = (icon, title, line, btn) => h("div", { class: "card empty" }, h("div", { class: "empty-ic", "aria-hidden": "true" }, icon), h("b", {}, title), line ? h("p", {}, line) : null, btn || null);
   UI.modal = (title, body) => {
     const root = document.getElementById("modal-root");
     const close = () => { root.replaceChildren(); document.removeEventListener("keydown", esc); };
