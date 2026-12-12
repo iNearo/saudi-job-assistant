@@ -120,25 +120,29 @@
   /* the pages the automation opens: in front (the person sees each page — and a hidden tab is slowed down by the browser, which made LinkedIn half-work),
      with a green bar on top saying what is happening there. «auto.showTabs: false» keeps them in the background. With «دفعة وحدة» (all lanes at once) the
      application tabs stay in the background (several can't be in front together). */
+  const themeArgs = async () => [await HA.theme.mode().catch(() => "auto"), HA.theme.pal(false), HA.theme.pal(true)];
   const BANNER = new Map();          // tabId → { text, lines: [{t, key}] }
   /* the green bar on top (what the page is for) + a live feed card at the bottom (what we just did / noticed). Runs INSIDE the page: no outside references. */
-  function paintBanner(text, lines) {
+  function paintBanner(text, lines, mode, PL, PD) {
     try {
+      const P = (mode === "dark" || (mode !== "light" && matchMedia("(prefers-color-scheme: dark)").matches) ? PD : PL) || { bg: "#081c16", ink: "#e8fff5", line: "#1d3a31", brand: "#0b6b4f", brandInk: "#fff", good: "#7ff0c4" };
       let b = document.getElementById("ha-auto-banner");
       if (!b) { b = document.createElement("div"); b.id = "ha-auto-banner"; b.setAttribute("role", "status"); b.style.cssText = "all:initial;position:fixed;top:0;left:0;right:0;z-index:2147483647;background:#0b6b4f;color:#fff;font:600 14px/1.6 Tahoma,Arial,sans-serif;padding:7px 14px;direction:rtl;text-align:right;box-shadow:0 2px 10px rgba(0,0,0,.35);pointer-events:none"; (document.body || document.documentElement).appendChild(b); }
+      b.style.background = P.brand; b.style.color = P.brandInk;
       b.textContent = "🤖 مساعد التوظيف — " + text;
       let f = document.getElementById("ha-feed");
       if (!f) { f = document.createElement("div"); f.id = "ha-feed"; f.setAttribute("role", "log"); f.style.cssText = "all:initial;position:fixed;left:12px;bottom:12px;width:390px;max-width:46vw;z-index:2147483647;background:rgba(8,28,22,.93);color:#e8fff5;font:500 12.5px/1.65 Tahoma,Arial,sans-serif;padding:8px 11px;border-radius:12px;direction:rtl;text-align:right;box-shadow:0 4px 18px rgba(0,0,0,.45);border:1px solid #1f8f6a;pointer-events:none"; (document.body || document.documentElement).appendChild(f); }
+      Object.assign(f.style, { background: P.bg, color: P.ink, border: "1px solid " + P.line });
       f.replaceChildren();
-      const hd = document.createElement("div"); hd.style.cssText = "font-weight:700;color:#7ff0c4;margin-bottom:3px"; hd.textContent = "📋 وش قاعدين نسوي الحين"; f.appendChild(hd);
+      const hd = document.createElement("div"); hd.style.cssText = "font-weight:700;margin-bottom:3px;color:" + P.brand; hd.textContent = "📋 وش قاعدين نسوي الحين"; f.appendChild(hd);
       const ls = (lines || []).slice(-7);
-      ls.forEach((l, i) => { const d = document.createElement("div"); d.dataset.key = l.key || ""; d.style.cssText = "display:block;margin:1px 0;" + (i === ls.length - 1 ? "font-weight:700;color:#fff" : "opacity:.82"); d.textContent = l.t; f.appendChild(d); });
+      ls.forEach((l, i) => { const d = document.createElement("div"); d.dataset.key = l.key || ""; d.style.cssText = "display:block;margin:1px 0;" + (i === ls.length - 1 ? "font-weight:700;color:" + P.ink : "opacity:.82"); d.textContent = l.t; f.appendChild(d); });
     } catch { /* */ }
   }
   const banner = async (tabId, text) => {
     if (!tabId) return;
     if (text) BANNER.set(tabId, { text, lines: BANNER.get(tabId)?.lines || [] }); else { BANNER.delete(tabId); return; }
-    try { const st = BANNER.get(tabId); await ext.scripting.executeScript({ target: { tabId }, func: paintBanner, args: [st.text, st.lines] }); } catch { /* no access (a company site without the «all sites» permission) */ }
+    try { const st = BANNER.get(tabId); await ext.scripting.executeScript({ target: { tabId }, func: paintBanner, args: [st.text, st.lines, ...(await themeArgs())] }); } catch { /* no access (a company site without the «all sites» permission) */ }
   };
   /* one line on the live card of a work page: «📥 قرأنا 25 وظيفة» … a line with the same key replaces the previous one instead of piling up */
   const feed = async (tabId, line, key = "") => {
@@ -147,7 +151,7 @@
     const l = { t: `${hh}  ${String(line).slice(0, 110)}`, key };
     if (key && st.lines.length && st.lines[st.lines.length - 1].key === key) st.lines[st.lines.length - 1] = l; else st.lines.push(l);
     if (st.lines.length > 12) st.lines.shift();
-    try { await ext.scripting.executeScript({ target: { tabId }, func: paintBanner, args: [st.text, st.lines] }); } catch { /* */ }
+    try { await ext.scripting.executeScript({ target: { tabId }, func: paintBanner, args: [st.text, st.lines, ...(await themeArgs())] }); } catch { /* */ }
   };
   ext.tabs.onUpdated.addListener((tabId, ch) => { if (ch.status === "complete" && BANNER.has(tabId)) { const st = BANNER.get(tabId); banner(tabId, st.text); } });
   ext.tabs.onRemoved.addListener((tabId) => BANNER.delete(tabId));
@@ -429,20 +433,16 @@
   async function openReview() {
     for (const it of await getQ()) await HA.popups.enqueue({ kind: "review", key: "review:" + it.id, url: APP() + "#review/" + it.id, w: 700, h: 880 });
   }
-  async function note(id, title, message, sticky) {
-    try {
-      if (!ext.notifications) return;
-      const o = { type: "basic", iconUrl: ext.runtime.getURL("icons/icon128.png"), title, message, priority: 2 };
-      try { await ext.notifications.create(id, sticky ? { ...o, requireInteraction: true } : o); } catch { await ext.notifications.create(id, o); }
-    } catch { /* notifications unavailable */ }
-  }
+  /* every notification goes through HA.notify (lib/notify.js): kept in the 🔔 list, the person's types / quiet hours / grouping respected */
+  const note = (id, title, message, sticky, opts) => HA.notify(id, title, message, sticky, opts).catch(() => {});
   async function refreshBadge() {
     try {
       const [onb, q, upd] = [await HA.store.get("onboarded", false), await getQ(), await HA.store.get("updateInfo", null)];
       const set = (text, color, title) => { ext.action.setBadgeText({ text }); if (text) ext.action.setBadgeBackgroundColor({ color }); ext.action.setTitle({ title }); };
       HA.pulse?.set(!onb || q.length > 0);
-      const ib = await inboxUnseen().catch(() => []);
+      const ib = await inboxUnseen().catch(() => []), un = (await HA.notify.unread().catch(() => [])).filter((n) => n.type === "wait" || n.type === "pause");
       if (!onb) set("!", "#d97706", "مساعد التوظيف — أكمل الإعداد");
+      else if (un.length) set("!" + un.length, "#d97706", `مساعد التوظيف — ${un.length} خطوة تنتظرك (افتح 🔔 في لوحة التحكم)`);      // also when desktop notifications are blocked
       else if (ib.length) set("★" + ib.length, "#c2410c", `مساعد التوظيف — ${ib.length} رد مهم (مقابلة/عرض/رسالة) ينتظرك`);
       else if (q.length) set(String(q.length), "#2563eb", `مساعد التوظيف — ${q.length} رسالة تنتظر مراجعتك`);
       else if (upd?.newer && upd.latest && HA.update.compareVersions(upd.latest, ext.runtime.getManifest().version) > 0) set("↑", "#0f6b4f", `مساعد التوظيف — تحديث ${upd.latest} متاح (الإعدادات ← تحديث البرنامج)`);
@@ -454,8 +454,17 @@
     if (d.reason === "install") await note("ha-welcome", "مساعد التوظيف جاهز 👋", "أكمل الإعداد من الصفحة اللي انفتحت. وثبّت الأيقونة 📌 من قائمة الإضافات (🧩) عشان تنتبه لتنبيهاتها.", true);
   });
   refreshBadge();
-  ext.storage.onChanged.addListener((c, area) => { if (area === "local" && (c.onboarded || c.reviewQ || c.updateInfo)) refreshBadge(); });
-  if (ext.notifications?.onClicked) ext.notifications.onClicked.addListener(async (id) => { ext.notifications.clear(id); if (id === "ha-review") await openReview(); else await openApp(id === "ha-welcome" ? "welcome" : id === "ha-update" ? "settings" : id === "ha-inbox" ? "apps" : ""); });
+  ext.storage.onChanged.addListener((c, area) => { if (area === "local" && (c.onboarded || c.reviewQ || c.updateInfo || c.notices)) refreshBadge(); });
+  /* a click opens the exact place: the waiting tab (sign-in, paused before submit), the review pop-ups, or the dashboard view of that notice */
+  async function openNotice(n) {
+    if (!n) return openApp("");
+    await HA.notify.markRead([n.id]).catch(() => {});
+    if (n.nid === "ha-welcome") return openApp("welcome");
+    if (n.target === "review") return openReview();
+    if (n.tabId != null) { try { const t = await ext.tabs.update(n.tabId, { active: true }); if (t?.windowId != null) await ext.windows?.update?.(t.windowId, { focused: true }); return; } catch { /* the tab is gone: open the list instead */ } }
+    return openApp(n.target || "");
+  }
+  if (ext.notifications?.onClicked) ext.notifications.onClicked.addListener(async (id) => { ext.notifications.clear(id); await openNotice(await HA.notify.byNid(id)); });
 
   /* ---------- the inbox watcher: replies / interviews / offers / recruiter messages → a badge, a notification and (if allowed) a Gmail star ---------- */
   const INBOX_AR = { interview: "📅 مقابلة", offer: "🎉 عرض وظيفي", message: "💬 رسالة", replied: "↩ رد", rejected: "✖ اعتذار" };
@@ -634,6 +643,8 @@
       const cur = await HA.store.get("applyState", null);
       if (cur?.running) {
         const ok = Object.values(cur.results || {}).filter((r) => r === "submitted" || r === "already").length;
+        { const r = Object.values(cur.results || {}), bad = r.filter((x) => x === "failed").length, wait = r.filter((x) => x === "needs_user" || x === "dry_run").length;
+          note("ha-run-done", "انتهى التشغيل", `${ok} طلب مُرسل • ${wait} ينتظرك • ${bad} ما نجح`, false, { type: "done", target: "apps" }); }
         await setApply({ running: false, waits: {}, waiting: null, msg: why.includes("cap") ? `وصلنا الحد اليومي لـ ${(cur.capped || []).map((k) => (k === "gmail" ? "Gmail" : PNAME[k] || k)).join("، ") || "موقع"} — ${ok} طلب مرسل. الباقي يكمل بكرة.` : `انتهينا — ${ok} طلب مرسل` });
       }
     } finally { clearInterval(ka); applying = false; await ext.alarms.clear("ha-watch").catch(() => {});
@@ -793,7 +804,7 @@
       } });
     } catch { /* */ }
     HA.pulse?.burst(6000);
-    HA.notify?.("ha-dry-pause", "Dry-Run: وقفنا قبل الإرسال", `${String(job.title || "").slice(0, 60)} — زر «${String(res.finalLabel || "الإرسال").slice(0, 30)}» مظلل وما انضغط. الصفحة مفتوحة لمراجعتك.`, true);
+    HA.notify?.("ha-dry-pause", "وقفنا قبل الإرسال النهائي", `${String(job.title || "").slice(0, 60)} — زر «${String(res.finalLabel || "الإرسال").slice(0, 30)}» مظلل وما انضغط. اضغطه بنفسك إذا الطلب صحيح.`, true, { tabId });
     try { const t = await ext.tabs.update(tabId, { active: true }); if (t?.windowId != null) await ext.windows?.update?.(t.windowId, { focused: true }); } catch { /* */ }
   }
   async function externalLane(job, url, st) {
@@ -919,6 +930,8 @@
     if (res.status === "closed") patch.reason = "closed";
     await setApp(job.id, patch, status === "applied" ? (res.status === "already" ? "مقدّم مسبقاً" : "قدّم الإضافة نيابة عنك") : res.reason || "");
     HA.log("apply", { job: job.title.slice(0, 40), src: job.source, status: res.status, reason: res.reason || "" });
+    if (status === "applied" && res.status !== "already") note("ha-result-" + job.id, "✔ تم التقديم", `${String(job.title || "").slice(0, 60)}${job.company ? " — " + String(job.company).slice(0, 40) : ""} (${PNAME[job.source] || job.source || ""})`, false, { type: "result" });
+    else if (status === "failed") note("ha-result-" + job.id, "✖ ما تم التقديم", `${String(job.title || "").slice(0, 50)} — ${String(res.reason || "سبب غير معروف").slice(0, 90)}`, false, { type: "result" });
     HA.devlog.apply(res.status === "failed" ? "error" : res.status === "needs_user" ? "warn" : "info", `result: ${res.status}${res.reason ? " — " + res.reason : ""}${res.ms ? ` [PERF] ${Math.round(res.ms / 1000)} s on ${res.site || job.source}` : ""}`, { url: job.url, job: job.title, did: { status: res.status, via: res.via || "site", site: res.site || job.source, answers: (res.answers || []).slice(0, 30).map((x) => HA.devlog.pair(x.q, x.a)) } });
     /* the run log says what REALLY happened to each job — never «applied» unless it was */
     try { const au = HA.auto?.note && (await HA.store.get("autoState", null)); if (au?.running) { const t = String(job.title || "").slice(0, 38), w = status === "applied" ? (res.status === "already" ? "مقدّم مسبقاً" : "✔ تم التقديم") : status === "dry_run" ? "تجربة (وقفنا قبل الإرسال)" : status === "needs_user" ? "✋ ما تم — " + (res.reason || "يحتاجك") : "✗ ما تم — " + (res.reason || "فشل"); await HA.auto.note(`${t}: ${w}`); } } catch { /* */ }

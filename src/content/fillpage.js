@@ -5,6 +5,7 @@
   const HA = g.HA;
   if (!HA?.autofill || g.__haFillBusy) return;
   g.__haFillBusy = true;
+  const P = HA.theme ? HA.theme.pal(await HA.theme.isDark().catch(() => false)) : null;          // Light / Dark / Automatic
   const toast = (text, ok) => {
     try {
       document.getElementById("ha-fillpage-toast")?.remove();
@@ -13,7 +14,7 @@
       const root = host.attachShadow({ mode: "open" });
       const box = document.createElement("div");
       box.setAttribute("dir", "rtl"); box.setAttribute("role", "status");
-      box.style.cssText = `font:14px/1.6 system-ui,'Segoe UI',Tahoma,sans-serif;max-width:340px;padding:12px 14px;border-radius:12px;color:#fff;background:${ok ? "#0b6b4a" : "#7a2a2a"};box-shadow:0 6px 24px rgba(0,0,0,.35)`;
+      box.style.cssText = `font:14px/1.6 system-ui,'Segoe UI',Tahoma,sans-serif;max-width:340px;padding:12px 14px;border-radius:12px;color:${P ? (ok ? P.good : P.weak) : "#fff"};background:${P ? (ok ? P.goodBg : P.weakBg) : ok ? "#0b6b4a" : "#7a2a2a"};border:1px solid ${P ? P.line : "transparent"};box-shadow:0 6px 24px rgba(0,0,0,.25)`;
       box.textContent = text; root.append(box); document.documentElement.append(host);
       setTimeout(() => host.remove(), 9000);
     } catch { /* */ }

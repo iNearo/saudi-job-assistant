@@ -91,6 +91,7 @@
     "scripts": [
       "lib/util.js",
       "lib/devlog.js",
+      "lib/notify.js",
       "lib/guard.js",
       "lib/atshints.js",
       "lib/listing.js",

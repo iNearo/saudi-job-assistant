@@ -41,6 +41,12 @@
   button.stop{border-color:#7f1d1d;background:#450a0a;color:#fecaca;padding:3px 10px;font-size:12px}
   input{width:100%;margin-top:10px;padding:7px 10px;border-radius:10px;border:1px solid #475569;background:#0b1220;color:#f8fafc}
   @media (prefers-reduced-motion:reduce){.frame,.glow,.dot,.rp{animation:none}.frame{background-size:100% 100%}}
+  :host(.lt) .panel{color:#14201c;background:#fff;border-color:#cdd8d3;box-shadow:0 12px 40px rgba(0,0,0,.18)}
+  :host(.lt) .sub{color:#5a6a64}
+  :host(.lt) button{border-color:#cdd8d3;background:#f8faf9;color:#14201c}:host(.lt) button:hover{background:#eef3f1}
+  :host(.lt) button.p{background:#f59e0b;border-color:#d97706;color:#1f1300}:host(.lt) button.p:hover{background:#fbbf24}
+  :host(.lt) button.stop{border-color:#f3b4a8;background:#fbdcd6;color:#9a2a18}
+  :host(.lt) input{border-color:#cdd8d3;background:#fff;color:#14201c}
   `;
   function ensure() {
     if (host?.isConnected) return;
@@ -53,7 +59,11 @@
     hlEl = document.createElement("div"); hlEl.className = "hl";
     root.append(glow, frameEl, hlEl);
     (document.documentElement || document.body).append(host);
+    themeNow();
   }
+  /* Light / Dark / Automatic (Settings → المظهر واللغة); without the setting the panel stays dark as before */
+  const themeNow = () => { try { HA.theme?.isDark().then((d) => host?.classList.toggle("lt", !d)).catch(() => {}); } catch { /* */ } };
+  try { ext.storage.onChanged.addListener((c, area) => { if (area === "local" && c.settings) themeNow(); }); } catch { /* */ }
   const mk = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   const send = (m) => { try { return ext.runtime.sendMessage(m).catch(() => {}); } catch { return Promise.resolve(); } };
 

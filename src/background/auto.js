@@ -21,14 +21,6 @@
   const alive = async (id) => { const s = await get(); return !!s && s.running && s.id === id; };
   const core = () => HA.core;
 
-  /* a desktop notification (never blocks anything; no notifications = nothing happens) */
-  HA.notify = HA.notify || (async (id, title, message, sticky) => {
-    try {
-      if (!ext.notifications) return;
-      const o = { type: "basic", iconUrl: ext.runtime.getURL("icons/icon128.png"), title, message, priority: 2 };
-      try { await ext.notifications.create(id, sticky ? { ...o, requireInteraction: true } : o); } catch { await ext.notifications.create(id, o); }
-    } catch { /* notifications unavailable */ }
-  });
 
   const cfgOf = (s) => ({ consent: false, dryRun: false, liRisk: false, countdown: 5, widen: true, runMode: "hands", control: "script", ...(s.settings?.auto || {}) });
 

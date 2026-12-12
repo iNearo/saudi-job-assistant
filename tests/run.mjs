@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 const require = createRequire(import.meta.url);
 const src = new URL('../src/', import.meta.url);
 globalThis.chrome = { storage: { local: { get: async () => ({}), set: async () => {} } }, runtime: { getURL: (x) => x, getManifest: () => ({ version: '0' }) } };
-for (const f of ['lib/util.js', 'lib/devlog.js', 'lib/guard.js', 'lib/atshints.js', 'lib/ats.js', 'lib/places.js', 'lib/tracks.js', 'lib/plan.js']) require(fileURLToPath(new URL(f, src)));
+for (const f of ['lib/util.js', 'lib/devlog.js', 'lib/notify.js', 'lib/guard.js', 'lib/atshints.js', 'lib/ats.js', 'lib/places.js', 'lib/tracks.js', 'lib/plan.js']) require(fileURLToPath(new URL(f, src)));
 const HA = globalThis.HA;
 let n = 0; const t = (name, fn) => { try { fn(); n++; } catch (e) { console.error('FAIL', name); throw e; } };
 
@@ -49,6 +49,47 @@ t('devlog pair hides answer to a sensitive question', () => { assert.equal(HA.de
 t('devlog keeps phone numbers', () => assert.equal(HA.devlog.clean('0551234567'), '0551234567'));
 t('self-heal on by default', () => { assert.equal(HA.devlog.healOf({}), true); assert.equal(HA.devlog.healOf({ dev: { selfHeal: false } }), false); assert.equal(HA.devlog.MAX, 300); });
 t('dry-run on by default', () => { assert.equal(HA.devlog.dryOf({}), true); assert.equal(HA.devlog.dryOf({ dev: { dryRun: false } }), false); });
+// the colours of the panels drawn on job sites (HA.theme.pal) are readable in both themes too
+for (const dark of [false, true]) {
+  const p = HA.theme.pal(dark), lum = (hex) => [1, 3, 5].map((k) => parseInt(hex.slice(k, k + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)).reduce((a, c, k) => a + c * [0.2126, 0.7152, 0.0722][k], 0);
+  const cr = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  for (const [a, b] of [['ink', 'bg'], ['mute', 'bg'], ['good', 'goodBg'], ['maybe', 'maybeBg'], ['weak', 'weakBg'], ['brandInk', 'brand'], ['brand', 'bg']])
+    t(`on-page contrast ${dark ? 'dark' : 'light'}: ${a} on ${b}`, () => assert.ok(cr(p[a], p[b]) >= 4.5, `${cr(p[a], p[b]).toFixed(2)} < 4.5`));
+}
+// notifications: defaults on, quiet hours across midnight, every old id has a type and a place to open, no sensitive values
+t('notifications: defaults, quiet hours, types', () => {
+  const N = HA.notify, c = N.cfgOf({});
+  assert.equal(c.on, true); assert.equal(c.group, true); assert.equal(c.quiet.on, false);
+  for (const ty of N.TYPES) assert.equal(c.types[ty.id], true, ty.id);
+  assert.equal(N.cfgOf({ notify: { types: { result: false } } }).types.result, false);
+  assert.equal(N.cfgOf({ notify: { types: { result: false } } }).types.reply, true);
+  const at = (h, m) => new Date(2026, 0, 1, h, m);
+  const q = { on: true, from: '23:00', to: '07:00' };
+  assert.equal(N.inQuiet(q, at(23, 30)), true); assert.equal(N.inQuiet(q, at(3, 0)), true); assert.equal(N.inQuiet(q, at(7, 0)), false); assert.equal(N.inQuiet(q, at(12, 0)), false);
+  assert.equal(N.inQuiet({ on: true, from: '13:00', to: '14:00' }, at(13, 30)), true);
+  assert.equal(N.inQuiet({ ...q, on: false }, at(23, 30)), false);
+  const want = { 'ha-login-linkedin': 'wait', 'ha-agent-wait': 'wait', 'ha-dry-pause': 'pause', 'ha-result-x': 'result', 'ha-run-done': 'done', 'ha-auto-done': 'done', 'ha-inbox': 'reply', 'ha-review': 'review', 'ha-update': 'update', 'ha-auto-fb': 'info', 'ha-welcome': 'info' };
+  for (const [id, ty] of Object.entries(want)) { assert.equal(N.typeOf(id), ty, id); assert.ok(N.TARGET[ty], ty + ' has a place to open'); }
+});
+t('notifications never keep a code or an ID number', async () => {
+  const saved = {}; const old = HA.store; HA.store = { get: async (k, d) => (k in saved ? saved[k] : d), set: async (k, v) => { saved[k] = v; }, patch: async (k, fn, d) => { saved[k] = fn(k in saved ? saved[k] : d); } };
+  try {
+    await HA.notify('ha-agent-wait', 'needs you', 'your verification code is 482913, iqama 2123456789');
+    const n = saved.notices[0]; assert.equal(n.type, 'wait'); assert.equal(n.read, false);
+    assert.ok(!/482913|2123456789/.test(n.message), n.message);
+  } finally { HA.store = old; }
+});
+// colours: every text / background pair the pages use stays readable (WCAG AA 4.5:1) in the light AND the dark theme
+{
+  const css = await readFile(new URL('app/app.css', src), 'utf8');
+  const vars = (blk) => Object.fromEntries([...blk.matchAll(/--([a-z0-9-]+):(#[0-9a-f]{3,6})/gi)].map((m) => [m[1], m[2]]));
+  const li = css.indexOf(':root{'), di = css.indexOf(':root[data-theme=dark]{--');
+  const light = vars(css.slice(li, css.indexOf('}', li))), dark = { ...light, ...vars(css.slice(di, css.indexOf('}', di))) };
+  const lum = (hex) => { let x = hex.slice(1); if (x.length === 3) x = [...x].map((c) => c + c).join(''); return [0, 2, 4].map((k) => parseInt(x.slice(k, k + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)).reduce((a, c, k) => a + c * [0.2126, 0.7152, 0.0722][k], 0); };
+  const cr = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  for (const [name, p] of [['light', light], ['dark', dark]]) for (const [a, b] of [['ink', 'bg'], ['ink', 'card'], ['ink2', 'card'], ['mute', 'card'], ['mute', 'bg'], ['good', 'good-bg'], ['maybe', 'maybe-bg'], ['weak', 'weak-bg'], ['info', 'info-bg'], ['brand-ink', 'brand'], ['brand', 'card'], ['brand', 'brand-soft']])
+    t(`contrast ${name}: ${a} on ${b}`, () => assert.ok(cr(p[a], p[b]) >= 4.5, `${cr(p[a], p[b]).toFixed(2)} < 4.5`));
+}
 t('test mode off by default, and always a dry run', () => { assert.equal(HA.devlog.testOf({}), false); assert.equal(HA.devlog.dryOf({ dev: { dryRun: false, testAny: true } }), true); assert.equal(HA.devlog.dryOf({ dev: { dryRun: false } }), false); });
 t('test mode queues filtered-out jobs and says why', () => {
   const jobs = { a: { id: 'a', title: 'Accountant', url: 'u1', source: 'bayt', score: 8, goalOk: true, locOk: true }, b: { id: 'b', title: 'Welder', url: 'u2', source: 'bayt', score: 6, goalOk: false, locOk: true } };

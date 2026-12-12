@@ -42,6 +42,9 @@
   const host = document.createElement("div");
   host.id = "ha-host"; host.style.cssText = "all:initial;position:fixed;z-index:2147483646;bottom:18px;left:18px;";
   const root = host.attachShadow({ mode: "open" });
+  /* Light / Dark / Automatic (Settings → المظهر واللغة) */
+  const themeNow = () => HA.theme?.isDark().then((d) => host.classList.toggle("dk", d)).catch(() => {});
+  themeNow(); try { HA.ext.storage.onChanged.addListener((c, area) => { if (area === "local" && c.settings) themeNow(); }); } catch { /* */ }
   root.innerHTML = `
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap">
   <style>
@@ -63,7 +66,7 @@
     button.b:disabled{opacity:.5;cursor:wait}
     .note{font-size:12.5px;color:#5b6b66;margin-top:8px}
     .ok{color:#0a6a43}.err{color:#9a2a18}
-    @media (prefers-color-scheme:dark){.panel{background:#18201d;color:#eaf1ee;border-color:#2c3a35}.sub,.note{color:#9fb1aa}ul{color:#c7d6d0}button.b{background:#202b27;color:#eaf1ee;border-color:#34443e}}
+    :host(.dk) .panel{background:#18201d;color:#eaf1ee;border-color:#2c3a35}:host(.dk) .sub,:host(.dk) .note{color:#9fb1aa}:host(.dk) ul{color:#c7d6d0}:host(.dk) button.b{background:#202b27;color:#eaf1ee;border-color:#34443e}
   </style>
   <button class="fab" part="fab" aria-label="مساعد التوظيف" title="مساعد التوظيف">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>
