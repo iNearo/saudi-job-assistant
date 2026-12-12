@@ -953,7 +953,7 @@
   }
   ext.storage.onChanged.addListener((c, area) => { if (area !== "local" || S.view !== "recruiters" || !(c.recruiters || c["outreachState:email"] || c["outreachState:li"])) return; clearTimeout(viewRecruiters._t); viewRecruiters._t = setTimeout(() => { const f = document.activeElement; if (f && /^(INPUT|TEXTAREA|SELECT)$/.test(f.tagName) && document.getElementById("main")?.contains(f)) return; viewRecruiters(); }, 800); });
 
-  const VIEWS = { jobs: viewJobs, apps: viewApps, recruiters: viewRecruiters, cv: viewCv, settings: viewSettings };
+  const VIEWS = { jobs: viewJobs, apps: viewApps, recruiters: viewRecruiters, cv: viewCv, settings: viewSettings, dev: () => HA.devui.view() };
   const firstStep = () => (!(S.profile?.firstName && S.profile?.lastName) ? 1 : !S.cv ? 2 : !(S.goals.tracks.length && goalsDone()) ? 3 : 4);
   /* external pages open as a popup in the middle of the screen, one at a time (a middle-click still opens a normal tab) */
   const popLink = (url, label, cls = "btn sm") => h("a", { class: cls, href: url, target: "_blank", rel: "noopener", onclick: (e) => { e.preventDefault(); send({ type: "popup:open", url }).catch(() => window.open(url, "_blank", "noopener")); } }, label);

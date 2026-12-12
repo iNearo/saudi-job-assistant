@@ -1,0 +1,78 @@
+/* Dev & Live Logs — structured, timestamped events for the «المطوّر والسجل الحي» view.
+   One writer: the background keeps the list (`devLog` in storage.local, the last MAX events) and batches its writes; every other context
+   (content scripts, the app) sends its events to the background. Values are cleaned before they are kept: anything that looks like a password,
+   a one-time code, an ID / Iqama / passport number, an IBAN or a card number is never stored — only «[محجوب]».
+   Also holds the «Dry-Run» switch (settings.dev.dryRun, ON unless the person turned it off): when on, nothing is finally submitted or sent. */
+(function (g) {
+  const HA = g.HA, ext = HA.ext;
+  const KEY = "devLog", MAX = 500, HIDDEN = "[محجوب]";
+  const SRC = ["AUTO", "APPLY", "FILL", "AGENT", "SAFETY"], KINDS = ["scan", "fill", "agent", "warn", "error", "info", "pause"];
+  /* a label that names a secret → the value next to it is dropped */
+  const SENS_LABEL = /pass(?:word|code|phrase)?\b|otp|one[- ]?time|verification|verify code|security code|\bpin\b|\bcvv|\bcvc|card number|credit card|iban|swift|bank account|national id|national number|\bid (?:number|no)|iqama|resident id|passport|ssn|social security|رمز|كلمة (?:ال)?(?:مرور|سر)|الرقم السري|هوية|الهويه|اقامة|إقامة|الإقامة|جواز|آيبان|ايبان|الآيبان|حساب بنكي|بطاقة|رقم السجل/i;
+  /* values that are secrets whatever their label says */
+  const SENS_VALUE = [
+    /\bSA\d{2}[\s-]?(?:[0-9A-Z][\s-]?){18,22}\b/gi,          // Saudi / any IBAN-like
+    /\b[A-Z]{2}\d{2}(?:[\s-]?[0-9A-Z]{4}){3,7}\b/g,             // other IBANs
+    /\b(?:\d[ -]?){13,19}\b/g,                                   // card numbers
+    /\b[12]\d{9}\b/g,                                            // Saudi national ID / Iqama (10 digits, starts with 1 or 2)
+    /\b[A-Z]\d{7,8}\b/g,                                         // passport-like
+  ];
+  const clip = (s, n) => { s = String(s == null ? "" : s); return s.length > n ? s.slice(0, n) + "…" : s; };
+  const cleanStr = (s, n = 300) => {
+    let t = clip(s, n);
+    for (const re of SENS_VALUE) t = t.replace(re, HIDDEN);
+    if (/\bcode\b|\botp\b|رمز|verification/i.test(t)) t = t.replace(/\b\d{4,8}\b/g, HIDDEN);        // «your code is 482913»
+    return t;
+  };
+  /* clean anything (string / array / {label: value} object); `label` is the field name the value belongs to */
+  function clean(v, label = "", depth = 0) {
+    if (v == null) return v;
+    if (label && SENS_LABEL.test(String(label))) return HIDDEN;
+    if (typeof v === "string") return cleanStr(v);
+    if (typeof v === "boolean") return v;
+    if (typeof v === "number") return cleanStr(String(v)) === String(v) ? v : HIDDEN;
+    if (depth > 3) return "…";
+    if (Array.isArray(v)) return v.slice(0, 40).map((x) => clean(x, "", depth + 1));
+    if (typeof v === "object") { const o = {}; for (const [k, x] of Object.entries(v).slice(0, 40)) o[k] = clean(x, k, depth + 1); return o; }
+    return clip(String(v), 120);
+  }
+  /* a «question → answer» pair: the answer is hidden when the question asks for a secret */
+  const pair = (q, a) => ({ q: clip(q, 90), a: SENS_LABEL.test(String(q || "")) ? HIDDEN : cleanStr(a, 120) });
+
+  function shape(e) {
+    const src = SRC.includes(e.src) ? e.src : "AUTO", kind = KINDS.includes(e.kind) ? e.kind : "info";
+    return { id: HA.uid(), t: e.t || Date.now(), src, kind, msg: cleanStr(e.msg, 400), url: clip(e.url || "", 300), job: clip(e.job || "", 120), sees: clean(e.sees ?? null), did: clean(e.did ?? null) };
+  }
+
+  /* ---- background: the single writer (batched) ---- */
+  /* Chromium: the service worker has no document; Firefox: the generated background page (an extension URL) */
+  const isBg = typeof document === "undefined" || (/^(chrome|moz|safari-web)-extension:$/.test(location.protocol) && /_generated_background_page|\/background\//.test(location.pathname));
+  let buf = [], timer = null, chain = Promise.resolve();
+  const flush = () => { timer = null; const batch = buf; buf = []; if (!batch.length) return chain; chain = chain.then(async () => { const l = (await HA.store.get(KEY, [])) || []; await HA.store.set(KEY, l.concat(batch).slice(-MAX)); }).catch(() => {}); return chain; };
+  function push(e) {
+    try {
+      const x = shape(e || {});
+      if (isBg) { buf.push(x); if (buf.length >= 40) flush(); else if (!timer) timer = setTimeout(flush, 350); }
+      else ext.runtime.sendMessage({ type: "dev:log", e: x }).catch(() => {});
+    } catch { /* logging never breaks the work */ }
+  }
+  const mk = (src) => (kind, msg, extra = {}) => push({ src, kind, msg, ...extra });
+
+  /* ---- Dry-Run (stop before the final submit / send) — ON by default ---- */
+  const dryOf = (settings) => settings?.dev?.dryRun !== false;
+  const dry = async () => dryOf(await HA.store.get("settings", {}));
+  const setDry = (on) => HA.store.patch("settings", (s) => { s.dev = { ...(s.dev || {}), dryRun: !!on }; return s; }, {});
+  const PAUSE_MSG = "PAUSED AT FINAL STEP — Dry-Run active, waiting for manual review";
+
+  HA.devlog = {
+    KEY, MAX, SRC, PAUSE_MSG, clean, pair, push, flush, dry, dryOf, setDry,
+    auto: mk("AUTO"), apply: mk("APPLY"), fill: mk("FILL"), agent: mk("AGENT"), safety: mk("SAFETY"),
+    clear: async () => { buf = []; await chain; await HA.store.set(KEY, []); },
+    get: () => HA.store.get(KEY, []),
+    handlers: {
+      "dev:log": async ({ e }, sender) => { if (e) push({ ...e, url: e.url || sender?.tab?.url || "" }); return {}; },
+      "dev:clear": async () => { await HA.devlog.clear(); return {}; },
+      "dev:dry": async ({ on }) => { if (on != null) await setDry(on); return { on: await dry() }; },
+    },
+  };
+})(globalThis);

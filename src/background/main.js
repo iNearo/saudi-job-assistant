@@ -39,11 +39,11 @@
   if (ext.contextMenus?.onClicked) ext.contextMenus.onClicked.addListener(async (info, tab) => {
     if (info.menuItemId === AGENT_MENU && tab?.id) {
       try { await HA.agent.start({ tabId: tab.id, url: tab.url, fromMenu: true }); }
-      catch (e) { try { await ext.scripting.executeScript({ target: { tabId: tab.id }, files: ["lib/util.js", "lib/guard.js", "lib/autofill.js", "content/fx.js", "content/agent.js"] }); await ext.tabs.sendMessage(tab.id, { type: "fx:panel", panel: { title: "الوكيل الذكي", tone: "bad", status: String(e.message || e), buttons: [{ id: "x", label: "حسناً", primary: true }], qid: "done:err", stop: false } }).catch(() => {}); } catch { /* */ } }
+      catch (e) { try { await ext.scripting.executeScript({ target: { tabId: tab.id }, files: ["lib/util.js", "lib/devlog.js", "lib/guard.js", "lib/autofill.js", "content/fx.js", "content/agent.js"] }); await ext.tabs.sendMessage(tab.id, { type: "fx:panel", panel: { title: "الوكيل الذكي", tone: "bad", status: String(e.message || e), buttons: [{ id: "x", label: "حسناً", primary: true }], qid: "done:err", stop: false } }).catch(() => {}); } catch { /* */ } }
       return;
     }
     if (info.menuItemId !== FILL_MENU || !tab?.id) return;
-    try { await ext.scripting.executeScript({ target: { tabId: tab.id }, files: ["lib/util.js", "lib/guard.js", "lib/autofill.js", "content/fillpage.js"] }); }
+    try { await ext.scripting.executeScript({ target: { tabId: tab.id }, files: ["lib/util.js", "lib/devlog.js", "lib/guard.js", "lib/autofill.js", "content/fillpage.js"] }); }
     catch (e) { HA.log("fillpage_error", { why: String(e.message || e).slice(0, 120) }); }
   });
 
@@ -105,7 +105,7 @@
   }
   /* «Receiving end does not exist»: the page is still loading its ads/trackers (it never reaches "complete" in time) so our helper was not put in yet —
      we put it in ourselves (same files as the manifest; the helper ignores a second copy) and ask again */
-  const CS_FILES = ["lib/util.js", "lib/guard.js", "lib/places.js", "lib/tracks.js", "lib/sites.js", "lib/autofill.js", "lib/apply.js", "content/assistant.js"];
+  const CS_FILES = ["lib/util.js", "lib/devlog.js", "lib/guard.js", "lib/places.js", "lib/tracks.js", "lib/sites.js", "lib/autofill.js", "lib/apply.js", "content/assistant.js"];
   async function sendToTab(tabId, msg, tries = 8) {
     let last, injected = false;
     for (let i = 0; i < tries; i++) {
@@ -501,7 +501,8 @@
     if (prefs.delayMode === "custom") { const a = Math.max(3, +prefs.delayMin || 3), b = Math.max(a, +prefs.delayMax || a); return a + Math.random() * (b - a); }
     return kind === "email" ? 10 + Math.random() * 15 : 20 + Math.random() * 35;      // default: 20–55 s between site applications, 10–25 s between e-mails
   };
-  async function startApply({ ids, dryRun, tabId, assist, tailor, agentFirst }) {
+  async function startApply({ ids, dryRun: dry0, tabId, assist, tailor, agentFirst }) {
+    const dryRun = !!dry0 || (await HA.devlog.dry());                 // Dev & Live Logs → «Dry-Run (Stop Before Final Submit)», ON by default
     const [p, cv, goals, apps, jobs] = [await HA.store.get("profile", null), await HA.store.get("cvFile", null), await getGoals(), await HA.store.get("apps", {}), await HA.store.get("jobs", {})];
     try { HA.auto?.note?.(cv ? `📄 السيرة اللي بتنرسل: «${cv.name || "بدون اسم"}»${(tailor ? " — وبنعدّل نسخة لكل وظيفة" : " — بدون تعديل")}` : "⚠ ما فيه ملف سيرة محفوظ — التقديم بيكون بدون سيرة مرفقة. ارفع سيرتك أول."); } catch { /* */ }
     if (!p || !cv) throw new Error("أكمل بياناتك وارفع السيرة أولاً.");
@@ -524,6 +525,8 @@
     const cap = (await HA.applySettings()).dailyCap;
     if (applying && (await HA.store.get("applyState", null))?.running) throw new Error("فيه تقديم شغّال الحين — أوقفه أولاً أو انتظر ينتهي.");
     await HA.store.set("applyState", { running: true, queue, idx: 0, warns, dryRun: !!dryRun, assist: !!assist, tailor: !!tailor, agentFirst: !!agentFirst, tabId: tabId || null, results: {}, blocked: [], waits: {}, lanes: {}, startedAt: Date.now(), msg: gateSkipped ? `نبدأ… (استبعدنا ${gateSkipped} لأنها ما تطابق هدفك/مكانك)` : "نبدأ…", cap, gateSkipped });
+    HA.devlog.auto("info", `apply run started: ${queue.length} jobs${dryRun ? " (Dry-Run: stops before every final submit)" : " (LIVE: real submissions)"}`, { sees: { queue: queue.slice(0, 40).map((id) => `${jobs[id]?.title || id} — ${jobs[id]?.source || ""}`), skippedByGate: gateSkipped, warnings: Object.keys(warns).length } });
+    if (!dryRun) HA.devlog.safety("warn", "Dry-Run is OFF — this run submits applications for real", {});
     await ext.alarms.create("ha-watch", { periodInMinutes: 1 });
     applyLoop();
   }
@@ -610,6 +613,7 @@
       /* «طابور» (default): one channel after the other in the person's order (e.g. e-mail → LinkedIn → Jadarat → …); «دفعة وحدة»: all lanes at the same time */
       const a = await autoCfg(), order = HA.plan.ORDER_ON(a), rank = (l) => { const k = l === "email" ? "email" : ["linkedin", "jadarat", "bayt"].includes(l) ? l : "others"; const i = order.indexOf(k); return i < 0 ? 99 : i; };
       for (const l of Object.keys(lanes)) if (rank(l) >= 99) delete lanes[l];        // a channel the person un-ticked in «ترتيب التقديم» does not run
+      HA.devlog.auto("scan", `lanes chosen (${(a.flow || "queue") === "queue" ? "one after the other" : "all at once"})`, { sees: Object.fromEntries(Object.entries(lanes).sort((x, y) => rank(x[0]) - rank(y[0])).map(([l, ids]) => [laneName(l), ids.length])) });
       let why;
       if ((a.flow || "queue") === "queue") { why = []; for (const [lane, ids] of Object.entries(lanes).sort((x, y) => rank(x[0]) - rank(y[0]))) { const w = await runLane(lane, ids); why.push(w); if (w === "stopped") break; } }
       else why = await Promise.all(Object.entries(lanes).map(([lane, ids]) => runLane(lane, ids)));
@@ -751,7 +755,7 @@
 
   /* ---------- «روابط الشركات»: an «Apply» link that leaves the job site (company career page / Greenhouse / Lever / Workable …) is tried by the SCRIPT first;
      the smart agent (API) is the fallback for what it can't do. Needs the optional «all sites» permission (asked once, from a click in the app). ---------- */
-  const EXT_FILES = ["lib/util.js", "lib/guard.js", "lib/places.js", "lib/tracks.js", "lib/sites.js", "lib/autofill.js", "lib/apply.js"];
+  const EXT_FILES = ["lib/util.js", "lib/devlog.js", "lib/guard.js", "lib/places.js", "lib/tracks.js", "lib/sites.js", "lib/autofill.js", "lib/apply.js"];
   const EXT_TABS = new Set();
   async function injectExt(tabId) {
     try {
@@ -763,6 +767,21 @@
   ext.tabs.onUpdated.addListener((tabId, ch) => { if (ch.status === "complete" && EXT_TABS.has(tabId)) injectExt(tabId); });
   ext.tabs.onRemoved.addListener((tabId) => EXT_TABS.delete(tabId));
   const extAllowed = async () => { try { return await ext.permissions.contains({ origins: ["*://*/*"] }); } catch { return false; } };
+  const stillOn = async (st) => (st.isolated ? !!(await HA.store.get("devTest", null))?.running : !!(await HA.store.get("applyState"))?.running);
+  /* Dry-Run paused on the final button: draw the fx highlight on it, pulse the toolbar icon, notify, and bring the (kept-open) tab to the front */
+  async function pauseCue(tabId, job, res) {
+    try { await ext.scripting.executeScript({ target: { tabId }, files: ["content/fx.js"] }); } catch { /* */ }
+    try {
+      await ext.scripting.executeScript({ target: { tabId }, args: ["⏸ Dry-Run — " + String(res.finalLabel || "Submit").slice(0, 40)], func: (label) => {
+        const find = (r) => { const e = r.querySelector("[data-ha-final]"); if (e) return e; for (const x of r.querySelectorAll("*")) if (x.shadowRoot) { const y = find(x.shadowRoot); if (y) return y; } return null; };
+        const el = find(document), fx = globalThis.HA?.fx; if (!el || !fx) return false;
+        fx.cfg({ highlight: true, frame: true }); fx.frame(true); el.scrollIntoView({ block: "center" }); fx.highlight(el, label, 10 * 60e3); return true;
+      } });
+    } catch { /* */ }
+    HA.pulse?.burst(6000);
+    HA.notify?.("ha-dry-pause", "Dry-Run: وقفنا قبل الإرسال", `${String(job.title || "").slice(0, 60)} — زر «${String(res.finalLabel || "الإرسال").slice(0, 30)}» مظلل وما انضغط. الصفحة مفتوحة لمراجعتك.`, true);
+    try { const t = await ext.tabs.update(tabId, { active: true }); if (t?.windowId != null) await ext.windows?.update?.(t.windowId, { focused: true }); } catch { /* */ }
+  }
   async function externalLane(job, url, st) {
     const t0 = { status: "needs_user", reason: "external", url, trace: [] };
     if ((await HA.applySettings()).external === false) return { ...t0, trace: ["التقديم على روابط الشركات بالسكربت متوقف من الإعدادات — افتح الرابط وقدّم بنفسك (أو يجرّبه الوكيل الذكي)"] };
@@ -779,10 +798,11 @@
       const task = (await HA.store.get("applyTasks", {}))[taskId];
       if (!task) { result = { status: "failed", reason: "أُلغيت المهمة", trace: [] }; break; }
       if (task.result) { result = task.result; break; }
-      if (!(await HA.store.get("applyState"))?.running) { result = { status: "failed", reason: "أوقفها المستخدم", trace: [] }; break; }
+      if (!(await stillOn(st))) { result = { status: "failed", reason: "أوقفها المستخدم", trace: [] }; break; }
     }
     await HA.store.patch("applyTasks", (m) => { delete m[taskId]; return m; }, {});
-    EXT_TABS.delete(t.id); await closeTab(opened);
+    EXT_TABS.delete(t.id);
+    if (result?.keepOpen) { BANNER.delete(t.id); if (result.paused) await pauseCue(t.id, job, result); } else await closeTab(opened);
     if (!result) return { ...t0, trace: ["ما رد الموقع خلال المهلة — افتح الرابط وكمّل بنفسك"] };
     const tr = [`🌐 موقع الشركة (${(() => { try { return new URL(url).hostname; } catch { return ""; } })()})`, ...(result.trace || [])];
     return { ...result, url: result.url || url, trace: tr, site: "external" };
@@ -843,7 +863,7 @@
     /* «تحكم كامل بالمتصفح»: no script for site jobs — the agent opens the job in a visible tab and applies from the first step */
     if (st.agentFirst && !st.tabId && !st.dryRun) return { status: "needs_user", reason: "agent", url: job.url, trace: ["تحكم كامل بالمتصفح: الوكيل الذكي يفتح الوظيفة ويقدّم بنفسه"] };
     if (st.assist && !st.tabId && !st.dryRun) return { status: "needs_user", reason: "confirm", url: job.url, trace: ["مع تدخلك: نجهّز الطلب ونوقف قبل الإرسال — تراجعه وتضغط «إرسال» أنت"] };
-    if (!st.tabId && !(await ensureLogin(job))) return { status: "needs_user", reason: "login", trace: [`ما فيه جلسة دخول في ${PNAME[job.source]} — سجّل دخولك بنفسك ثم أعد المحاولة`] };
+    if (!st.tabId && !st.isolated && !(await ensureLogin(job))) return { status: "needs_user", reason: "login", trace: [`ما فيه جلسة دخول في ${PNAME[job.source]} — سجّل دخولك بنفسك ثم أعد المحاولة`] };
     if (st.tailor) ctx.tailor = await HA.cvtailor.forJob(job); else await HA.cvtailor.drop(job.id);      // «كيّف سيرتي»: a copy of the CV chosen for THIS job, from what the CV already says
     const tab = st.tabId ? await ext.tabs.get(st.tabId).catch(() => null) : null;
     const ap0 = await HA.store.get("applyState", {}), nth = Object.keys(ap0?.results || {}).length + 1, tot = (ap0?.queue || []).length;
@@ -860,7 +880,7 @@
       const task = (await HA.store.get("applyTasks", {}))[taskId];
       if (!task) { result = { status: "failed", reason: "أُلغيت المهمة", trace: [] }; break; }
       if (task.result) { result = task.result; break; }
-      if (!(await HA.store.get("applyState"))?.running) { result = { status: "failed", reason: "أوقفها المستخدم", trace: [] }; break; }
+      if (!(await stillOn(st))) { result = { status: "failed", reason: "أوقفها المستخدم", trace: [] }; break; }
     }
     await HA.store.patch("applyTasks", (m) => { delete m[taskId]; return m; }, {});
     let via = "";
@@ -869,6 +889,7 @@
       if (cap?.url) { result = { ...result, url: cap.url }; via = (() => { try { return new URL(cap.url).hostname; } catch { return ""; } })(); if (cap.stray) await ext.tabs.remove(cap.stray).catch(() => {}); }
     }
     if (opened && !result?.keepOpen) await closeTab(opened); else BANNER.delete(t.id);
+    if (result?.paused) await pauseCue(t.id, job, result);
     if (via) result = { ...result, trace: [...(result.trace || []), `🔗 رابط موقع الشركة من لنكدن: ${via}`] };
     if (result && result.status === "needs_user" && result.reason === "external" && result.url && !st.tabId) { const x = await externalLane(job, result.url, st); return { ...x, trace: [...(result.trace || []), ...(x.trace || [])] }; }
     return result || { status: "failed", reason: "انتهت المهلة بدون رد من الصفحة", trace: [] };
@@ -884,8 +905,33 @@
     if (res.status === "closed") patch.reason = "closed";
     await setApp(job.id, patch, status === "applied" ? (res.status === "already" ? "مقدّم مسبقاً" : "قدّم الإضافة نيابة عنك") : res.reason || "");
     HA.log("apply", { job: job.title.slice(0, 40), src: job.source, status: res.status, reason: res.reason || "" });
+    HA.devlog.apply(res.status === "failed" ? "error" : res.status === "needs_user" ? "warn" : "info", `result: ${res.status}${res.reason ? " — " + res.reason : ""}`, { url: job.url, job: job.title, did: { status: res.status, via: res.via || "site", site: res.site || job.source, answers: (res.answers || []).slice(0, 30).map((x) => HA.devlog.pair(x.q, x.a)) } });
     /* the run log says what REALLY happened to each job — never «applied» unless it was */
     try { const au = HA.auto?.note && (await HA.store.get("autoState", null)); if (au?.running) { const t = String(job.title || "").slice(0, 38), w = status === "applied" ? (res.status === "already" ? "مقدّم مسبقاً" : "✔ تم التقديم") : status === "dry_run" ? "تجربة (وقفنا قبل الإرسال)" : status === "needs_user" ? "✋ ما تم — " + (res.reason || "يحتاجك") : "✗ ما تم — " + (res.reason || "فشل"); await HA.auto.note(`${t}: ${w}`); } } catch { /* */ }
+  }
+
+  /* ---------- Dev & Live Logs → Quick Test Runner ---------- */
+  async function devTest({ url }) {
+    url = String(url || "").trim();
+    if (!/^https?:\/\//i.test(url)) throw new Error("الصق رابط وظيفة كامل يبدأ بـ https://");
+    if ((await HA.store.get("devTest", null))?.running) throw new Error("فيه اختبار شغّال — انتظره أو أوقفه.");
+    if ((await HA.store.get("applyState", null))?.running) throw new Error("فيه دفعة تقديم شغّالة — أوقفها أول.");
+    if (!(await HA.store.get("profile", null)) || !(await HA.store.get("cvFile", null))) throw new Error("أكمل بياناتك وارفع السيرة أولاً.");
+    const off = await offSite(url); if (off) throw new Error(`الموقع (${PNAME[off] || off}) متوقف من «حساباتي والتقديم».`);
+    const dryRun = await HA.devlog.dry(), pl = hostPlatform(url), source = pl && !LISTING.includes(pl) ? pl : "external";
+    let host = ""; try { host = new URL(url).hostname; } catch { /* */ }
+    const job = { id: "devtest:" + HA.hash(url), url, title: "Quick test — " + host, company: "", source };
+    const st = { isolated: true, dryRun, results: {}, blocked: [], tailor: false };
+    await HA.store.set("devTest", { running: true, url, dryRun, startedAt: Date.now() });
+    HA.devlog.auto("info", `quick test started on ${host}${dryRun ? " (Dry-Run)" : " (LIVE — Dry-Run is off)"}`, { url, job: job.title, sees: { route: source } });
+    (async () => {
+      let res;
+      try { res = source === "external" ? await externalLane(job, url, st) : await applyOne(job, st); }
+      catch (e) { res = { status: "failed", reason: String(e.message || e).slice(0, 160), trace: [] }; }
+      HA.devlog.auto(res.status === "failed" ? "error" : res.status === "needs_user" ? "warn" : "info", `quick test finished: ${res.status}${res.reason ? " — " + res.reason : ""}`, { url, job: job.title, did: { status: res.status, trace: (res.trace || []).slice(-25) } });
+      await HA.store.set("devTest", { running: false, url, dryRun, startedAt: Date.now(), endedAt: Date.now(), status: res.status, reason: res.reason || "" });
+    })();
+    return { started: true, dryRun };
   }
 
   /* ---------- messages ---------- */
@@ -1007,6 +1053,8 @@
     "popup:open": async ({ url, key }) => { if (!/^https?:\/\//i.test(url || "")) throw new Error("رابط غير صالح"); await HA.popups.enqueue({ kind: "page", key: key || "page:" + HA.hash(url), url, w: 980, h: 860 }); return {}; },
     "popup:state": async () => HA.popups.state(),
     "fx:test": async () => { HA.pulse?.burst(4500); return {}; },
+    "dev:testUrl": async (m) => devTest(m),
+    "dev:testStop": async () => { await HA.store.patch("devTest", (x) => ({ ...(x || {}), running: false, status: "stopped" }), null); return {}; },
     "review:skip": async ({ id }) => { if (String(id).startsWith("r:")) await HA.outreachBg.skipReview(id.slice(2)); await removeReview(id); return {}; },
     "gmail:connect": async () => {
       const email = await HA.gmail.connect();
@@ -1028,7 +1076,7 @@
   HA.agent.setApp = setApp;
   /* what the automation engine (background/auto.js) drives */
   HA.core = { startSearch, stopSearch, startApply, stopApply, rescoreAll, recordApply, offSite, hostPlatform };
-  Object.assign(H, HA.agent.handlers, HA.outreachBg.handlers, HA.auto.handlers);
+  Object.assign(H, HA.agent.handlers, HA.outreachBg.handlers, HA.auto.handlers, HA.devlog.handlers);
   ext.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     const h = H[msg?.type];
     if (!h) return false;

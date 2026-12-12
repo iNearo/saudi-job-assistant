@@ -117,7 +117,9 @@
     return opts.find((o) => N(o.textContent) === w) || opts.find((o) => N(o.value) === w) || opts.find((o) => w.length > 1 && N(o.textContent).includes(w)) || opts.find((o) => N(o.textContent).length > 1 && w.includes(N(o.textContent)));
   };
 
-  async function act(a) {
+  /* Dev & Live Logs: what the agent did on the page (typed values are cleaned by lib/devlog.js; sensitive fields are refused below anyway) */
+  async function act(a) { const r = await act0(a); try { const el = els[a?.index], k = el ? kindOf(el) : ""; HA.devlog?.agent(r?.ok ? "agent" : "warn", `${a?.type || "?"}${el ? " → " + labelOf(el, k).slice(0, 50) : ""}: ${r?.ok ? r.note || "ok" : r?.err || "failed"}`, { url: location.href, did: { action: a?.type, element: el ? labelOf(el, k).slice(0, 60) : null, value: a?.type === "fill" && el && sensitiveEl(el, k) ? "[محجوب]" : a?.value ?? (a?.files ? a.files.map((f) => f.name) : null) } }); } catch { /* */ } return r; }
+  async function act0(a) {
     const type = String(a?.type || "");
     if (type === "wait") { await sleep(Math.min(+a.ms || 1200, 4000)); return { ok: true, note: "waited" }; }
     if (type === "scroll") { scrollBy({ top: (a.dir === "up" ? -1 : 1) * Math.round(innerHeight * 0.8), behavior: "smooth" }); await sleep(450); return { ok: true, note: "scrolled" }; }
@@ -181,6 +183,7 @@
     const d = await ext.runtime.sendMessage({ type: "fill:data" });
     if (!d?.ok || !d.profile) return { ok: false, err: "ما فيه بيانات محفوظة" };
     const r = await A.fillIn(document, { ...d, strictFiles: true });
+    HA.devlog?.fill("fill", `agent form-filler: filled ${r.filled.length}${r.unknown.length ? `, ${r.unknown.length} unanswered` : ""}`, { url: location.href, did: { values: (r.detail || []).slice(0, 40).map((d) => HA.devlog.pair(d.q, d.a)), files: r.files || [], unanswered: r.unknown.slice(0, 20).map((u) => u.q) } });
     const first = document.querySelector("[data-ha-filled]"); if (first) FX?.highlight(first, "عبّينا " + r.filled.length + " حقل", 1600);
     return { ok: true, filled: r.filled.slice(0, 30), unknown: r.unknown.slice(0, 12), files: r.files };
   }
@@ -198,6 +201,7 @@
         case "fx:panel": FX?.panel(m.panel); return { ok: true };
         case "fx:clear": FX?.clearPanel(); return { ok: true };
         case "fx:destroy": FX?.destroy(); return { ok: true };
+        case "fx:final": { const el = els[m.index]; if (!el?.isConnected) return { ok: false }; el.setAttribute("data-ha-final", "1"); el.scrollIntoView({ block: "center" }); FX?.frame(true); FX?.highlight(el, m.label || "⏸ Dry-Run", 10 * 60e3); return { ok: true }; }
         default: return null;
       }
     };

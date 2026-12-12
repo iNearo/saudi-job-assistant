@@ -71,6 +71,7 @@
       ],
       "js": [
         "lib/util.js",
+        "lib/devlog.js",
         "lib/guard.js",
         "lib/places.js",
         "lib/tracks.js",
@@ -89,6 +90,7 @@
     "service_worker": "background/sw.js",
     "scripts": [
       "lib/util.js",
+      "lib/devlog.js",
       "lib/guard.js",
       "lib/atshints.js",
       "lib/listing.js",
