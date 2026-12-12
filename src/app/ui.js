@@ -26,6 +26,55 @@
   UI.send = async (m) => { const r = await HA.ext.runtime.sendMessage(m); if (!r) throw new Error("الإضافة ما ردّت. أعد تحميلها."); if (!r.ok) throw new Error(r.error || "خطأ غير معروف"); return r; };
   UI.busy = async (btn, fn) => { const t = btn.textContent; btn.disabled = true; try { return await fn(); } finally { btn.disabled = false; btn.textContent = t; } };
   UI.field = (label, input, hint) => h("div", { class: "field" }, h("label", { class: "f" }, label), input, hint ? h("div", { class: "hint" }, hint) : null);
+  /* the theme button (top bar): Automatic → Light → Dark; the same choice as Settings → المظهر واللغة */
+  const THEME_AR = { auto: ["◐", "المظهر: تلقائي (حسب الجهاز)"], light: ["☀", "المظهر: فاتح"], dark: ["☾", "المظهر: داكن"] };
+  UI.themeButton = () => {
+    const b = h("button", { type: "button", class: "ib", id: "themeBtn" });
+    const paint = (m) => { const [i, t] = THEME_AR[m] || THEME_AR.auto; b.textContent = i; b.title = t + " — اضغط للتغيير"; b.setAttribute("aria-label", t); };
+    HA.theme.mode().then(paint).catch(() => paint("auto"));
+    b.addEventListener("click", async () => { const m = await HA.theme.mode(), nx = HA.theme.MODES[(HA.theme.MODES.indexOf(m) + 1) % 3]; await HA.theme.set(nx); HA.theme.apply(nx); paint(nx); UI.toast(THEME_AR[nx][1]); });
+    try { HA.ext.storage.onChanged.addListener((c, area) => { if (area === "local" && c.settings) paint(HA.theme.of(c.settings.newValue)); }); } catch { /* */ }
+    return b;
+  };
+  /* the 🔔 in the top bar: unread count + the list of notices (lib/notify.js). open(target) moves to the place a notice is about. */
+  const NOTE_ICON = { wait: "✋", pause: "⏸", result: "📄", done: "🏁", reply: "✉", review: "📝", update: "⬆", info: "ℹ" };
+  UI.bell = (open) => {
+    const count = h("span", { class: "bell-n", hidden: true });
+    const btn = h("button", { type: "button", class: "ib", id: "bellBtn", "aria-haspopup": "true", "aria-expanded": "false", title: "التنبيهات" }, "🔔", count);
+    const drop = h("div", { class: "bell-drop", id: "bellDrop", role: "dialog", "aria-label": "التنبيهات", hidden: true });
+    const wrap = h("div", { class: "bell" }, btn, drop);
+    const list = async () => (await HA.store.get(HA.notify.KEY, [])) || [];
+    const paint = async () => {
+      const l = await list(), n = l.filter((x) => !x.read).length;
+      count.hidden = !n; count.textContent = n > 99 ? "99+" : String(n); btn.setAttribute("aria-label", n ? `التنبيهات — ${n} غير مقروء` : "التنبيهات");
+      if (drop.hidden) return;
+      const perm = await HA.notify.permission();
+      drop.replaceChildren(
+        h("div", { class: "bell-h" }, h("b", {}, "التنبيهات"),
+          h("button", { type: "button", class: "lnk", disabled: !n || undefined, onclick: async () => { await HA.notify.markRead(); paint(); } }, "علّم الكل مقروء"),
+          h("button", { type: "button", class: "lnk", disabled: !l.length || undefined, onclick: async () => { await HA.notify.clear(); paint(); } }, "امسح الكل")),
+        perm === "denied" ? h("div", { class: "bell-perm" }, "تنبيهات سطح المكتب مقفلة في المتصفح — تلقاها هنا وفي شارة الأيقونة.") : null,
+        l.length ? h("div", { class: "bell-list" }, l.slice(0, 50).map((x) => h("button", { type: "button", class: "ni" + (x.read ? "" : " un"), onclick: async () => { await HA.notify.markRead([x.id]); close(); open(x); } },
+          h("span", { class: "ni-i", "aria-hidden": "true" }, NOTE_ICON[x.type] || "•"),
+          h("span", { class: "ni-b" }, h("b", {}, x.title), h("span", {}, x.message), h("small", {}, UI.ago(x.t))))))
+          : h("div", { class: "bell-empty" }, "ما فيه تنبيهات. نخبرك هنا لما تحتاج خطوة منك أو توصلك ردود."),
+        h("div", { class: "bell-f" }, h("button", { type: "button", class: "lnk", onclick: () => { close(); open({ target: "settings/notify" }); } }, "إعدادات التنبيهات")));
+    };
+    const close = () => { drop.hidden = true; btn.setAttribute("aria-expanded", "false"); };
+    btn.addEventListener("click", () => { drop.hidden = !drop.hidden; btn.setAttribute("aria-expanded", String(!drop.hidden)); paint(); });
+    document.addEventListener("click", (e) => { if (!drop.hidden && !wrap.contains(e.target)) close(); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !drop.hidden) { close(); btn.focus(); } });
+    try { HA.ext.storage.onChanged.addListener((c, area) => { if (area === "local" && c[HA.notify.KEY]) paint(); }); } catch { /* */ }
+    paint();
+    return wrap;
+  };
+  /* Light / Dark / Automatic as three buttons (Settings) */
+  UI.themeSeg = () => {
+    const box = h("div", { class: "seg", role: "radiogroup", "aria-label": "المظهر" });
+    const draw = (m) => box.replaceChildren(...[["auto", "تلقائي"], ["light", "فاتح"], ["dark", "داكن"]].map(([v, l]) => h("button", { type: "button", role: "radio", "aria-checked": String(m === v), class: m === v ? "on" : "", onclick: async () => { await HA.theme.set(v); HA.theme.apply(v); draw(v); } }, l)));
+    HA.theme.mode().then(draw).catch(() => draw("auto"));
+    return box;
+  };
   UI.chip = (label, on, onToggle) => { const b = h("button", { type: "button", class: "chip", "aria-pressed": String(!!on) }, label); b.addEventListener("click", () => { const v = b.getAttribute("aria-pressed") !== "true"; b.setAttribute("aria-pressed", String(v)); onToggle(v); }); return b; };
   UI.modal = (title, body) => {
     const root = document.getElementById("modal-root");

@@ -101,7 +101,7 @@
     const qid = HA.uid();
     run.waiting = { ...w, qid, at: Date.now() }; await setRun(run);
     HA.pulse?.burst(4000);
-    if (w.kind === "need" || w.kind === "ask" || w.kind === "account") HA.notify?.("ha-agent-wait", "مساعد التوظيف يحتاجك" + (run.host ? " — " + run.host : ""), clip(ui.status || "محتاج منك خطوة (تسجيل دخول أو إنشاء حساب أو إدخال بيانات) ثم يكمّل لحاله.", 180), true);
+    if (w.kind === "need" || w.kind === "ask" || w.kind === "account") HA.notify?.("ha-agent-wait", "مساعد التوظيف يحتاجك" + (run.host ? " — " + run.host : ""), clip(ui.status || "محتاج منك خطوة (تسجيل دخول أو إنشاء حساب أو إدخال بيانات) ثم يكمّل لحاله.", 180), true, { tabId: run.tabId });
     await panel(run, { tone: "idle", qid, ...ui });
   }
   const need = (run, text, extra = {}) => ask(run, { kind: "need", ...extra }, { status: text, body: "الوكيل ما يكتب كلمات المرور ولا الرموز ولا يوافق على الشروط عنك. سوّها بنفسك في الصفحة ثم اضغط «كمّل».", buttons: [{ id: "continue", label: "تمّ، كمّل", primary: true }] });
@@ -362,7 +362,7 @@ ${run.hands ? `9. HANDS-OFF: the candidate is NOT watching and must not be inter
               await done("dry-run: paused before the final submit");
               await toTab(run.tabId, { type: "fx:final", index: a.index, label: "⏸ Dry-Run — " + String(meta.label || "").slice(0, 40) });
               HA.devlog.safety("pause", HA.devlog.PAUSE_MSG, { url: snap.url, job: run.jobTitle, sees: { finalButton: meta.label || "?" } });
-              HA.notify?.("ha-dry-pause", "Dry-Run: وقفنا قبل الإرسال", `${run.host || ""} — زر «${String(meta.label || "").slice(0, 30)}» مظلل وما انضغط. راجع الطلب في الصفحة.`, true);
+              HA.notify?.("ha-dry-pause", "وقفنا قبل الإرسال النهائي", `${run.host || ""} — زر «${String(meta.label || "").slice(0, 30)}» مظلل وما انضغط. اضغطه بنفسك إذا الطلب صحيح.`, true, { tabId: run.tabId });
               return void (await finish(run, "ready_to_submit", "⏸ وضع التجربة (Dry-Run): عبّينا كل شي ووقفنا قبل زر «" + String(meta.label || "الإرسال").slice(0, 40) + "» — ما انضغط. راجع الطلب وأرسله بنفسك إذا تبي."));
             }
             if (run.mode !== "direct" && run.confirmed !== a.index) {

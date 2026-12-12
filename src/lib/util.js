@@ -155,4 +155,30 @@
   HA.fromB64 = (b64) => { const s = atob(b64), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; };
   HA.utf8b64 = (str) => HA.toB64(new TextEncoder().encode(str));
   HA.b64url = (u8) => HA.toB64(u8).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+
+  /* ---- theme: «auto» (follows the system), «light» or «dark» — settings.ui.theme. The extension pages set data-theme on <html> (app.css reads it);
+     the panels drawn on job sites ask HA.theme.isDark() and pick their colours from HA.theme.pal(). ---- */
+  HA.theme = {
+    MODES: ["auto", "light", "dark"],
+    of: (s) => (["light", "dark"].includes(s?.ui?.theme) ? s.ui.theme : "auto"),
+    mode: async () => HA.theme.of(await HA.store.get("settings", {})),
+    set: (mode) => HA.store.patch("settings", (s) => { s.ui = { ...(s.ui || {}), theme: HA.theme.MODES.includes(mode) ? mode : "auto" }; return s; }, {}),
+    dark: (mode) => mode === "dark" || (mode === "auto" && !!g.matchMedia?.("(prefers-color-scheme: dark)").matches),
+    isDark: async () => HA.theme.dark(await HA.theme.mode().catch(() => "auto")),
+    apply(mode) {
+      const el = g.document?.documentElement; if (!el) return;
+      if (mode === "light" || mode === "dark") el.setAttribute("data-theme", mode); else el.removeAttribute("data-theme");
+      try { g.localStorage.setItem("ha-theme", mode); } catch { /* */ }
+    },
+    /* the same colours as app.css, for panels inside job-site pages (no app.css there) */
+    pal: (dark) => (dark
+      ? { bg: "#16201d", ink: "#eaf1ee", mute: "#9fb1aa", line: "#33443e", field: "#111a17", brand: "#2bb98a", brandInk: "#04281d", good: "#6fe0b0", goodBg: "#12392a", maybe: "#f2cf7a", maybeBg: "#3a2e0e", weak: "#ff9d8c", weakBg: "#43201a" }
+      : { bg: "#ffffff", ink: "#14201c", mute: "#5b6b66", line: "#cdd8d3", field: "#f8faf9", brand: "#0b6b4f", brandInk: "#ffffff", good: "#0a6a43", goodBg: "#d9f3e6", maybe: "#7a5600", maybeBg: "#fdf0cf", weak: "#9a2a18", weakBg: "#fbdcd6" }),
+  };
+  /* the extension's own pages: the last choice at once (no flash), then the saved one, and every change after */
+  if (g.document && /^(chrome|moz|safari-web)-extension:$/.test(g.location?.protocol || "")) {
+    try { HA.theme.apply(g.localStorage.getItem("ha-theme") || "auto"); } catch { /* */ }
+    HA.theme.mode().then(HA.theme.apply).catch(() => {});
+    try { ext.storage.onChanged.addListener((c, area) => { if (area === "local" && c.settings) HA.theme.apply(HA.theme.of(c.settings.newValue)); }); } catch { /* */ }
+  }
 })(globalThis);
