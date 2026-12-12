@@ -25,7 +25,8 @@
   .rp.b{animation-delay:.14s;border-color:#f43f5e}
   @keyframes rp{from{transform:scale(.4);opacity:.95}to{transform:scale(5.5);opacity:0}}
   .panel{position:fixed;inset-inline:0;inset-block-end:18px;margin-inline:auto;width:min(540px,calc(100vw - 20px));pointer-events:auto;direction:rtl;text-align:right;
-    font:14px/1.65 system-ui,'Segoe UI',Tahoma,sans-serif;color:#f8fafc;background:#0f172a;border:1px solid #334155;border-radius:16px;padding:12px 14px;box-shadow:0 12px 40px rgba(0,0,0,.45)}
+    font:14px/1.65 'IBM Plex Sans Arabic','Segoe UI',Tahoma,system-ui,sans-serif;color:#ecf2ef;background:#121816;border:1px solid #2c3834;border-radius:14px;padding:14px 16px;box-shadow:0 16px 40px -10px rgba(0,0,0,.7);animation:pop .26s cubic-bezier(.2,.8,.2,1) both}
+  @keyframes pop{from{opacity:0;transform:translateY(8px) scale(.97)}to{opacity:1;transform:none}}
   .panel.up{inset-block-end:auto;inset-block-start:18px}
   @media (min-width:900px){.panel{margin:0;left:auto;right:18px}}          /* wide screens: right side, so it never sits on the run log in the left corner */
   .hd{display:flex;align-items:center;gap:10px}
@@ -33,20 +34,20 @@
   .dot.idle{animation:none;background:#64748b}.dot.ok{animation:none;background:#10b981}.dot.bad{animation:none;background:#f43f5e}
   @keyframes ping{70%{box-shadow:0 0 0 10px rgba(245,158,11,0)}100%{box-shadow:0 0 0 0 rgba(245,158,11,0)}}
   .ttl{font-weight:700;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .sub{color:#94a3b8;font-size:12px}
+  .sub{color:#8a9993;font-size:12px}
   .msg{margin:8px 0 0;white-space:pre-wrap}
   .btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
   button,input{font:inherit}
-  button{cursor:pointer;border-radius:10px;border:1px solid #475569;background:#1e293b;color:#f8fafc;padding:6px 12px}
-  button:hover{background:#334155}button:focus-visible,input:focus-visible{outline:2px solid #f59e0b;outline-offset:2px}
-  button.p{background:#f59e0b;border-color:#f59e0b;color:#1f1300;font-weight:700}button.p:hover{background:#fbbf24}
-  button.stop{border-color:#7f1d1d;background:#450a0a;color:#fecaca;padding:3px 10px;font-size:12px}
-  input{width:100%;margin-top:10px;padding:7px 10px;border-radius:10px;border:1px solid #475569;background:#0b1220;color:#f8fafc}
-  @media (prefers-reduced-motion:reduce){.frame,.glow,.dot,.rp{animation:none}.frame{background-size:100% 100%}}
-  :host(.lt) .panel{color:#14201c;background:#fff;border-color:#cdd8d3;box-shadow:0 12px 40px rgba(0,0,0,.18)}
-  :host(.lt) .sub{color:#5a6a64}
-  :host(.lt) button{border-color:#cdd8d3;background:#f8faf9;color:#14201c}:host(.lt) button:hover{background:#eef3f1}
-  :host(.lt) button.p{background:#f59e0b;border-color:#d97706;color:#1f1300}:host(.lt) button.p:hover{background:#fbbf24}
+  button{cursor:pointer;border-radius:10px;border:1px solid #2c3834;background:#18201d;color:#ecf2ef;padding:7px 14px;font-weight:600;transition:background .15s,transform .15s}button:active{transform:scale(.98)}
+  button:hover{background:#1f2926}button:focus-visible,input:focus-visible{outline:2px solid #2bb98a;outline-offset:2px}
+  button.p{background:#2bb98a;border-color:transparent;color:#04281d;font-weight:700}button.p:hover{background:#3fcb9b}
+  button.stop{border-color:#5c2a22;background:#2b1512;color:#ff9d8c;padding:3px 10px;font-size:12px}
+  input{width:100%;margin-top:10px;padding:8px 12px;border-radius:10px;border:1px solid #2c3834;background:#0f1513;color:#ecf2ef}input:focus{border-color:#2bb98a}
+  @media (prefers-reduced-motion:reduce){.frame,.glow,.dot,.rp,.panel{animation:none}.frame{background-size:100% 100%}}
+  :host(.lt) .panel{color:#0f1714;background:#fff;border-color:#d5dcd9;box-shadow:0 12px 32px -8px rgba(15,23,20,.22)}
+  :host(.lt) .sub{color:#66736e}
+  :host(.lt) button{border-color:#d5dcd9;background:#fff;color:#0f1714}:host(.lt) button:hover{background:#f1f4f3}
+  :host(.lt) button.p{background:#0b6b4f;border-color:transparent;color:#fff}:host(.lt) button.p:hover{background:#095c44}:host(.lt) input{background:#fff;border-color:#d5dcd9;color:#0f1714}
   :host(.lt) button.stop{border-color:#f3b4a8;background:#fbdcd6;color:#9a2a18}
   :host(.lt) input{border-color:#cdd8d3;background:#fff;color:#14201c}
   `;
