@@ -21,7 +21,7 @@
   for (const m of ["replaceChildren", "append", "prepend"]) { const orig = Element.prototype[m]; Element.prototype[m] = function (...k) { return orig.apply(this, k.flat(9).filter((x) => x != null && x !== false)); }; }
   UI.toast = (t, ms = 3200) => { const el = document.getElementById("toast"); el.textContent = t; el.classList.add("show"); clearTimeout(UI._t); UI._t = setTimeout(() => el.classList.remove("show"), ms); };
   UI.send = async (m) => { const r = await HA.ext.runtime.sendMessage(m); if (!r) throw new Error("الإضافة ما ردّت. أعد تحميلها."); if (!r.ok) throw new Error(r.error || "خطأ غير معروف"); return r; };
-  UI.busy = async (btn, fn) => { const t = btn.textContent; btn.disabled = true; try { return await fn(); } finally { btn.disabled = false; btn.textContent = t; } };
+  UI.busy = async (btn, fn) => { const kids = [...btn.childNodes].map((n) => n.cloneNode(true)); btn.disabled = true; btn.setAttribute("aria-busy", "true"); try { return await fn(); } finally { btn.disabled = false; btn.removeAttribute("aria-busy"); btn.replaceChildren(...kids); } };   /* children, not textContent: keeps the icon */
   UI.field = (label, input, hint) => h("div", { class: "field" }, h("label", { class: "f" }, label), input, hint ? h("div", { class: "hint" }, hint) : null);
   UI.chip = (label, on, onToggle) => { const b = h("button", { type: "button", class: "chip", "aria-pressed": String(!!on) }, label); b.addEventListener("click", () => { const v = b.getAttribute("aria-pressed") !== "true"; b.setAttribute("aria-pressed", String(v)); onToggle(v); }); return b; };
   UI.modal = (title, body) => {
@@ -29,7 +29,7 @@
     const close = () => { root.replaceChildren(); document.removeEventListener("keydown", esc); };
     const esc = (e) => { if (e.key === "Escape") close(); };
     document.addEventListener("keydown", esc);
-    const m = h("div", { class: "modal-bg", onclick: (e) => { if (e.target === m) close(); } }, h("div", { class: "modal", role: "dialog", "aria-modal": "true", "aria-label": title }, h("div", { class: "row space" }, h("h2", {}, title), h("button", { class: "btn sm", onclick: close, "aria-label": "إغلاق" }, "✕")), body));
+    const m = h("div", { class: "modal-bg", onclick: (e) => { if (e.target === m) close(); } }, h("div", { class: "modal", role: "dialog", "aria-modal": "true", "aria-label": title }, h("div", { class: "row space" }, h("h2", {}, title), h("button", { class: "btn sm ghost icon-only", onclick: close, "aria-label": "إغلاق" }, "✕")), body));
     root.replaceChildren(m); return close;
   };
   UI.ring = (value, max = 100) => {
