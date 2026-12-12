@@ -2,7 +2,7 @@
 import { watchDevTab, openDevMode, closeDevMode } from '../lib/dev-mode.js';
 import {
   getSettings, saveSettings, getProfile, saveProfile, getSearchProfile, saveSearchProfile, MODELS,
-  getRunPlan, saveRunPlan, getDocs, saveDoc, getOriginalCv, saveOriginalCv, makeCustomSite, DEFAULT_RUN_PLAN,
+  getRunPlan, saveRunPlan, getDocs, saveDoc, getOriginalCv, saveOriginalCv, makeCustomSite, DEFAULT_RUN_PLAN, SITE_PRESETS,
 } from '../lib/storage.js';
 import {
   emptyProfile, emptyExperience, emptyEducation, emptyCertification, emptySearchProfile,
@@ -12,6 +12,8 @@ import {
 import { LOCAL_MODELS, localModelId } from '../lib/local-model.js';
 import { detectProvider } from '../lib/openai-compat.js';
 import { pdfToText } from '../lib/pdf-text.js';
+import { analyzeCv } from '../lib/cv-ats.js';
+import { exportBackup, validateBackup, restoreBackup, undoInfo, undoRestore } from '../lib/backup.js';
 import { countInputs, allInputs, clearInputs } from '../lib/training-store.js';
 import { getCosts, resetCosts, formatCost } from '../lib/pricing.js';
 import { bridgeAlive } from '../lib/debug-log.js';
@@ -835,6 +837,25 @@ async function initPlan() {
   };
   render();
 
+  for (const p of SITE_PRESETS) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'ghost small-btn';
+    b.textContent = `+ ${p.name}`;
+    if (p.note) b.title = p.note;
+    b.addEventListener('click', () => {
+      const { site } = makeCustomSite(p);
+      if (sites.some((x) => x.custom && new URL(x.searchUrl).hostname === new URL(site.searchUrl).hostname)) {
+        return setStatus($('add-status'), `${p.name} مضاف من قبل.`, 'err');
+      }
+      sites.push(site);
+      render();
+      autoSave();
+      setStatus($('add-status'), `انضاف ${p.name} ✓ — بنبحث فيه بمسمياتك.${p.note ? ` (${p.note})` : ''}`, 'ok');
+    });
+    $('plan-presets').append(b);
+  }
+
   $('plan-add').addEventListener('click', () => {
     const { site, error } = makeCustomSite({ name: $('add-name').value, url: $('add-url').value, word: $('add-word').value });
     if (error) return setStatus($('add-status'), error, 'err');
@@ -1030,9 +1051,135 @@ async function initAccounts() {
   }
 }
 
+// ---------- local ATS check of the saved CV ----------
+let cvTextCache = null;
+async function savedCvText() {
+  if (cvTextCache) return cvTextCache;
+  const cv = await getOriginalCv();
+  if (!cv?.base64) return '';
+  const bin = atob(cv.base64.replace(/^data:[^,]*,/, ''));
+  const buf = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
+  cvTextCache = await pdfToText(buf.buffer);
+  return cvTextCache;
+}
+
+function initAtsCheck() {
+  $('resume-file').addEventListener('change', () => { cvTextCache = null; });
+  $('ats-run').addEventListener('click', async () => {
+    const status = $('ats-status'); const out = $('ats-result');
+    $('ats-run').disabled = true;
+    try {
+      setStatus(status, 'جاري القراءة…');
+      const text = await savedCvText();
+      if (!text) return setStatus(status, 'ارفع سيرتك (PDF) أولاً.', 'err');
+      if (text.replace(/\s/g, '').length < 80) return setStatus(status, 'سيرتك صورة ممسوحة — أنظمة التوظيف ما تقدر تقراها. صدّرها PDF نصي من Word أو Google Docs.', 'err');
+      const r = analyzeCv(text, { jd: $('ats-jd').value });
+      out.replaceChildren();
+      const head = document.createElement('p');
+      head.className = 'ats-total';
+      head.textContent = `النتيجة: ${r.total} من 100`;
+      out.append(head);
+      const PRI = { hi: 'مهم', me: 'متوسط', lo: 'تحسين' };
+      for (const c of r.cats) {
+        const row = document.createElement('div');
+        row.className = 'ats-cat';
+        const t = document.createElement('b');
+        t.textContent = `${c.key}: ${c.score}/${c.max}`;
+        row.append(t);
+        for (const tip of c.tips) {
+          const li = document.createElement('p');
+          li.className = `muted small ats-tip ${tip.p}`;
+          li.textContent = `${PRI[tip.p] || ''} — ${tip.t}`;
+          row.append(li);
+        }
+        out.append(row);
+      }
+      if (r.kw) {
+        const kw = document.createElement('div');
+        kw.className = 'ats-cat';
+        const t = document.createElement('b');
+        t.textContent = `تطابق الكلمات المفتاحية مع الوظيفة: ${r.kw.pct}%`;
+        kw.append(t);
+        const add = (label, list) => {
+          if (!list.length) return;
+          const p = document.createElement('p');
+          p.className = 'muted small';
+          p.textContent = `${label}: ${list.join('، ')}`;
+          kw.append(p);
+        };
+        add('موجودة', r.kw.hit);
+        add('ناقصة (أضفها إذا فعلاً عندك)', r.kw.miss);
+        out.append(kw);
+      }
+      out.hidden = false;
+      setStatus(status, '');
+    } catch (e) {
+      setStatus(status, `تعذّر الفحص: ${e.message || e}`, 'err');
+    } finally {
+      $('ats-run').disabled = false;
+    }
+  });
+}
+
+// ---------- backup / restore ----------
+async function renderUndo() {
+  const u = await undoInfo().catch(() => null);
+  $('backup-undo').hidden = !u;
+}
+
+function initBackup() {
+  const status = $('backup-status');
+  renderUndo();
+  $('backup-export').addEventListener('click', async () => {
+    try {
+      const { name, text } = await exportBackup({ includeKeys: $('backup-keys').checked });
+      const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+      const a = document.createElement('a');
+      a.href = url; a.download = name; a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      setStatus(status, `تم التصدير: ${name}`, 'ok');
+    } catch (e) {
+      setStatus(status, `تعذّر التصدير: ${e.message || e}`, 'err');
+    }
+  });
+  $('backup-import').addEventListener('click', () => $('backup-file').click());
+  $('backup-file').addEventListener('change', async () => {
+    const file = $('backup-file').files[0];
+    $('backup-file').value = '';
+    if (!file) return;
+    try {
+      const v = await validateBackup(await file.text());
+      if (!v.ok) return setStatus(status, v.errors.join(' '), 'err');
+      const mode = $('backup-mode').value;
+      const when = v.summary.createdAt ? new Date(v.summary.createdAt).toLocaleString('ar-SA') : 'تاريخ غير معروف';
+      const msg = [`نسخة ${when}`, `فيها: ${v.summary.sections.join('، ')}`, ...v.warnings,
+        mode === 'replace' ? 'راح تستبدل الأقسام اللي فيها باللي في الملف.' : 'راح تندمج: اللي عندك الحين يبقى، والملف يكمّل الناقص.', 'تكمل؟'].join('\n');
+      if (!confirm(msg)) return setStatus(status, 'ألغيت الاستيراد.');
+      const r = await restoreBackup(v.env, { mode });
+      setStatus(status, `تمت الاستعادة (${r.written.length} قسم). أعد فتح الصفحة عشان تشوف بياناتك.`, 'ok');
+      renderUndo();
+    } catch (e) {
+      setStatus(status, e.message || String(e), 'err');
+    }
+  });
+  $('backup-undo').addEventListener('click', async () => {
+    if (!confirm('ترجع بياناتك مثل ما كانت قبل آخر استيراد؟')) return;
+    try {
+      await undoRestore();
+      setStatus(status, 'تم التراجع. أعد فتح الصفحة.', 'ok');
+      renderUndo();
+    } catch (e) {
+      setStatus(status, e.message || String(e), 'err');
+    }
+  });
+}
+
 (async () => {
   await initSettings();
   initAccounts().catch(() => {});
+  initAtsCheck();
+  initBackup();
   initExtract();
   initAddress();
   initEducation();

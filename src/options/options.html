@@ -197,6 +197,20 @@
       <p id="cv-mode-note" class="muted small" hidden></p>
     </section>
 
+    <!-- Local ATS check of the CV -->
+    <section class="card" data-tab="docs">
+      <h2>فحص سيرتك ATS <span class="muted small">(محلي — ما يطلع شي من جهازك)</span></h2>
+      <p class="muted small">يقيس سيرتك المحفوظة مثل ما تقراها أنظمة التوظيف: التواصل، أسماء الأقسام، التنسيق، أفعال الإنجاز، الأرقام، الطول والتواريخ. الصق وصف وظيفة (اختياري) ونقيس الكلمات المفتاحية اللي ناقصتك.</p>
+      <label>وصف الوظيفة <span class="muted small">(اختياري)</span>
+        <textarea id="ats-jd" placeholder="الصق نص الإعلان هنا…"></textarea>
+      </label>
+      <div class="row">
+        <button id="ats-run" class="ghost">افحص سيرتي</button>
+        <span id="ats-status" class="status" role="status"></span>
+      </div>
+      <div id="ats-result" class="ats-result" hidden></div>
+    </section>
+
     <!-- Extra documents -->
     <section class="card" data-tab="docs" data-step="3">
       <h2>وثائق إضافية <span class="muted small">(اختياري)</span></h2>
@@ -231,7 +245,9 @@
 
       <details class="plan-add">
         <summary>+ أضف موقع توظيف</summary>
-        <p class="muted small">افتح الموقع، وابحث فيه عن أي مسمى (مثلاً "محاسب")، وانسخ رابط صفحة النتائج. اكتب الكلمة اللي بحثت فيها عشان نبدّلها بمسمياتك. نقدّم فيه بنفس قواعد الأمان: الشركة لازم تكون موثوقة.</p>
+        <p class="muted small">جاهزة بضغطة:</p>
+        <div id="plan-presets" class="row"></div>
+        <p class="muted small">أو افتح الموقع، وابحث فيه عن أي مسمى (مثلاً "محاسب")، وانسخ رابط صفحة النتائج. اكتب الكلمة اللي بحثت فيها عشان نبدّلها بمسمياتك. نقدّم فيه بنفس قواعد الأمان: الشركة لازم تكون موثوقة.</p>
         <div class="grid">
           <label>اسم الموقع
             <input id="add-name" type="text" placeholder="مثلاً: طاقات" />
@@ -311,6 +327,27 @@
       <h2>حساباتي في المواقع <span class="muted small">(اللي أنشأها المساعد لك)</span></h2>
       <p class="muted small">المساعد يدخل فيها بنفسه. لو تبي تدخل أنت، اضغط "اعرض" وانسخ كلمة المرور. محفوظة مشفّرة على جهازك بس.</p>
       <ul id="accounts-list" class="accounts"></ul>
+    </section>
+
+    <!-- Backup / restore -->
+    <section class="card" data-tab="profile">
+      <h2>نسخة احتياطية <span class="muted small">(لجهاز ثاني أو قبل إعادة التثبيت)</span></h2>
+      <p class="muted small">ملف واحد فيه بياناتك وسيرتك وإجاباتك المحفوظة وخطة التشغيل وسجل التقديمات. انتبه: الملف فيه بيانات شخصية (ومنها إجاباتك المحفوظة) — احفظه بمكان آمن. كلمات مرور المواقع ما تنتقل (مشفّرة بمفتاح خاص بهذا الجهاز).</p>
+      <label class="inline option">
+        <input id="backup-keys" type="checkbox" />
+        <span>أضمّن مفاتيح الذكاء الاصطناعي في الملف</span>
+      </label>
+      <div class="row">
+        <button id="backup-export">صدّر نسخة</button>
+        <button id="backup-import" class="ghost">استورد نسخة</button>
+        <input id="backup-file" type="file" accept="application/json,.json" hidden />
+        <select id="backup-mode" aria-label="طريقة الاستيراد">
+          <option value="merge">دمج (اللي عندي الحين يفوز)</option>
+          <option value="replace">استبدال باللي في الملف</option>
+        </select>
+        <button id="backup-undo" class="ghost" hidden>تراجع عن آخر استيراد</button>
+      </div>
+      <p id="backup-status" class="status" role="status"></p>
     </section>
 
     <!-- Search profile -->

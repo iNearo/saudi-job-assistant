@@ -116,6 +116,14 @@ export function makeCustomSite({ name, url, word }) {
   return { site: { id, custom: true, name: String(name || '').trim() || u.hostname.replace(/^www\./, ''), searchUrl, enabled: true, quota: 3 } };
 }
 
+// Ready-made job boards the user can add with one click (search links checked in Tawzeef Assistant).
+// They run as custom sites: same trust rules, {q} becomes each target title.
+export const SITE_PRESETS = [
+  { name: 'GulfTalent', url: 'https://www.gulftalent.com/saudi-arabia/jobs/title/accountant', word: 'accountant' },
+  { name: 'Naukrigulf', url: 'https://www.naukrigulf.com/accountant-jobs-in-saudi-arabia', word: 'accountant' },
+  { name: 'Indeed', url: 'https://sa.indeed.com/jobs?q=accountant&sort=date&fromage=30', word: 'accountant', note: 'قد يطلب اختبار تحقق بشري — تكمله أنت' },
+];
+
 export async function saveRunPlan(runPlan) {
   await chrome.storage.local.set({ runPlan });
 }
