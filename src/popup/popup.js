@@ -20,7 +20,7 @@
     const ctl = run
       ? h("button", { class: "btn danger", id: "popStop", style: "width:100%", onclick: async (e) => { await UI.busy(e.target, async () => { try { await send({ type: "auto:stop" }); await send({ type: "apply:stop" }); await send({ type: "outreach:stop" }); } catch (er) { UI.toast(er.message, 5000); } }); draw(); } }, "⏸ إيقاف الكل")
       : h("div", { class: "pbtns", style: "display:grid;gap:8px" },
-        h("button", { class: "btn p", id: "popAll", style: "font-size:16px;padding:12px", onclick: () => open("start") }, "🤖 الأتمتة الكاملة (كل شي)"),
+        h("button", { class: "btn p", id: "popAll", style: "font-size:16px;padding:12px", onclick: () => open("start") }, "▶ ابدأ (بحث + تقديم)"),
         h("button", { class: "btn", id: "popAuto", onclick: () => open("detailed") }, `🎛 الأتمتة التفصيلية${nSel ? ` (${nSel})` : ""}`));
     root.replaceChildren(
       h("div", { class: "card prof", id: "popProf" },
@@ -31,6 +31,7 @@
         h("div", { class: "kpis" }, h("div", {}, h("b", {}, String(st.today)), h("span", {}, "اليوم")), h("div", {}, h("b", {}, String(st.total)), h("span", {}, "الإجمالي")), h("div", {}, h("b", {}, String(d.cap)), h("span", {}, "الحد اليومي"))),
         !d.ready ? h("div", { class: "warn", style: "margin-top:8px" }, "بياناتك ناقصة (الاسم أو السيرة أو الهدف) — أكملها من البرنامج.") : null,
         d.aiReady ? null : h("div", { class: "hint", id: "popAiHint", style: "margin-top:8px;background:var(--maybe-bg);color:var(--maybe);padding:8px 10px;border-radius:12px" }, "🤖 الوكيل الذكي غير جاهز — يكمّل التقديم المتعثّر (LinkedIn، مواقع الجهات). أضف مفتاح Claude من ", h("a", { href: "#", id: "popAiSet", onclick: (e) => { e.preventDefault(); open("settings"); } }, "الإعدادات"), "."),
+        ap?.running && ap.queue?.length ? h("div", { class: "runcard pop-run", id: "popRun" }, h("b", {}, `📨 التقديم: ${Math.min((ap.idx || 0) + 1, ap.queue.length)} من ${ap.queue.length}${ap.dryRun ? " — اختبار" : ""}`), h("div", { class: "prog", style: "margin:6px 0" }, h("i", { style: `width:${Math.max(2, Math.round(((ap.idx || 0) / ap.queue.length) * 100))}%` })), (() => { const m = Object.values(ap.lanes || {}).find((x) => /فاصل/.test(x)) || ap.msg; return m ? h("div", { class: "hint", style: "margin:0" }, "⏱ " + String(m).slice(0, 90)) : null; })()) : null,
         h("div", { style: "margin-top:8px" }, card), ctl,
         d.review ? h("button", { class: "btn", style: "width:100%;margin-top:8px", onclick: () => send({ type: "review:open" }) }, `✉ مراجعة ${d.review} رسالة قبل الإرسال`) : null),
       h("div", { class: "card", id: "popAccts" },
@@ -45,8 +46,18 @@
   }
   ext.storage.onChanged.addListener((c, area) => {
     if (area !== "local") return;
+    const applyMoved = (ch) => { const o = ch?.oldValue || {}, n = ch?.newValue || {}; return !!o.running !== !!n.running || Object.keys(o.results || {}).length !== Object.keys(n.results || {}).length || !!o.waiting !== !!n.waiting; };
+    if (c.applyState && !applyMoved(c.applyState) && Object.keys(c).length === 1) return;          // only the step message changed
     if (!(c.apps || c.accounts || c.applyState || c.settings || c.selection || c.profile || c["outreachState:email"] || c["outreachState:li"] || c.reviewQ || (c.autoState && !!c.autoState.oldValue?.running !== !!c.autoState.newValue?.running))) return;
     clearTimeout(draw._t); draw._t = setTimeout(draw, 250);
   });
   draw();
+  /* [PERF] how long this page took to show, and how often storage changes make it redraw (numbers only, to Live Debug) */
+  try {
+    const perfLog = (msg, did) => HA.ext.runtime.sendMessage({ type: "dev:log", e: { src: "AUTO", kind: "info", msg: "[PERF] popup " + msg, did } }).catch(() => {});
+    requestAnimationFrame(() => setTimeout(() => perfLog(`opened in ${Math.round(performance.now())} ms`, { ms: Math.round(performance.now()) }), 0));
+    let ev = 0, bytes = 0; const keys = {};
+    HA.ext.storage.onChanged.addListener((c, area) => { if (area !== "local") return; ev++; for (const k in c) { const b = JSON.stringify(c[k].newValue ?? null).length; bytes += b; keys[k] = (keys[k] || 0) + 1; } });
+    setInterval(() => { if (!ev) return; perfLog(`${ev} storage changes in the last 60 s (${Math.round(bytes / 1024)} KB re-read): ${Object.entries(keys).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([k, n]) => `${k}×${n}`).join(", ")}`, { events: ev, kb: Math.round(bytes / 1024), keys: { ...keys } }); ev = 0; bytes = 0; for (const k in keys) delete keys[k]; }, 60e3);
+  } catch { /* */ }
 })(globalThis);

@@ -26,6 +26,8 @@
   @keyframes rp{from{transform:scale(.4);opacity:.95}to{transform:scale(5.5);opacity:0}}
   .panel{position:fixed;inset-inline:0;inset-block-end:18px;margin-inline:auto;width:min(540px,calc(100vw - 20px));pointer-events:auto;direction:rtl;text-align:right;
     font:14px/1.65 system-ui,'Segoe UI',Tahoma,sans-serif;color:#f8fafc;background:#0f172a;border:1px solid #334155;border-radius:16px;padding:12px 14px;box-shadow:0 12px 40px rgba(0,0,0,.45)}
+  .panel.up{inset-block-end:auto;inset-block-start:18px}
+  @media (min-width:900px){.panel{margin:0;left:auto;right:18px}}          /* wide screens: right side, so it never sits on the run log in the left corner */
   .hd{display:flex;align-items:center;gap:10px}
   .dot{width:10px;height:10px;border-radius:50%;background:#f59e0b;box-shadow:0 0 0 0 rgba(245,158,11,.7);animation:ping 1.4s infinite;flex:none}
   .dot.idle{animation:none;background:#64748b}.dot.ok{animation:none;background:#10b981}.dot.bad{animation:none;background:#f43f5e}
@@ -41,6 +43,12 @@
   button.stop{border-color:#7f1d1d;background:#450a0a;color:#fecaca;padding:3px 10px;font-size:12px}
   input{width:100%;margin-top:10px;padding:7px 10px;border-radius:10px;border:1px solid #475569;background:#0b1220;color:#f8fafc}
   @media (prefers-reduced-motion:reduce){.frame,.glow,.dot,.rp{animation:none}.frame{background-size:100% 100%}}
+  :host(.lt) .panel{color:#14201c;background:#fff;border-color:#cdd8d3;box-shadow:0 12px 40px rgba(0,0,0,.18)}
+  :host(.lt) .sub{color:#5a6a64}
+  :host(.lt) button{border-color:#cdd8d3;background:#f8faf9;color:#14201c}:host(.lt) button:hover{background:#eef3f1}
+  :host(.lt) button.p{background:#f59e0b;border-color:#d97706;color:#1f1300}:host(.lt) button.p:hover{background:#fbbf24}
+  :host(.lt) button.stop{border-color:#f3b4a8;background:#fbdcd6;color:#9a2a18}
+  :host(.lt) input{border-color:#cdd8d3;background:#fff;color:#14201c}
   `;
   function ensure() {
     if (host?.isConnected) return;
@@ -53,7 +61,11 @@
     hlEl = document.createElement("div"); hlEl.className = "hl";
     root.append(glow, frameEl, hlEl);
     (document.documentElement || document.body).append(host);
+    themeNow();
   }
+  /* Light / Dark / Automatic (Settings → المظهر واللغة); without the setting the panel stays dark as before */
+  const themeNow = () => { try { HA.theme?.isDark().then((d) => host?.classList.toggle("lt", !d)).catch(() => {}); } catch { /* */ } };
+  try { ext.storage.onChanged.addListener((c, area) => { if (area === "local" && c.settings) themeNow(); }); } catch { /* */ }
   const mk = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   const send = (m) => { try { return ext.runtime.sendMessage(m).catch(() => {}); } catch { return Promise.resolve(); } };
 
@@ -69,6 +81,7 @@
         if (!el.isConnected) return;
         const r = el.getBoundingClientRect();
         Object.assign(hlEl.style, { left: r.left - 3 + "px", top: r.top - 3 + "px", width: r.width + 6 + "px", height: r.height + 6 + "px" });
+        { const p = root.querySelector(".panel"); if (p) p.classList.toggle("up", r.bottom > innerHeight - (p.getBoundingClientRect().height + 36)); }          // never cover the field being filled: the panel moves to the top while the field is in its zone
         hlRaf = requestAnimationFrame(place);
       };
       place(); hlEl.classList.add("on");

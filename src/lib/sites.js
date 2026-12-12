@@ -460,6 +460,7 @@
         }
         return [...all.values()];
       }
+      for (let w = 0; w < 12 && !ad.scrapeList().length && !challenge(); w++) await HA.sleep(500);          // the first cards, not a fixed pause (6 s at most)
       const all = new Map();
       if (s === "linkedin") { HA.feedPush?.("🔎 نقرأ قائمة LinkedIn العامة لنفس البحث…", "gl"); for (const j of await liGuest()) all.set(j.url, j); HA.feedPush?.(`📥 قائمة LinkedIn: ${all.size} وظيفة`, "gl"); }      // the public job list LinkedIn serves for the same search — read even when the page itself has not drawn its cards
       for (let i = 0; i < 6; i++) {

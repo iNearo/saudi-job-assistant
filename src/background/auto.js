@@ -21,14 +21,6 @@
   const alive = async (id) => { const s = await get(); return !!s && s.running && s.id === id; };
   const core = () => HA.core;
 
-  /* a desktop notification (never blocks anything; no notifications = nothing happens) */
-  HA.notify = HA.notify || (async (id, title, message, sticky) => {
-    try {
-      if (!ext.notifications) return;
-      const o = { type: "basic", iconUrl: ext.runtime.getURL("icons/icon128.png"), title, message, priority: 2 };
-      try { await ext.notifications.create(id, sticky ? { ...o, requireInteraction: true } : o); } catch { await ext.notifications.create(id, o); }
-    } catch { /* notifications unavailable */ }
-  });
 
   const cfgOf = (s) => ({ consent: false, dryRun: false, liRisk: false, countdown: 5, widen: true, runMode: "hands", control: "script", ...(s.settings?.auto || {}) });
 
@@ -170,12 +162,13 @@
       s = await get();
       if (jobs.ids.length && !s.started?.apply) {
         let ids = jobs.ids.slice(0, jobs.left);
+        if (jobs.test) for (const b of (jobs.bypassed || []).filter((b) => ids.some((i) => sn.jobs[i]?.url === b.url)).slice(0, 80)) HA.devlog.test(`filter skipped — a normal run would leave it out: ${b.why}`, b);
         /* «all» mode: pick like a recruiter — each pick/skip gets a reason (what the person ticked himself in «selected» mode is never second-guessed) */
         if (eff === "all" && ids.length) ids = (await screen(id, sn, jobs.ids.slice(0, jobs.left + 40))).slice(0, jobs.left);
         if (!ids.length) await log(jobs.ids.length && jobs.left ? "ما بقي وظائف تستاهل التقديم بعد الانتقاء" : "وصلنا الحد اليومي للتقديم — نكمّل بكرة");
         else {
           await patch({ started: { ...(s.started || {}), apply: true }, phase: "apply", only: custom ? ids : s.only });
-          const dry = (s.dryRun == null ? !!c.dryRun : !!s.dryRun) || (await HA.devlog.dry());      // the Dev & Live Logs «Dry-Run» switch (ON by default) wins
+          const dry = await HA.devlog.testOn();      // only a Live Debug test run stops before every final submit (an old saved auto.dryRun is ignored)
           let agentFirst = false;
           if (s.control === "agent" && !dry) {
             const info = await agentInfo();
@@ -216,13 +209,14 @@
     await patch({ screen: { kept: r.keep.length, skipped: r.skip.length, ai: r.asked, picks: r.keep.slice(0, 12).map((k) => ({ id: k.id, title: title(k.id), why: k.why })), skips: r.skip.slice(0, 15).map((x) => ({ id: x.id, title: String(x.title || "").slice(0, 50), why: x.why })) } });
     await log(`انتقينا ${r.keep.length} من ${list.length}${r.skip.length ? ` وتخطّينا ${r.skip.length}${r.skip[0] ? " — مثلاً: " + String(r.skip[0].why).slice(0, 70) : ""}` : ""}${r.asked ? ` (راجعنا ${r.asked} بالذكاء الاصطناعي)` : ""}`);
     /* the less fitting ones are not thrown away (unless «تقديم صارم» is on): they go after the best ones, with the warning already logged above */
+    if (sn.settings?.dev?.testAny === true) { for (const x of r.skip) HA.devlog.test(`screening skipped — a normal run would leave it out: ${String(x.why || "").slice(0, 120)}`, { title: x.title, url: all[x.id]?.url }); return pool; }
     if (sn.settings?.apply?.strict === false && r.skip.length) { await log(`تنبيه: ${r.skip.length} وظيفة أقل ملاءمة — نقدّم عليها بعد الأفضل (من الإعدادات تقدر تشغّل «تقديم صارم»)`); return [...r.keep.map((k) => k.id), ...r.skip.map((x) => x.id)]; }
     return r.keep.map((k) => k.id);
   }
 
   /* the smart (browser-use style) agent finishes what the scripts could not: LinkedIn applications with extra questions, the company's own site, odd forms.
      It never logs in / registers / solves a captcha for the person — it stops and a notification asks him; a question it cannot answer from his data waits in «طلباتي» (the run goes on). */
-  const AGENT_WHY = new Set(["agent", "external", "questions", "no_modal", "no_button", "no_apply_button", "too_many_steps", "unconfirmed", "validation", "no_apply_response", "confirm"]);
+  const AGENT_WHY = new Set(["agent", "external", "questions", "no_modal", "no_button", "no_apply_button", "too_many_steps", "unconfirmed", "validation", "no_apply_response", "confirm", "selfheal"]);
   async function agentInfo() {
     const [st, ai] = [await HA.store.get("settings", {}), await HA.ai.cfg()], A = st.agent || {};
     let perm = false; try { perm = await ext.permissions.contains({ origins: ["*://*/*"] }); } catch { /* */ }
@@ -258,7 +252,8 @@
       if (tailor) { const m = await HA.cvtailor.forJob(j); if (m) await HA.agent.setApp?.(jid, { tailored: { at: m.at, headline: m.headline || "", gaps: m.gaps || [], reordered: m.reordered || 0 } }, ""); } else await HA.cvtailor.drop(jid);
       await HA.agent.setApp?.(jid, { agentTries: (a.agentTries || 0) + 1 }, "");
       await patch({ phase: "agent", msg: `الوكيل يكمّل التقديم (${n}): ${String(j.title || "").slice(0, 40)}` });
-      try { await HA.agent.start({ url, jobId: jid, lane: true, review: assist }); }
+      const hint = why === "selfheal" ? (a.questions || []).slice(0, 8).map((q) => `- «${String(q.q).slice(0, 80)}»: ${q.why || ""}`).join("\n") : "";
+      try { await HA.agent.start({ url, jobId: jid, lane: true, review: assist, hint }); }
       catch (e) { const m = String(e.message || e); if (/جاري/.test(m)) { seen.delete(jid); n--; tried--; await HA.sleep(5000); continue; } await log(`الوكيل: ${m.slice(0, 120)}`); break; }
       const t0 = Date.now(); let last = "";
       for (;;) {

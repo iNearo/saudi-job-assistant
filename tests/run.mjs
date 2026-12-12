@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 const require = createRequire(import.meta.url);
 const src = new URL('../src/', import.meta.url);
 globalThis.chrome = { storage: { local: { get: async () => ({}), set: async () => {} } }, runtime: { getURL: (x) => x, getManifest: () => ({ version: '0' }) } };
-for (const f of ['lib/util.js', 'lib/devlog.js', 'lib/guard.js', 'lib/atshints.js', 'lib/ats.js']) require(fileURLToPath(new URL(f, src)));
+for (const f of ['lib/util.js', 'lib/devlog.js', 'lib/notify.js', 'lib/guard.js', 'lib/atshints.js', 'lib/ats.js', 'lib/places.js', 'lib/tracks.js', 'lib/plan.js']) require(fileURLToPath(new URL(f, src)));
 const HA = globalThis.HA;
 let n = 0; const t = (name, fn) => { try { fn(); n++; } catch (e) { console.error('FAIL', name); throw e; } };
 
@@ -47,7 +47,61 @@ t('devlog hides password / otp / id / iban', () => { const c = HA.devlog.clean({
 t('devlog hides secret-looking values', () => { const c = HA.devlog.clean('iban SA0380000000608010167519 id 1012345678 card 4111 1111 1111 1111'); assert.ok(!/SA03|1012345678|4111/.test(c), c); });
 t('devlog pair hides answer to a sensitive question', () => { assert.equal(HA.devlog.pair('National ID number', '2123456789').a, '[محجوب]'); assert.equal(HA.devlog.pair('Years of experience', '5').a, '5'); });
 t('devlog keeps phone numbers', () => assert.equal(HA.devlog.clean('0551234567'), '0551234567'));
-t('dry-run on by default', () => { assert.equal(HA.devlog.dryOf({}), true); assert.equal(HA.devlog.dryOf({ dev: { dryRun: false } }), false); });
+t('self-heal on by default', () => { assert.equal(HA.devlog.healOf({}), true); assert.equal(HA.devlog.healOf({ dev: { selfHeal: false } }), false); assert.equal(HA.devlog.MAX, 300); });
+t('Stop Before Final Submit on by default (Live Debug only)', () => { assert.equal(HA.devlog.dryOf({}), true); assert.equal(HA.devlog.dryOf({ dev: { dryRun: false } }), false); });
+// the colours of the panels drawn on job sites (HA.theme.pal) are readable in both themes too
+for (const dark of [false, true]) {
+  const p = HA.theme.pal(dark), lum = (hex) => [1, 3, 5].map((k) => parseInt(hex.slice(k, k + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)).reduce((a, c, k) => a + c * [0.2126, 0.7152, 0.0722][k], 0);
+  const cr = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  for (const [a, b] of [['ink', 'bg'], ['mute', 'bg'], ['good', 'goodBg'], ['maybe', 'maybeBg'], ['weak', 'weakBg'], ['brandInk', 'brand'], ['brand', 'bg']])
+    t(`on-page contrast ${dark ? 'dark' : 'light'}: ${a} on ${b}`, () => assert.ok(cr(p[a], p[b]) >= 4.5, `${cr(p[a], p[b]).toFixed(2)} < 4.5`));
+}
+// notifications: defaults on, quiet hours across midnight, every old id has a type and a place to open, no sensitive values
+t('notifications: defaults, quiet hours, types', () => {
+  const N = HA.notify, c = N.cfgOf({});
+  assert.equal(c.on, true); assert.equal(c.group, true); assert.equal(c.quiet.on, false);
+  for (const ty of N.TYPES) assert.equal(c.types[ty.id], true, ty.id);
+  assert.equal(N.cfgOf({ notify: { types: { result: false } } }).types.result, false);
+  assert.equal(N.cfgOf({ notify: { types: { result: false } } }).types.reply, true);
+  const at = (h, m) => new Date(2026, 0, 1, h, m);
+  const q = { on: true, from: '23:00', to: '07:00' };
+  assert.equal(N.inQuiet(q, at(23, 30)), true); assert.equal(N.inQuiet(q, at(3, 0)), true); assert.equal(N.inQuiet(q, at(7, 0)), false); assert.equal(N.inQuiet(q, at(12, 0)), false);
+  assert.equal(N.inQuiet({ on: true, from: '13:00', to: '14:00' }, at(13, 30)), true);
+  assert.equal(N.inQuiet({ ...q, on: false }, at(23, 30)), false);
+  const want = { 'ha-login-linkedin': 'wait', 'ha-agent-wait': 'wait', 'ha-dry-pause': 'pause', 'ha-result-x': 'result', 'ha-run-done': 'done', 'ha-auto-done': 'done', 'ha-inbox': 'reply', 'ha-review': 'review', 'ha-update': 'update', 'ha-auto-fb': 'info', 'ha-welcome': 'info' };
+  for (const [id, ty] of Object.entries(want)) { assert.equal(N.typeOf(id), ty, id); assert.ok(N.TARGET[ty], ty + ' has a place to open'); }
+});
+t('notifications never keep a code or an ID number', async () => {
+  const saved = {}; const old = HA.store; HA.store = { get: async (k, d) => (k in saved ? saved[k] : d), set: async (k, v) => { saved[k] = v; }, patch: async (k, fn, d) => { saved[k] = fn(k in saved ? saved[k] : d); } };
+  try {
+    await HA.notify('ha-agent-wait', 'needs you', 'your verification code is 482913, iqama 2123456789');
+    const n = saved.notices[0]; assert.equal(n.type, 'wait'); assert.equal(n.read, false);
+    assert.ok(!/482913|2123456789/.test(n.message), n.message);
+  } finally { HA.store = old; }
+});
+// colours: every text / background pair the pages use stays readable (WCAG AA 4.5:1) in the light AND the dark theme
+{
+  const css = await readFile(new URL('app/app.css', src), 'utf8');
+  const vars = (blk) => Object.fromEntries([...blk.matchAll(/--([a-z0-9-]+):(#[0-9a-f]{3,6})/gi)].map((m) => [m[1], m[2]]));
+  const li = css.indexOf(':root{'), di = css.indexOf(':root[data-theme=dark]{--');
+  const light = vars(css.slice(li, css.indexOf('}', li))), dark = { ...light, ...vars(css.slice(di, css.indexOf('}', di))) };
+  const lum = (hex) => { let x = hex.slice(1); if (x.length === 3) x = [...x].map((c) => c + c).join(''); return [0, 2, 4].map((k) => parseInt(x.slice(k, k + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)).reduce((a, c, k) => a + c * [0.2126, 0.7152, 0.0722][k], 0); };
+  const cr = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  for (const [name, p] of [['light', light], ['dark', dark]]) for (const [a, b] of [['ink', 'bg'], ['ink', 'card'], ['ink2', 'card'], ['mute', 'card'], ['mute', 'bg'], ['good', 'good-bg'], ['maybe', 'maybe-bg'], ['weak', 'weak-bg'], ['info', 'info-bg'], ['brand-ink', 'brand'], ['brand', 'card'], ['brand', 'brand-soft']])
+    t(`contrast ${name}: ${a} on ${b}`, () => assert.ok(cr(p[a], p[b]) >= 4.5, `${cr(p[a], p[b]).toFixed(2)} < 4.5`));
+}
+t('test mode off by default, and always a dry run', () => { assert.equal(HA.devlog.testOf({}), false); assert.equal(HA.devlog.dryOf({ dev: { dryRun: false, testAny: true } }), true); assert.equal(HA.devlog.dryOf({ dev: { dryRun: false } }), false); });
+t('test mode queues filtered-out jobs and says why', () => {
+  const jobs = { a: { id: 'a', title: 'Accountant', url: 'u1', source: 'bayt', score: 8, goalOk: true, locOk: true }, b: { id: 'b', title: 'Welder', url: 'u2', source: 'bayt', score: 6, goalOk: false, locOk: true } };
+  const base = { jobs, apps: {}, ap: { enabled: {}, dailyCap: 25 }, gm: { connected: false }, goals: {}, sel: { jobs: new Set() }, settings: { apply: { strict: false } } };
+  assert.deepEqual(HA.plan.jobIds(base, 'all').ids, ['a']);
+  const t = HA.plan.jobIds({ ...base, settings: { apply: { strict: false }, dev: { testAny: true } } }, 'all');
+  assert.deepEqual(t.ids.sort(), ['a', 'b']); assert.equal(t.bypassed.length, 1); assert.match(t.bypassed[0].why, /job types/);
+});
+// career-goal catalogue (the «هدفك الوظيفي» picker): saved goals match by their English value, so none may disappear or repeat
+const OLD_GOALS = 'civil engineer,electrical engineer,mechanical engineer,chemical engineer,industrial engineer,site engineer,hse engineer,software developer,data analyst,network engineer,cybersecurity analyst,it support,ui ux designer,accountant,financial analyst,auditor,cashier,hr specialist,recruiter,hr coordinator,sales executive,marketing specialist,digital marketing,account manager,content creator,administrative assistant,executive assistant,coordinator,receptionist,data entry,customer service,customer success,supply chain specialist,logistics coordinator,procurement specialist,warehouse,nurse,pharmacist,lab technician,radiology technician,teacher,legal advisor,graphic designer,project manager,operations manager'.split(',');
+t('catalogue keeps every saved goal, no title twice', () => { const en = HA.CATALOG.flatMap((f) => f.items.map((it) => it[1])); assert.deepEqual(OLD_GOALS.filter((x) => !en.includes(x)), []); assert.equal(new Set(en).size, en.length); assert.ok(HA.CATALOG.every((f) => f.g && f.en && f.items.length && f.items.every((it) => it[0] && it[1]))); });
+t('goal matching: new fields and level-word goals', () => { const ok = (ar, en, title) => HA.goalCheck({ title }, { titles: [{ ar, en }] }).ok; assert.equal(ok('حارس أمن', 'security guard', 'Security Guard - Riyadh'), true); assert.equal(ok('تدريب تعاوني', 'co-op', 'متدرب تدريب تعاوني - محاسبة'), true); assert.equal(ok('تدريب تعاوني', 'co-op', 'Co-op Training Program'), true); assert.equal(ok('تدريب تعاوني', 'co-op', 'Senior Accountant'), false); assert.equal(ok('مهندس مدني', 'civil engineer', 'Civil Engineer'), true); });
 
 // update list = the files that ship (the in-app updater reads data/files.json)
 const walk = async (d, pre = '') => (await Promise.all((await readdir(d, { withFileTypes: true })).map((e) => (e.isDirectory() ? walk(new URL(e.name + '/', d), pre + e.name + '/') : [pre + e.name])))).flat();
@@ -61,4 +115,27 @@ const loaded = [...man.background.scripts, ...man.content_scripts.flatMap((c) =>
 t('loaded scripts exist', () => { for (const f of loaded) assert.ok(files.includes(f), f); });
 t('worker and Firefox load the same', () => assert.deepEqual([...sw.matchAll(/"\.\.\/([^"]+)"|"([a-z]+\.js)"/g)].map((m) => m[1] || 'background/' + m[2]), man.background.scripts));
 assert.equal(JSON.parse(await readFile(new URL('data/recruiters.json', src), 'utf8')).list.length, 0); n++;
+
+// «Stop Before Final Submit» is read only by Live Debug / test runs; LinkedIn never lets the tool submit
+{
+  const rd = (f) => readFile(new URL(f, src), 'utf8');
+  const [mainJs, autoJs, agentJs, applyJs, outBg, outLib, appJs, autoUi, popJs] = await Promise.all(['background/main.js', 'background/auto.js', 'background/agent.js', 'lib/apply.js', 'background/outreach.js', 'lib/outreach.js', 'app/app.js', 'app/autoui.js', 'popup/popup.js'].map(rd));
+  t('normal runs do not read the switch', () => {
+    assert.equal((mainJs.match(/HA\.devlog\.dry\(\)/g) || []).length, 1, 'main.js: only the Live Debug URL test');
+    assert.ok(mainJs.indexOf('HA.devlog.dry()') > mainJs.indexOf('async function devTest'), 'the one call is in the Live Debug URL test');
+    assert.match(mainJs, /dryRun = !!dry0 \|\| test;/);
+    for (const [name, s] of [['auto.js', autoJs], ['agent.js', agentJs], ['outreach.js', outBg]]) assert.doesNotMatch(s, /devlog\??\.dry\(\)/, name);
+  });
+  t('the switch is shown only in Live Debug', () => {
+    for (const [name, s] of [['app.js', appJs], ['autoui.js', autoUi], ['popup.js', popJs]]) assert.doesNotMatch(s, /dryCardLive|id: "(acDry|dry|saDry)"|for: "(acDry|dry|saDry)"/, name);
+    assert.match(autoUi, /فاهم إن الأداة تعبّي الطلبات وتقدّم عني/);
+  });
+  t('LinkedIn: the person presses the final submit', () => {
+    assert.match(applyJs, /maxSteps: 14, root: modalSel, userSubmits: true/);
+    assert.match(applyJs, /if \(o\.dryRun \|\| cfg\.userSubmits\) return pauseAtFinal/);
+    assert.match(agentJs, /if \(isLi && !\(await HA\.devlog\?\.testOn\?\.\(\)\)\)/);
+    assert.match(outBg, /if \(channel === "li"\) wantMode = "review";/);
+    assert.match(outLib, /mode: "review" \} \}\);/);
+  });
+}
 console.log(`${n} passed`);
