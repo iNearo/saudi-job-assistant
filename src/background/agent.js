@@ -46,7 +46,7 @@
   }
 
   /* ---------- run lifecycle ---------- */
-  async function start({ url, tabId, jobId, fromMenu, lane, review } = {}) {
+  async function start({ url, tabId, jobId, fromMenu, lane, review, hint } = {}) {
     const [c, ai] = [await cfg(), await HA.ai.cfg()];
     if (!c.enabled) throw new Error("الوكيل الذكي مو مفعّل — فعّله من الإعدادات.");
     if (!HA.ai.ready(ai)) throw new Error("الوكيل يحتاج وكيل ذكاء اصطناعي: اختر Claude أو Gemini أو ChatGPT/OpenAI وحط مفتاحه في الإعدادات.");
@@ -58,6 +58,7 @@
     let host = ""; try { host = new URL(url).hostname; } catch { /* */ }
     const run = { hands: c.mode === "auto", id: HA.uid(), stage: "setup", url, host, tabId: tabId || null, jobId: jobId || null, jobTitle: job?.title || "", jobCompany: job?.company || "", account: null, mode: null, step: 0, history: [], af: {}, ack: {}, fails: 0, startedAt: Date.now(), waiting: null, stop: false, viaMenu: !!fromMenu, lane: !!lane, review: !!review, deep: false, qd: {} };
     await setRun(run);
+    if (hint) { run.hint = clip(hint, 900); await setRun(run); HA.devlog?.agent("heal", "[SELF-DEBUG] Escalated to the AI agent: " + clip(hint, 200), { url, job: run.jobTitle }); }      // fields the script could not make stick (lib/autofill.js selfHeal)
     if (tabId) { tick(); return { started: true }; }
     await HA.popups.enqueue({ kind: "agent", key: "agent:" + run.id, url, w: 1000, h: 860 });
     return { started: true, popup: true };
@@ -203,7 +204,7 @@ ${run.hands ? `9. HANDS-OFF: the candidate is NOT watching and must not be inter
     const hist = run.history.slice(-14).map((h) => (h.t === "ask_user" ? `ask_user "${h.q}" → person answered: ${h.a}` : `${h.t}${h.index !== undefined ? " [" + h.index + "]" : ""}${h.value ? ' "' + clip(h.value, 40) + '"' : ""} → ${h.res}`)).join("\n") || "(nothing yet)";
     const ats = HA.atsFor?.(snap.url);
     const siteHints = ats ? `\n\nSITE NOTES (${ats.name} — how this tracking system works):\n- ${ats.hints.join("\n- ")}` : "";
-    const user = `CANDIDATE DATA:\n${await candidateData()}\n\nPREVIOUS ACTIONS:\n${hist}${siteHints}\n\nPAGE: ${snap.title} — ${snap.url}\nflags: ${JSON.stringify(snap.flags)}  scroll ${snap.scroll.y}/${snap.scroll.max}  empty fields: ${snap.emptyFields}\n<page>\nVISIBLE TEXT: ${snap.text}\n\nELEMENTS:\n${snap.elements.map(elLine).join("\n")}\n</page>\n\nChoose the next single action.`;
+    const user = `CANDIDATE DATA:\n${await candidateData()}\n\nPREVIOUS ACTIONS:\n${hist}${siteHints}${run.hint ? "\n\nSCRIPT SELF-DEBUG — the form-filler could not make these fields keep their value (fix them first, with the real widget: open the dropdown and pick, or type and pick the suggestion):\n" + run.hint : ""}\n\nPAGE: ${snap.title} — ${snap.url}\nflags: ${JSON.stringify(snap.flags)}  scroll ${snap.scroll.y}/${snap.scroll.max}  empty fields: ${snap.emptyFields}\n<page>\nVISIBLE TEXT: ${snap.text}\n\nELEMENTS:\n${snap.elements.map(elLine).join("\n")}\n</page>\n\nChoose the next single action.`;
     return HA.ai.json({ system: systemPrompt(run), user, schema: SCHEMA, maxTokens: 700, fast: !run.deep });
   }
 
@@ -287,7 +288,7 @@ ${run.hands ? `9. HANDS-OFF: the candidate is NOT watching and must not be inter
         if (snap.emptyFields >= 2 && !run.af[key + sigF]) {
           run.af[key + sigF] = true;
           const a = await toTab(run.tabId, { type: "agent:autofill" });
-          run.history.push({ n: run.step, t: "autofill", res: a?.ok ? `filled ${a.filled.length} fields${a.files?.length ? ", files: " + a.files.join(",") : ""}` : "failed " + (a?.err || "") });
+          run.history.push({ n: run.step, t: "autofill", res: a?.ok ? `filled ${a.filled.length} fields${a.files?.length ? ", files: " + a.files.join(",") : ""}${a.stuck?.length ? "; these did NOT keep their value (fix with the real widget): " + a.stuck.map((x) => `"${clip(x.q, 50)}" (${x.why})`).join("; ") : ""}` : "failed " + (a?.err || "") });
           run.step++; await setRun(run);
           if (a?.ok && a.filled.length) await panel(run, { tone: "run", status: `عبّينا ${a.filled.length} حقل من بياناتك`, body: "نكمل بقية الأسئلة…" });
           await HA.sleep(500); continue;

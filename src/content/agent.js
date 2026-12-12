@@ -185,7 +185,7 @@
     const r = await A.fillIn(document, { ...d, strictFiles: true });
     HA.devlog?.fill("fill", `agent form-filler: filled ${r.filled.length}${r.unknown.length ? `, ${r.unknown.length} unanswered` : ""}`, { url: location.href, did: { values: (r.detail || []).slice(0, 40).map((d) => HA.devlog.pair(d.q, d.a)), files: r.files || [], unanswered: r.unknown.slice(0, 20).map((u) => u.q) } });
     const first = document.querySelector("[data-ha-filled]"); if (first) FX?.highlight(first, "عبّينا " + r.filled.length + " حقل", 1600);
-    return { ok: true, filled: r.filled.slice(0, 30), unknown: r.unknown.slice(0, 12), files: r.files };
+    return { ok: true, filled: r.filled.slice(0, 30), unknown: r.unknown.slice(0, 12), files: r.files, stuck: (r.stuck || []).slice(0, 8) };
   }
 
   ext.runtime.onMessage.addListener((m, sender, reply) => {

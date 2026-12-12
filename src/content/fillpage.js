@@ -23,9 +23,9 @@
     if (!d?.ok || !d.profile) return toast("ما فيه بيانات محفوظة — أكمل الإعداد في مساعد التوظيف أولاً.", false);
     const r = await HA.autofill.run({ ...d, strictFiles: true });
     const n = r.filled.length, f = r.files || [];
-    HA.devlog?.fill("fill", `page filler: filled ${n}${r.skipped?.length ? `, ${r.skipped.length} left` : ""}`, { url: location.href, did: { filledLabels: r.filled.slice(0, 40), files: f, unanswered: (r.skipped || []).slice(0, 20) } });
+    HA.devlog?.fill("fill", `page filler: filled ${n}${r.skipped?.length ? `, ${r.skipped.length} left` : ""}`, { url: location.href, did: { filledLabels: r.filled.slice(0, 40), files: f, unanswered: (r.skipped || []).slice(0, 20), stuck: (r.stuck || []).map((x) => `${x.q} — ${x.why}`) } });
     if (!n && !f.length) return toast("ما لقينا حقول نقدر نعبّيها في هذه الصفحة.", false);
-    toast(`عبّينا ${n} حقل${f.length ? " وأرفقنا: " + f.join("، ") : ""}. راجع الحقول المظللة بالأخضر. كلمة المرور والموافقات والإرسال عليك.${r.skipped?.length ? ` (بقي ${r.skipped.length} حقل بدون إجابة)` : ""}`, true);
+    toast(`عبّينا ${n} حقل${f.length ? " وأرفقنا: " + f.join("، ") : ""}. راجع الحقول المظللة بالأخضر. كلمة المرور والموافقات والإرسال عليك.${r.skipped?.length ? ` (بقي ${r.skipped.length} حقل بدون إجابة)` : ""}${r.stuck?.length ? ` ⚠ ${r.stuck.length} حقل رفض الموقع قيمته — عبّه بنفسك: ${r.stuck.map((x) => x.q).slice(0, 3).join("، ")}` : ""}`, true);
   } catch (e) { toast("تعذّر التعبئة: " + String(e.message || e).slice(0, 80), false); }
   finally { g.__haFillBusy = false; }
 })(globalThis);

@@ -150,7 +150,7 @@
 
   /* ---------- shared: walk a (possibly multi-step) form until it is submitted ---------- */
   async function walkForm(o, root, step, need, done, cfg) {
-    let lastSig = "";
+    let lastSig = ""; const nextHealed = new Set();
     for (let i = 0; i < cfg.maxSteps; i++) {
       const cur = cfg.root();
       if (cur) root = cur;
@@ -170,7 +170,7 @@
             o.answers = { ...o.answers, custom: [...(o.answers?.custom || []), ...ai.answers.map((a) => ({ k: a.q, a: a.a, ai: true }))] };
             step("🤖 جاوب من سيرتك: " + ai.answers.map((a) => `«${String(a.q).slice(0, 40)}» ← ${String(a.a).slice(0, 30)}`).join(" • "));
             const r2 = await HA.autofill.fillIn(root, { profile: o.profile, cvFile: o.cvFile, photoFile: o.photoFile, docs: o.docs, answers: o.answers, cvText: o.cvText, jobText: o.jobText, jobTitle: o.job?.title || "", note: (m) => step("💬 " + m), upload: false, ...(cfg.fillOpts?.(root) || {}), });
-            r.filled.push(...r2.filled); r.detail = [...(r.detail || []), ...(r2.detail || [])]; r.unknown = r2.unknown;
+            r.filled.push(...r2.filled); r.detail = [...(r.detail || []), ...(r2.detail || [])]; r.unknown = r2.unknown; r.stuck = [...(r.stuck || []), ...(r2.stuck || [])];
           } else if (ai && ai.why === "no_ai") step("ما فيه مفتاح API شغّال — نرجّع الأسئلة لك (أضف المفتاح من الإعدادات عشان يجاوب عنك)");
           else if (ai?.ok) step("الذكاء الاصطناعي ما لقى الجواب في سيرتك — يرجع لك السؤال بدل ما يخمّن");
         }
@@ -180,6 +180,8 @@
       for (const d of r.detail || []) if (!(o.answerLog ||= []).some((x) => x.q === d.q)) { o.answerLog.push(d); step(`✍️ «${String(d.q).slice(0, 55)}» ← ${String(d.a).slice(0, 40)} (${d.src})`); }
       step(`خطوة ${i + 1}: عبّينا ${r.filled.length}${r.files?.length ? " + " + r.files.join("، ") : ""}${r.unknown.length ? `، بلا إجابة ${r.unknown.length}` : ""}`);
       { const af = await cfg.afterFill?.(root); if (af?.need) return need(af.need, { questions: [{ q: af.q, why: af.why }] }); }
+      /* self-debug step 3: fields the page kept throwing away (after retry + re-scan) go to the AI agent with the exact reason (background/auto.js → agentLane) */
+      if (r.stuck?.length) { step(`🛠 Self-Debug: ${r.stuck.length} حقل ما ثبتت قيمته بعد إعادة المحاولة — نسلّمه للوكيل الذكي: ${r.stuck.map((x) => "«" + String(x.q).slice(0, 40) + "»").join("، ")}`); return need("selfheal", { questions: r.stuck.map((x) => ({ q: x.q, why: "Self-Debug: " + x.why })) }); }
       if (r.unknown.length) return need("questions", { questions: r.unknown });
       if (captcha()) return need("captcha");
       const submit = findBtn(root, cfg.submit);
@@ -203,6 +205,17 @@
         return need("no_button");
       }
       const sig = T(root).slice(0, 300) + root.querySelectorAll("input,select,textarea").length;
+      /* self-debug for «Next»: the step did not move — retry once with a real browser click before giving up */
+      if (sig === lastSig && i > 0 && !nextHealed.has(sig) && (await HA.devlog?.healOn?.()) !== false) {
+        nextHealed.add(sig);
+        const errs0 = [...root.querySelectorAll('[role=alert], .artdeco-inline-feedback--error, [class*="error" i]')].filter(vis).map(T).filter(Boolean).slice(0, 3);
+        const tc = await trustedClick(nxt); if (!tc?.ok) for (const t of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) nxt.dispatchEvent(new MouseEvent(t, { bubbles: true, cancelable: true, composed: true, view: window }));
+        const sigNow = () => { const rr = cfg.root(); return rr ? T(rr).slice(0, 300) + rr.querySelectorAll("input,select,textarea").length : "gone"; };
+        await waitFor(() => sigNow() !== sig, 6000);
+        const moved = sigNow() !== sig;
+        DL?.push({ src: "APPLY", kind: moved ? "heal" : "warn", msg: `[SELF-DEBUG] Detected: «${T(nxt).slice(0, 30)}» did not move the form → Diagnosed: ${errs0.length ? "site validation: " + errs0.join(" | ") : "click ignored (covered / needs a real click)"} → Retried: ${tc?.ok ? "real browser click" : "full mouse-event sequence"} → ${moved ? "Resolved" : "Escalated"}`, url: location.href, job: o.job?.title });
+        if (moved) { await HA.sleep(700); continue; }
+      }
       if (sig === lastSig && i > 0) { const errs = [...root.querySelectorAll('[role=alert], .artdeco-inline-feedback--error, [class*="error" i]')].filter(vis).map(T).filter(Boolean).slice(0, 4); step("الخطوة ما تقدمت"); return need("validation", { questions: errs.map((q) => ({ q, why: "الموقع يطلب تصحيحاً" })) }); }
       lastSig = sig;
       step(`ضغط «${T(nxt).slice(0, 30)}»`); await gclick(nxt);
