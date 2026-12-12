@@ -106,10 +106,12 @@
   /* «Receiving end does not exist»: the page is still loading its ads/trackers (it never reaches "complete" in time) so our helper was not put in yet —
      we put it in ourselves (same files as the manifest; the helper ignores a second copy) and ask again */
   const CS_FILES = ["lib/util.js", "lib/devlog.js", "lib/guard.js", "lib/places.js", "lib/tracks.js", "lib/sites.js", "lib/autofill.js", "lib/apply.js", "content/assistant.js"];
-  async function sendToTab(tabId, msg, tries = 8) {
+  /* a promise with a time limit: rejects with «what» after ms */
+  const limit = (p, ms, what) => { let to; return Promise.race([p, new Promise((_, rej) => { to = setTimeout(() => rej(new Error(`${what}: ما ردّت خلال ${Math.round(ms / 1000)} ث`)), ms); })]).finally(() => clearTimeout(to)); };
+  async function sendToTab(tabId, msg, tries = 8, ms = msg?.type === "ha:scrape" ? 120000 : 45000) {
     let last, injected = false;
     for (let i = 0; i < tries; i++) {
-      try { const r = await ext.tabs.sendMessage(tabId, msg); if (r) return r; } catch (e) { last = e; }
+      try { const r = await limit(ext.tabs.sendMessage(tabId, msg), ms, "الصفحة"); if (r) return r; } catch (e) { last = e; if (/ما ردّت خلال/.test(String(e.message))) { HA.devlog.auto("warn", `[WATCHDOG] the page did not answer «${msg?.type}» in ${Math.round(ms / 1000)} s — stopped waiting`); break; } }
       if (!injected && /Receiving end does not exist|Could not establish connection/i.test(String(last?.message || last || ""))) {
         injected = true; try { await ext.scripting.executeScript({ target: { tabId }, files: CS_FILES }); await HA.sleep(600); continue; } catch { /* no access to that page */ }
       }
@@ -158,7 +160,7 @@
   const autoCfg = async () => (await HA.store.get("settings", {})).auto || {};
   const showTabs = async (kind) => { const a = await autoCfg(); if (a.showTabs === false) return false; return kind === "apply" ? (a.flow || "queue") === "queue" : true; };
   /* the work pages open in a small pop-up WINDOW (no tab bar, nothing mixed into the person's own tabs) — «auto.window: "tab"» brings back a normal tab */
-  const PERF = { tabs: 0, wins: 0, t0: 0 };          // [PERF] what a search opens (Live Debug / debug bridge)
+  const PERF = { tabs: 0, wins: 0, reused: 0, t0: 0 };          // [PERF] what a search opens (Live Debug / debug bridge)
   async function openTab(url, kind, text) {
     const cfg = await autoCfg(), active = await showTabs(kind);
     if (kind === "search") PERF.tabs++;
@@ -176,7 +178,45 @@
     if (o.win?.id != null) await ext.windows.remove(o.win.id).catch(() => {}); else await ext.tabs.remove(o.tab.id).catch(() => {});
     if (o.prev?.id) { ext.tabs.update(o.prev.id, { active: true }).catch(() => {}); if (o.prev.windowId != null) ext.windows?.update?.(o.prev.windowId, { focused: true }).catch(() => {}); }
   }
+  /* searching WITHOUT opening and closing pages: while a search runs, each site gets ONE background tab — never a window, never focus — that is
+     re-used for every query and job page of that site, and closed once when the search ends. «auto.showSearch: true» (Settings → المواقع والتقديم →
+     «اعرض صفحات البحث») brings back the visible pages with the green bar and the live card. */
+  const SEARCH_TABS = new Map();          // site → tabId
+  let searchHidden = false;               // set when a search starts
+  const showSearch = async () => (await autoCfg()).showSearch === true;
+  /* resolves when the tab finished loading (or after ms) — registered BEFORE the navigation so a fast page is never missed */
+  const loadDone = (tabId, ms = 35000) => new Promise((res) => {
+    const l = (id, ch) => { if (id === tabId && ch.status === "complete") done(); };
+    const to = setTimeout(() => done(), ms);
+    function done() { clearTimeout(to); ext.tabs.onUpdated.removeListener(l); res(); }
+    ext.tabs.onUpdated.addListener(l);
+  });
+  const noHash = (u) => String(u || "").split("#")[0];
+  async function searchTab(url) {
+    const key = hostPlatform(url) || "other";
+    const id = SEARCH_TABS.get(key);
+    if (id != null) {
+      const cur = await ext.tabs.get(id).catch(() => null);
+      if (cur) {
+        if (noHash(cur.url) === noHash(url) && cur.status === "complete") { await ext.tabs.update(id, { url }).catch(() => {}); PERF.reused++; return id; }   // same page, other words (Jadarat): no reload
+        const wait = loadDone(id); await ext.tabs.update(id, { url }); await wait; PERF.reused++; return id;
+      }
+      SEARCH_TABS.delete(key);
+    }
+    const t = await ext.tabs.create({ url, active: false }); PERF.tabs++;
+    const wait = loadDone(t.id);
+    ext.tabs.update(t.id, { autoDiscardable: false }).catch(() => {});          // the browser must not unload it between two queries
+    SEARCH_TABS.set(key, t.id); await wait;
+    return t.id;
+  }
+  async function closeSearchTabs() { for (const id of SEARCH_TABS.values()) { BANNER.delete(id); await ext.tabs.remove(id).catch(() => {}); } SEARCH_TABS.clear(); }
   async function withTab(url, fn, text = "", post = null) {
+    if (looping && searchHidden) {
+      const id = await searchTab(url);
+      const res = await fn(id);
+      if (post) await post(res, id);
+      return res;
+    }
     const o = await openTab(url, "search", text);
     try {
       await waitComplete(o.tab.id); if (text) await banner(o.tab.id, text);
@@ -196,7 +236,8 @@
   let looping = false;
   const setSearch = (patch) => HA.store.patch("searchState", (s) => ({ ...s, ...patch }), {});
   async function startSearch({ platforms, auto } = {}) {
-    Object.assign(PERF, { tabs: 0, wins: 0, t0: Date.now() });
+    Object.assign(PERF, { tabs: 0, wins: 0, reused: 0, t0: Date.now() });
+    searchHidden = !(await showSearch());
     const goals = await getGoals();
     if (platforms?.length) goals.platforms = [...new Set(platforms)];
     else if (!goals.platforms?.length) goals.platforms = await HA.ensurePlatforms().catch(() => []);          // «الأتمتة التفصيلية»: only the sites the person ticked (even if they were not in the saved goals)
@@ -251,7 +292,7 @@
     } catch (e) { await setL({ running: false, at: Date.now(), error: String(e.message || e).slice(0, 120) }); throw e; }
     finally { listingBusy.delete(platform); }
   }
-  async function stopSearch() { await setSearch({ running: false, phase: "stopped", msg: "تم الإيقاف" }); await ext.alarms.clear("ha-watch"); }
+  async function stopSearch() { await setSearch({ running: false, phase: "stopped", msg: "تم الإيقاف" }); await ext.alarms.clear("ha-watch"); await closeSearchTabs(); }
 
   async function loop() {
     if (looping) return; looping = true;
@@ -270,7 +311,8 @@
           }
           const step = st.plan[st.idx];
           if (st.blocked.includes(step.platform)) { await setSearch({ idx: st.idx + 1 }); continue; }
-          await setSearch({ msg: `${PNAME[step.platform]}: ${step.title}${step.city ? " — " + step.city : ""}` });
+          await setSearch({ msg: `${PNAME[step.platform]}: ${step.title}${step.city ? " — " + step.city : ""}`, site: step.platform });
+          HA.devlog.auto("scan", `search ${st.idx + 1} of ${st.plan.length} — ${PNAME[step.platform]}: ${step.title}${step.city ? " — " + step.city : ""} — ${st.found || 0} new jobs so far`);
           try {
             const q = step.platform === "jadarat" ? decodeURIComponent((step.url.split("#ha-q=")[1] || "")) : "";
             let r = null;
@@ -281,6 +323,12 @@
               if (rr.blocked) {
                 const cur = await HA.store.get("searchState");
                 await say(rr.blocked === "captcha" ? "⛔ الموقع طلب اختبار تحقق بشري — أكمله بنفسك ثم أعد البحث" : "⛔ ما فيه جلسة دخول — سجّل دخولك في المتصفح ثم أعد البحث");
+                if (searchHidden && tid) {          // the person has to act: this page is now theirs (kept open, not re-used), with the reason on it and in a notification
+                  for (const [k, v] of SEARCH_TABS) if (v === tid) SEARCH_TABS.delete(k);
+                  const why = rr.blocked === "captcha" ? `${PNAME[step.platform]} طلب اختبار تحقق بشري — أكمله بنفسك ثم أعد البحث` : `سجّل دخولك في ${PNAME[step.platform]} بنفسك ثم أعد البحث`;
+                  BANNER.set(tid, { text: why, lines: [] }); await banner(tid, why);
+                  note("ha-need-" + step.platform, rr.blocked === "captcha" ? "خطوة تنتظرك: اختبار تحقق" : `خطوة تنتظرك: تسجيل دخول ${PNAME[step.platform]}`, why + " — اضغط هنا لفتح الصفحة.", true, { type: "wait", tabId: tid });
+                }
                 await setSearch({ blocked: [...cur.blocked, step.platform], errors: [...cur.errors, `${PNAME[step.platform]}: ${rr.blocked === "captcha" ? "طلب الموقع اختبار تحقق بشري — افتحه في المتصفح وأكمله بنفسك ثم أعد البحث" : "سجّل دخولك في المتصفح ثم أعد البحث"}`] });
                 return;
               }
@@ -311,10 +359,10 @@
                 const top = seen.filter((j) => !verdict(j)).sort((a, b) => (b.score || 0) - (a.score || 0)).slice(0, 2);
                 for (const j of top) await say(`✔ «${String(j.title || "").slice(0, 38)}» — ${j.company || ""} (نقاط ${j.score ?? "—"})`);
               }
-              await HA.sleep(2200);          // time to read the card before the page closes
+              if (!searchHidden) await HA.sleep(2200);          // time to read the card before the page closes (only when the pages are shown)
             };
             if (HA.PLATFORMS.find((p) => p.id === step.platform)?.kind === "listing") { try { const jobs = await HA.listing.list(step.platform, step.url); if (jobs.length) { r = { jobs, blocked: false }; await handle(r, 0); } } catch { /* page reading below */ } }
-            if (!r) r = await withTab(step.url, (tid) => sendToTab(tid, { type: "ha:scrape", query: q }), `نبحث في ${PNAME[step.platform]}: ${step.title}${step.city ? " — " + step.city : ""} (${st.idx + 1} من ${st.plan.length})`, handle);
+            if (!r) r = await limit(withTab(step.url, (tid) => sendToTab(tid, { type: "ha:scrape", query: q }), `نبحث في ${PNAME[step.platform]}: ${step.title}${step.city ? " — " + step.city : ""} (${st.idx + 1} من ${st.plan.length})`, handle), 180000, `بحث ${PNAME[step.platform]}`).catch(async (er) => { if (/ما ردّت خلال/.test(String(er.message))) { HA.devlog.auto("error", `[WATCHDOG] search step stopped after 3 min — ${PNAME[step.platform]}: ${step.title} — moving to the next one`); const k = step.platform, id = SEARCH_TABS.get(k); if (id != null) { SEARCH_TABS.delete(k); ext.tabs.remove(id).catch(() => {}); } } throw er; });
           } catch (e) { const cur = await HA.store.get("searchState"); await setSearch({ errors: [...(cur.errors || []), `${PNAME[step.platform]}: ${String(e.message || e).slice(0, 80)}`] }); }
           await setSearch({ idx: (await HA.store.get("searchState")).idx + 1 });
           await HA.sleep(1800 + Math.random() * 2200);
@@ -332,7 +380,7 @@
                   const j2 = (await HA.store.get("jobs", {}))[job.id];
                   await feed(tid, j2 ? (j2.goalOk === false ? `⏭ بعيدة عن مجالك — ما راح نقدّم عليها` : j2.locOk === false ? `⏭ خارج الأماكن اللي اخترتها — ما راح نقدّم عليها` : `✔ مناسبة — نقاطها ${j2.score ?? "—"}${j2.emails?.length ? "، فيها إيميل للتقديم" : ""}`) : "✔ انحفظت التفاصيل");
                 }
-                await HA.sleep(1800);
+                if (!searchHidden) await HA.sleep(1800);
               });
               if (d?.description && !saved) await upsertJobs([{ url: job.url, title: job.announcement ? job.title : job.title, company: job.company || d.company, location: d.location || job.location, description: d.description, emails: d.emails, ...(d.announcement ? { announcement: true, titles: d.titles || [], applyUrl: d.applyUrl || "" } : {}) }]);
             } catch { /* keep the search-card data */ }
@@ -341,7 +389,7 @@
           await setSearch({ eidx: st.eidx + 1 });
         } else break;
       }
-    } finally { looping = false; }
+    } finally { looping = false; if (!(await HA.store.get("searchState", null))?.running) await closeSearchTabs(); }
   }
   /* the AI's second opinion on borderline search results runs AFTER the search is finished and never delays anything: not while «الأتمتة» is running, and not when the AI is paused */
   async function review() {
@@ -361,7 +409,7 @@
   async function finish() {
     const st = await HA.store.get("searchState");
     await setSearch({ running: false, phase: "done", msg: `انتهينا — ${st.found} وظيفة جديدة`, finishedAt: Date.now() });
-    HA.devlog.auto("info", `[PERF] search took ${Math.round((Date.now() - PERF.t0) / 1000)} s — ${PERF.tabs} search tabs opened (${PERF.wins} as pop-up windows), ${st.found} new jobs`, { did: { ms: Date.now() - PERF.t0, tabs: PERF.tabs, windows: PERF.wins, found: st.found } });
+    HA.devlog.auto("info", `[PERF] search took ${Math.round((Date.now() - PERF.t0) / 1000)} s — ${PERF.tabs} search tabs opened (${PERF.wins} as pop-up windows, ${PERF.reused} pages re-used an open tab), ${st.found} new jobs${searchHidden ? " — pages hidden" : " — pages shown"}`, { did: { ms: Date.now() - PERF.t0, tabs: PERF.tabs, windows: PERF.wins, reused: PERF.reused, found: st.found, hidden: searchHidden } });
     perfStorage("after search");
     await ext.alarms.clear("ha-watch");
   }
@@ -512,7 +560,8 @@
   /* every real send/submission (used for the hourly and daily limits) and the pause between two of them, in seconds */
   const sentTimes = (apps) => Object.values(apps).filter((a) => a.appliedAt && ["email", "site"].includes(a.via) && a.status !== "failed").map((a) => a.appliedAt).sort((x, y) => x - y);
   const pickGap = (prefs, kind) => {
-    if (prefs.delayMode === "custom") { const a = Math.max(3, +prefs.delayMin || 3), b = Math.max(a, +prefs.delayMax || a); return a + Math.random() * (b - a); }
+    const floor = kind === "email" ? 10 : 20;          // the safe minimum (protects the account from «too fast = a bot» limits)
+    if (prefs.delayMode === "custom") { const a = Math.max(floor, +prefs.delayMin || floor), b = Math.max(a, +prefs.delayMax || a); return a + Math.random() * (b - a); }
     return kind === "email" ? 10 + Math.random() * 15 : 20 + Math.random() * 35;      // default: 20–55 s between site applications, 10–25 s between e-mails
   };
   /* [PERF] the biggest storage keys (sizes only) */
@@ -607,7 +656,12 @@
       try {
         await setLane(lane, `${laneName(lane)}: نقدّم ${String(job.title || "").slice(0, 36)}`);
         st = await HA.store.get("applyState", null);
-        const t0 = Date.now(); res = await applyOne(job, st); res.ms = Date.now() - t0;
+        const t0 = Date.now(), wd = setTimeout(async () => {
+          HA.devlog.apply("error", `[WATCHDOG] this application has run for 10 min with no result — stopping it and moving on`, { url: job.url, job: job.title });
+          await HA.store.patch("applyTasks", (m) => { for (const [k, v] of Object.entries(m || {})) if (v.id === job.id) delete m[k]; return m; }, {});
+        }, 10 * 60e3);
+        try { res = await applyOne(job, st); } finally { clearTimeout(wd); }
+        res.ms = Date.now() - t0;
       } catch (e) { res = { status: "failed", reason: String(e.message || e).slice(0, 120), trace: [] }; }
       try { await recordApply(job, res, st?.dryRun); } finally { if (counted) { inflight = Math.max(0, inflight - 1); laneInf[capKey] = Math.max(0, (laneInf[capKey] || 0) - 1); } }
       const cur = await HA.store.get("applyState");
@@ -618,8 +672,8 @@
       const gap = !cur.dryRun && (res.via !== "email" || res.status === "submitted") ? pickGap(prefs, res.via === "email" ? "email" : "site") : 0;
       const more = ids.some((x) => !(x in (cur.results || {})) && x !== id);
       if (gap && more) {
-        await setLane(lane, `${laneName(lane)}: فاصل ${Math.round(gap)} ثانية قبل التالي…`);
-        for (let t = 0; t < gap; t += 2) { if (!(await HA.store.get("applyState"))?.running) return "stopped"; await HA.sleep(2000); }
+        HA.devlog.apply("info", `pause ${Math.round(gap)} s before the next ${laneName(lane)} application (safe minimum ${res.via === "email" ? 10 : 20} s)`);
+        for (let t = 0; t < gap; t += 2) { if (!(await HA.store.get("applyState"))?.running) return "stopped"; if (t % 6 === 0) await setLane(lane, `${laneName(lane)}: فاصل أمان — التالي بعد ${Math.max(1, Math.round(gap - t))} ث`); await HA.sleep(2000); }
       }
     }
     await setLane(lane, `${laneName(lane)}: ${capped.size ? "وصلنا حدّه اليومي" : "خلّصنا"}`);

@@ -45,6 +45,8 @@
   }
   ext.storage.onChanged.addListener((c, area) => {
     if (area !== "local") return;
+    const applyMoved = (ch) => { const o = ch?.oldValue || {}, n = ch?.newValue || {}; return !!o.running !== !!n.running || Object.keys(o.results || {}).length !== Object.keys(n.results || {}).length || !!o.waiting !== !!n.waiting; };
+    if (c.applyState && !applyMoved(c.applyState) && Object.keys(c).length === 1) return;          // only the step message changed
     if (!(c.apps || c.accounts || c.applyState || c.settings || c.selection || c.profile || c["outreachState:email"] || c["outreachState:li"] || c.reviewQ || (c.autoState && !!c.autoState.oldValue?.running !== !!c.autoState.newValue?.running))) return;
     clearTimeout(draw._t); draw._t = setTimeout(draw, 250);
   });
