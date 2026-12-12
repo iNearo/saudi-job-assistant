@@ -688,9 +688,9 @@
     const save = async (patch) => { Object.assign(P, patch); S.settings.apply = { ...P }; await saveSettings(); show(); };
     const em = h("input", { type: "checkbox", checked: P.preferEmail || undefined, id: "pe" }); em.addEventListener("change", () => save({ preferEmail: em.checked }));
     const radio = (name, value, on, label, onChange) => { const r = h("input", { type: "radio", name, value, checked: on || undefined }); r.addEventListener("change", () => r.checked && onChange(value)); return h("label", { class: "radio" }, r, h("span", {}, label)); };
-    const dmin = h("input", { type: "number", min: "3", max: "900", value: P.delayMin, style: "max-width:100px", dir: "ltr", id: "delayMin" }), dmax = h("input", { type: "number", min: "3", max: "900", value: P.delayMax, style: "max-width:100px", dir: "ltr", id: "delayMax" });
+    const dmin = h("input", { type: "number", min: "10", max: "900", value: P.delayMin, style: "max-width:100px", dir: "ltr", id: "delayMin" }), dmax = h("input", { type: "number", min: "10", max: "900", value: P.delayMax, style: "max-width:100px", dir: "ltr", id: "delayMax" });
     const setCustomEnabled = () => { dmin.disabled = dmax.disabled = P.delayMode !== "custom"; };
-    const fixDelay = () => { const a = num(dmin.value, 3, 900, 20), b = Math.max(a, num(dmax.value, 3, 900, 55)); dmin.value = a; dmax.value = b; save({ delayMin: a, delayMax: b }); };
+    const fixDelay = () => { const a = num(dmin.value, 10, 900, 20), b = Math.max(a, num(dmax.value, 10, 900, 55)); dmin.value = a; dmax.value = b; save({ delayMin: a, delayMax: b }); };
     dmin.addEventListener("change", fixDelay); dmax.addEventListener("change", fixDelay);
     const hourly = h("input", { type: "number", min: "0", max: "100", value: P.hourlyCap, style: "max-width:110px", dir: "ltr", id: "hourlyCap" }); hourly.addEventListener("change", () => { const n = num(hourly.value, 0, 100, 0); hourly.value = n; save({ hourlyCap: n }); });
     const daily = h("input", { type: "number", min: "1", max: "200", value: P.dailyCap, style: "max-width:110px", dir: "ltr", id: "dailyCap" }); daily.addEventListener("change", () => { const n = num(daily.value, 1, 200, 25); daily.value = n; save({ dailyCap: n }); });
@@ -1398,11 +1398,14 @@
       tgl, list,
       h("p", { class: "hint", style: "margin:10px 0 0" }, "تسجيل الدخول (نفاذ، كلمات المرور، الرموز) دائماً من عندك أنت — الإضافة ما تكتبها.")));
   }
+  const applyMoved = (ch) => { const o = ch?.oldValue || {}, n = ch?.newValue || {}; return !!o.running !== !!n.running || Object.keys(o.results || {}).length !== Object.keys(n.results || {}).length || !!o.waiting !== !!n.waiting; };
   ext.storage.onChanged.addListener((c, area) => {
-    if (area !== "local" || !(c.accounts || c.gmailAuth || c.loginWatch || c.apps || c.applyState || c.profile || c.photoFile || c.reviewQ || c.companySites || c["outreachState:email"] || c["outreachState:li"] || c.autoState || c.selection)) return;
+    if (area !== "local" || S.view !== "jobs") return;          // the side panel only exists on the dashboard; route() draws it when you come back
+    if (c.applyState && !applyMoved(c.applyState) && Object.keys(c).length === 1) return;          // only the step message changed
+    if (!(c.accounts || c.gmailAuth || c.loginWatch || c.applyState || c.profile || c.photoFile || c.reviewQ || c.companySites || c["outreachState:email"] || c["outreachState:li"] || c.autoState || c.selection)) return;
     /* the automation card redraws itself; the whole panel only when it starts / stops */
     if (Object.keys(c).every((k) => k === "autoState" || k === "selection") && !(c.selection) && !!c.autoState?.oldValue?.running === !!c.autoState?.newValue?.running) return;
-    if (!(c.accounts || c.gmailAuth || c.loginWatch)) { clearTimeout(drawSide._t); drawSide._t = setTimeout(drawSide, 300); return; }
+    if (!(c.accounts || c.gmailAuth || c.loginWatch)) { clearTimeout(drawSide._t); drawSide._t = setTimeout(drawSide, 500); return; }
     if (c.accounts) for (const a of ACCT) { const n = c.accounts.newValue?.[a.id], o = c.accounts.oldValue?.[a.id]; if (n?.loggedIn === true && o?.loggedIn !== true && !checking[a.id]) UI.toast(`✔ تم ربط حسابك في ${a.ar}`); }
     drawSide();
   });
@@ -1423,7 +1426,7 @@
       const run = !!st?.running;
       const btn = null;          // ONE start / ONE stop: «▶ ابدأ» and «إيقاف الكل» in the side panel (no separate search start button)
       const pct = st?.plan?.length ? Math.round(((st.phase === "search" ? st.idx : st.plan.length) / st.plan.length) * (st.phase === "enrich" ? 85 : 80) + (st.phase === "enrich" && st.enrich?.length ? (st.eidx / st.enrich.length) * 15 : 0)) : 0;
-      prog.replaceChildren(h("div", { class: "row space" }, h("div", {}, h("h2", { style: "margin:0" }, "الوظائف"), h("div", { class: "hint" }, st ? (run ? "جاري البحث: " : "آخر بحث: ") + (st.msg || "") + (st.finishedAt ? " • " + UI.ago(st.finishedAt) : "") : "اضغط «▶ ابدأ» في لوحة التحكم — نبحث في المنصات اللي اخترتها ونقيّم النتائج.")), btn),
+      prog.replaceChildren(h("div", { class: "row space" }, h("div", {}, h("h2", { style: "margin:0" }, "الوظائف"), h("div", { class: "hint" }, st ? (run ? "جاري البحث: " : "آخر بحث: ") + (st.msg || "") + (run && st.phase === "search" && st.plan?.length ? ` • بحث ${Math.min(st.idx + 1, st.plan.length)} من ${st.plan.length} • ${st.found || 0} وظيفة جديدة` : run && st.phase === "enrich" && st.enrich?.length ? ` • تفاصيل ${Math.min(st.eidx + 1, st.enrich.length)} من ${st.enrich.length}` : "") + (st.finishedAt ? " • " + UI.ago(st.finishedAt) : "") : "اضغط «▶ ابدأ» في لوحة التحكم — نبحث في المنصات اللي اخترتها ونقيّم النتائج.")), btn),
         run ? h("div", { class: "prog", style: "margin-top:12px" }, h("i", { style: `width:${Math.min(100, pct)}%` })) : null,
         st?.errors?.length ? h("ul", { class: "hint err", style: "margin:10px 0 0;padding:0 18px" }, [...new Set(st.errors)].slice(-4).map((x) => h("li", {}, x))) : null);
     };
@@ -1808,7 +1811,7 @@
       if (n) b.append(h("span", { class: "nbadge", id: "navAppsBadge", role: "status", "aria-label": `${n} وظيفة تنتظر إجابتك` }, String(n)));
     } catch { /* */ }
   }
-  ext.storage.onChanged.addListener((c, area) => { if (area === "local" && c.apps) drawNavBadge(); });
+  ext.storage.onChanged.addListener((c, area) => { if (area === "local" && c.apps) { clearTimeout(drawNavBadge._t); drawNavBadge._t = setTimeout(drawNavBadge, 500); } });
   async function stalledOnQuestions(exceptId) {
     const A = await HA.getAnswers(), apps = await HA.store.get("apps", {});
     return Object.values(apps || {}).filter((a) => a && a.id !== exceptId && a.status === "needs_user" && (a.reason === "questions" || a.reason === "validation") && (a.questions || []).length && a.questions.every((q) => q?.q && HA.matchAnswer(q.q, A.custom))).map((a) => a.id);
@@ -2226,7 +2229,7 @@
     const body = {
       account: [me, h("div", { class: "card set-link" }, h("div", {}, h("b", {}, "سيرتي الذاتية"), h("div", { class: "hint" }, "ارفع سيرتك أو حدّثها، وشوف فحص ATS.")), h("button", { class: "btn", type: "button", onclick: () => nav("cv") }, "افتح السيرة ←"))],
       goal: [goal],
-      sites: [HA.devui.dryCardLive(), sites, prefs, gmail],
+      sites: [HA.devui.dryCardLive(), sites, searchPagesCard(), prefs, gmail],
       notify: [notifyCard()],
       look: [h("div", { class: "card" }, h("h2", {}, "المظهر واللغة"),
         h("div", { class: "set-row" }, h("div", {}, h("b", {}, "المظهر"), h("div", { class: "hint" }, "تلقائي يتبع إعداد جهازك.")), UI.themeSeg()),
@@ -2248,6 +2251,12 @@
     const safe = h("div", { class: "set-safe", role: "note" }, "🛡 ما يكتب كلمات مرور أو رموز تحقق أو أرقام هوية أبداً، ويوقف قبل الإرسال النهائي إلا إذا طفّيت «وقّف قبل الإرسال».");
     wrap.append(h("h1", { class: "set-h" }, "الإعدادات"), safe, h("div", { class: "set-wrap" }, menu, h("div", { class: "set-body" }, ...Object.values(panes))));
     show(first);
+  }
+  /* searching reads each site in ONE background tab (no windows, no focus); this shows the pages instead, with the green bar and the live card */
+  function searchPagesCard() {
+    const c = h("input", { type: "checkbox", role: "switch", id: "showSearch", checked: (S.settings.auto || {}).showSearch === true || undefined });
+    c.addEventListener("change", async () => { S.settings.auto = { ...(S.settings.auto || {}), showSearch: c.checked }; await saveSettings(); UI.toast(c.checked ? "صفحات البحث بتظهر لك وهي تشتغل" : "البحث يشتغل بالخلفية — بدون نوافذ ولا تبويبات تظهر لك"); });
+    return h("div", { class: "card" }, h("label", { class: "set-row", for: "showSearch" }, h("div", {}, h("b", {}, "اعرض صفحات البحث"), h("div", { class: "hint" }, "مطفأ: البحث بالخلفية بتبويب واحد لكل موقع، بدون نوافذ.")), c));
   }
   /* 🔔 notifications: all on/off, each kind, quiet hours, group many into one (settings.notify; lib/notify.js reads it) */
   function notifyCard() {

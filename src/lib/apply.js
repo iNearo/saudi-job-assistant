@@ -101,7 +101,8 @@
       const data = await ext.runtime.sendMessage({ type: "fill:data" });
       const o = { ...task, cvInfo: data.cvInfo || null, profile: data.profile, cvFile: data.cvFile, photoFile: data.photoFile, docs: data.docs || [], answers: data.answers || {}, cvText: data.cvText || "", jobText: data.jobText || "", reqCheck: data.reqCheck, reqStrict: data.reqStrict, aiForms: data.aiForms, reviewSecs: data.reviewSecs, liExternal: data.liExternal };
       if (!o.profile) return need("no_profile");
-      await HA.sleep(2500);
+      /* the page is ready when it has something to press or fill — not a fixed pause (2.5 s at most, as before) */
+      for (let w = 0; w < 10 && !(document.readyState === "complete" && document.querySelector("button, input:not([type=hidden]), select, textarea, [role=button]")); w++) await HA.sleep(250);
       step(`صفحة: ${location.hostname}${location.pathname.slice(0, 50)}`);
       if (captcha()) { step("اختبار تحقق (captcha)"); return need("captcha"); }
       const s = HA.sites.site();
@@ -278,7 +279,7 @@
           let opened = false;
           if (o.trusted !== false) { const tc = await trustedClick(ext_); opened = !!tc?.ok; }          // a real click from the browser: a script click has no «user activation», so LinkedIn's window.open could be blocked as a pop-up
           if (!opened) { try { await gclick(ext_); } catch { try { ext_.click(); } catch { /* */ } } }
-          await HA.sleep(2500);
+          { const at = location.href; for (let w = 0; w < 10 && location.href === at && !findBtn(document, /^continue( applying)?$|^متابعة$/i); w++) await HA.sleep(250); }          // the confirm dialog or the new page, 2.5 s at most
           const dlg = findBtn(document, /^continue( applying)?$|^متابعة$/i); if (dlg && /leave|external|company|website|linkedin/i.test(allText().slice(0, 3000))) { step("نافذة تأكيد من لنكدن — نضغط «Continue»"); try { await gclick(dlg); } catch { /* */ } await HA.sleep(1500); }
           return need("external", { url: "" });
         }
