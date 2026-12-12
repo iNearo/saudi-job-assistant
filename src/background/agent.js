@@ -71,6 +71,7 @@
     run = (await getRun()) || run;
     if (run.stage === "done") return;
     run.stage = "done"; run.waiting = null; run.result = { status, summary: clip(summary, 300) };
+    HA.devlog?.agent(status === "failed" || status === "stuck" ? "warn" : "agent", `agent finished: ${status} — ${clip(summary, 200)}`, { url: run.lastUrl || run.url, job: run.jobTitle, did: { steps: run.step, status } });
     await setRun(run);
     const log = await HA.store.get(LOGK, []);
     log.unshift({ at: Date.now(), host: run.host, url: run.url, status, summary: run.result.summary, steps: run.step, job: run.jobTitle, jobId: run.jobId });
@@ -275,6 +276,7 @@ ${run.hands ? `9. HANDS-OFF: the candidate is NOT watching and must not be inter
         const snap = r.snap, key = urlKey(snap.url);
         run.lastUrl = snap.url; run.host = snap.host || run.host;
         const f = snap.flags;
+        HA.devlog?.agent("scan", `snapshot ${run.step + 1}: ${(snap.elements || []).length} elements${snap.emptyFields ? `, ${snap.emptyFields} empty fields` : ""}`, { url: snap.url, job: run.jobTitle, sees: { elements: (snap.elements || []).slice(0, 30).map((e) => `[${e.i}] ${e.kind}${e.act ? "/" + e.act : ""}: ${String(e.label || "").slice(0, 45)}${e.sensitive ? " (sensitive)" : ""}`), flags: Object.keys(f || {}).filter((k) => f[k]) } });
 
         /* 3) things only the person can do */
         if (f.captcha && !run.ack[key + ":captcha"]) return void (await need(run, "في تحقق «أنا لست روبوت» بالصفحة — حلّه أنت ثم اضغط كمّل.", { why: "captcha" }));
@@ -304,6 +306,7 @@ ${run.hands ? `9. HANDS-OFF: the candidate is NOT watching and must not be inter
         }
         run.fails = 0;
         const meta = snap.elements.find((e) => e.i === a.index);
+        HA.devlog?.agent("agent", `AI chose: ${a.type}${meta ? " → [" + a.index + "] " + String(meta.label || "").slice(0, 50) : ""}`, { url: snap.url, job: run.jobTitle, did: { action: a.type, element: meta?.label || null, value: a.type === "fill" && meta?.sensitive ? "[محجوب]" : a.value ?? null, thought: String(a.thought || "").slice(0, 160) } });
         const rec = { n: run.step, t: a.type, index: a.index, value: a.type === "fill" && meta?.sensitive ? "" : a.value, label: meta?.label };
         run.step++;
         const recent = run.history.slice(-4).filter((h) => h.sig === sig(a)).length;
@@ -353,6 +356,14 @@ ${run.hands ? `9. HANDS-OFF: the candidate is NOT watching and must not be inter
           if (meta.act === "final") {
             const miss = emptyRequired(snap);
             if (miss.length) { await done("refused: required fields still empty: " + miss.slice(0, 5).map((m) => `[${m.i}] ${m.label}`).join("; ")); continue; }
+            /* Dry-Run (Dev & Live Logs): the whole flow ran, the final button is highlighted and NOT pressed — even in «direct» mode or after a «submit for me» answer */
+            if (await HA.devlog?.dry()) {
+              await done("dry-run: paused before the final submit");
+              await toTab(run.tabId, { type: "fx:final", index: a.index, label: "⏸ Dry-Run — " + String(meta.label || "").slice(0, 40) });
+              HA.devlog.safety("pause", HA.devlog.PAUSE_MSG, { url: snap.url, job: run.jobTitle, sees: { finalButton: meta.label || "?" } });
+              HA.notify?.("ha-dry-pause", "Dry-Run: وقفنا قبل الإرسال", `${run.host || ""} — زر «${String(meta.label || "").slice(0, 30)}» مظلل وما انضغط. راجع الطلب في الصفحة.`, true);
+              return void (await finish(run, "ready_to_submit", "⏸ وضع التجربة (Dry-Run): عبّينا كل شي ووقفنا قبل زر «" + String(meta.label || "الإرسال").slice(0, 40) + "» — ما انضغط. راجع الطلب وأرسله بنفسك إذا تبي."));
+            }
             if (run.mode !== "direct" && run.confirmed !== a.index) {
               await done("waiting for the person to confirm the submit");
               return void (await ask(run, { kind: "confirm_submit", index: a.index }, { status: "الطلب جاهز للإرسال — راجعه في الصفحة.", body: `سيُضغط زر «${meta.label}». تبي أنا أضغطه أو تضغطه أنت؟`, buttons: [{ id: "agent", label: "تقدّم عني الآن", primary: true }, { id: "me", label: "أرسله أنا بنفسي" }] }));

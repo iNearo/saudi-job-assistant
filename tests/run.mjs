@@ -2,10 +2,11 @@
 import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 const require = createRequire(import.meta.url);
 const src = new URL('../src/', import.meta.url);
 globalThis.chrome = { storage: { local: { get: async () => ({}), set: async () => {} } }, runtime: { getURL: (x) => x, getManifest: () => ({ version: '0' }) } };
-for (const f of ['lib/util.js', 'lib/guard.js', 'lib/atshints.js', 'lib/ats.js']) require(new URL(f, src).pathname);
+for (const f of ['lib/util.js', 'lib/devlog.js', 'lib/guard.js', 'lib/atshints.js', 'lib/ats.js']) require(fileURLToPath(new URL(f, src)));
 const HA = globalThis.HA;
 let n = 0; const t = (name, fn) => { try { fn(); n++; } catch (e) { console.error('FAIL', name); throw e; } };
 
@@ -40,6 +41,13 @@ const CV = 'أحمد محمد\nahmed@example.com 0551234567\nالخبرات ال
 t('cv ats contact + sections', () => { const r = HA.ats.analyze(CV); assert.equal(r.cats[0].score, 13); assert.ok(r.cats[1].score >= 18); });
 t('cv ats keywords', () => { const r = HA.ats.analyze(CV, { jd: 'نبحث عن محلل بيانات يجيد SQL و Python و Excel مع خبرة Python' }); assert.ok(r.kw.hit.includes('Excel')); assert.ok(r.kw.miss.includes('Python')); });
 t('cv ats first-person verbs', () => assert.ok(HA.ats.analyze(CV).cats[3].score > 0));
+
+// Dev & Live Logs: secrets never reach the log; Dry-Run is ON unless switched off
+t('devlog hides password / otp / id / iban', () => { const c = HA.devlog.clean({ Password: 'hunter2', 'رمز التحقق': '482913', 'Full name': 'Sara' }); assert.equal(c.Password, '[محجوب]'); assert.equal(c['رمز التحقق'], '[محجوب]'); assert.equal(c['Full name'], 'Sara'); });
+t('devlog hides secret-looking values', () => { const c = HA.devlog.clean('iban SA0380000000608010167519 id 1012345678 card 4111 1111 1111 1111'); assert.ok(!/SA03|1012345678|4111/.test(c), c); });
+t('devlog pair hides answer to a sensitive question', () => { assert.equal(HA.devlog.pair('National ID number', '2123456789').a, '[محجوب]'); assert.equal(HA.devlog.pair('Years of experience', '5').a, '5'); });
+t('devlog keeps phone numbers', () => assert.equal(HA.devlog.clean('0551234567'), '0551234567'));
+t('dry-run on by default', () => { assert.equal(HA.devlog.dryOf({}), true); assert.equal(HA.devlog.dryOf({ dev: { dryRun: false } }), false); });
 
 // update list = the files that ship (the in-app updater reads data/files.json)
 const walk = async (d, pre = '') => (await Promise.all((await readdir(d, { withFileTypes: true })).map((e) => (e.isDirectory() ? walk(new URL(e.name + '/', d), pre + e.name + '/') : [pre + e.name])))).flat();

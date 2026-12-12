@@ -1,0 +1,112 @@
+/* «المطوّر والسجل الحي» — Dev & Live Logs view of the dashboard (#dev).
+   Reads `devLog` (written by lib/devlog.js in the background) and follows it live through chrome.storage.onChanged.
+   Controls: the Dry-Run switch (stop before the final submit — ON by default), a one-URL Quick Test Runner, type filter, auto-scroll, clear, export (.json / .txt). */
+(function (g) {
+  const HA = g.HA, UI = HA.ui, h = UI.h, ext = HA.ext, send = UI.send, DL = HA.devlog;
+  const FILTERS = [["all", "الكل (All)"], ["scan", "فحص الصفحة (Page Scan)"], ["fill", "تعبئة الحقول (Field Fill)"], ["agent", "إجراءات الوكيل (Agent Actions)"], ["warn", "تنبيهات وأخطاء (Warnings & Errors)"]];
+  const inFilter = (e, f) => f === "all" || (f === "warn" ? ["warn", "error", "pause"].includes(e.kind) : f === "agent" ? e.src === "AGENT" && e.kind !== "warn" && e.kind !== "error" : e.kind === f);
+  const st = { filter: "all", follow: true, rows: new Map(), list: [] };
+  const time = (t) => { const d = new Date(t); return d.toTimeString().slice(0, 8) + "." + String(d.getMilliseconds()).padStart(3, "0"); };
+
+  /* a value from the log (string / list / {key: value}) as compact text; long ones fold into <details> */
+  const asText = (v, depth = 0) => {
+    if (v == null || v === "") return "";
+    if (typeof v !== "object") return String(v);
+    if (Array.isArray(v)) return v.map((x) => (typeof x === "object" && x ? (x.q != null ? `${x.q} ← ${x.a}` : asText(x, depth + 1)) : "• " + x)).join("\n");
+    return Object.entries(v).filter(([, x]) => x != null && !(Array.isArray(x) && !x.length) && x !== "").map(([k, x]) => (typeof x === "object" ? `${k}:\n${asText(x, depth + 1).replace(/^/gm, "  ")}` : `${k}: ${x}`)).join("\n");
+  };
+  const cell = (v) => { const t = asText(v); if (!t) return h("span", { class: "muted" }, "—"); const lines = t.split("\n"); return lines.length <= 3 && t.length < 220 ? h("pre", { class: "dv-pre", dir: "auto" }, t) : h("details", {}, h("summary", { dir: "auto" }, lines[0].slice(0, 90) + ` (+${lines.length - 1})`), h("pre", { class: "dv-pre", dir: "auto" }, t)); };
+  const where = (e) => { let host = ""; try { host = e.url ? new URL(e.url).hostname + new URL(e.url).pathname.slice(0, 40) : ""; } catch { host = e.url.slice(0, 60); } return h("div", { class: "dv-where" }, e.job ? h("b", { dir: "auto" }, e.job) : null, host ? h("a", { href: e.url, target: "_blank", rel: "noopener", dir: "ltr", title: e.url }, host) : null); };
+  const row = (e) => h("tr", { class: `dv-r k-${e.kind} s-${e.src}`, dataset: { id: e.id } },
+    h("td", { class: "dv-t", dir: "ltr" }, time(e.t)),
+    h("td", {}, h("span", { class: `dv-src ${e.src}` }, e.src), e.kind !== "info" ? h("div", { class: "dv-kind" }, e.kind) : null),
+    h("td", {}, where(e), h("div", { class: "dv-msg", dir: "auto" }, e.msg)),
+    h("td", {}, cell(e.sees)), h("td", {}, cell(e.did)));
+
+  function paint(list) {
+    const body = document.getElementById("dvBody"); if (!body) return false;
+    st.list = list;
+    const keep = new Set(list.filter((e) => inFilter(e, st.filter)).map((e) => e.id));
+    for (const [id, tr] of st.rows) if (!keep.has(id)) { tr.remove(); st.rows.delete(id); }
+    for (const e of list) if (keep.has(e.id) && !st.rows.has(e.id)) { const tr = row(e); st.rows.set(e.id, tr); body.append(tr); }
+    const n = document.getElementById("dvCount"); if (n) n.textContent = `${keep.size} معروض • ${list.length} / ${DL.MAX} محفوظ`;
+    document.getElementById("dvEmpty").hidden = keep.size > 0;
+    if (st.follow) { const box = document.getElementById("dvScroll"); if (box) box.scrollTop = box.scrollHeight; }
+    return true;
+  }
+  const redraw = () => { st.rows.forEach((tr) => tr.remove()); st.rows.clear(); paint(st.list); };
+
+  function dryCard(on) {
+    const sw = h("input", { type: "checkbox", id: "dvDry", role: "switch", checked: on || undefined, "aria-describedby": "dvDryHint" });
+    const card = h("label", { class: `card dv-dry ${on ? "on" : "off"}`, for: "dvDry", id: "dvDryCard" }, sw,
+      h("div", {}, h("b", {}, "Dry-Run Mode (Stop Before Final Submit) — وضع التجربة: وقّف قبل الإرسال النهائي"),
+        h("div", { class: "hint", id: "dvDryHint" }, on
+          ? "شغّال: يفتح الوظيفة ويعبّي ويجاوب ويتنقل بين الخطوات، ويوقف قبل زر الإرسال الأخير (يظلله ويخلي الصفحة مفتوحة). الإيميلات ورسائل LinkedIn تروح للمراجعة بدل ما تنرسل."
+          : "⚠ مطفأ: التقديم والإيميلات ترسل فعلياً حسب إعداداتك.")));
+    sw.addEventListener("change", async () => {
+      if (!sw.checked && !confirm("إطفاء وضع التجربة يعني إن التقديم والرسائل ترسل فعلياً. متأكد؟")) { sw.checked = true; return; }
+      await DL.setDry(sw.checked); UI.toast(sw.checked ? "وضع التجربة شغّال — ما ينضغط زر الإرسال النهائي" : "وضع التجربة مطفأ — الإرسال فعلي");
+    });
+    return card;
+  }
+
+  function testBox(t) {
+    const inp = h("input", { type: "url", id: "dvUrl", dir: "ltr", placeholder: "https://www.linkedin.com/jobs/view/…", "aria-label": "رابط وظيفة للاختبار" });
+    const go = h("button", { class: "btn p", id: "dvRun", type: "button" }, "▶ شغّل اختبار على الرابط");
+    const stop = h("button", { class: "btn sm", id: "dvStop", type: "button", hidden: !t?.running || undefined }, "■ أوقف الاختبار");
+    const line = h("div", { class: "hint", id: "dvTestSt" }, testLine(t));
+    go.addEventListener("click", () => UI.busy(go, async () => { try { const r = await send({ type: "dev:testUrl", url: inp.value }); UI.toast(r.dryRun ? "بدأ الاختبار (Dry-Run) — تابع السجل تحت" : "بدأ الاختبار — ⚠ Dry-Run مطفأ"); } catch (e) { UI.toast(String(e.message || e), 6000); } }));
+    inp.addEventListener("keydown", (e) => { if (e.key === "Enter") go.click(); });
+    stop.addEventListener("click", async () => { await send({ type: "dev:testStop" }).catch(() => {}); });
+    return h("div", { class: "card" }, h("h2", {}, "Quick Test Runner — اختبار رابط واحد"),
+      h("p", { class: "hint", style: "margin-top:0" }, "الصق رابط وظيفة واحدة: يفتحها في تبويب ويشغّل التقديم عليها لحالها (بدون الدفعة، وما ينحفظ في «طلباتي»). مواقع الشركات تحتاج صلاحية «كل المواقع»."),
+      h("div", { class: "row" }, h("div", { style: "flex:1;min-width:260px" }, inp), go, stop), line);
+  }
+  const testLine = (t) => !t ? "ما فيه اختبار بعد." : t.running ? `⏳ شغّال على ${t.url}${t.dryRun ? " (Dry-Run)" : " (إرسال فعلي)"}` : `آخر اختبار: ${t.status || "—"}${t.reason ? " — " + t.reason : ""} • ${t.url}`;
+
+  function download(name, text, type) {
+    const a = h("a", { href: URL.createObjectURL(new Blob([text], { type })), download: name }); document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+  }
+  const stamp = () => new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
+  const asTxt = (list) => list.map((e) => [`[${new Date(e.t).toISOString()}] ${e.src}/${e.kind}  ${e.msg}`, e.job || e.url ? `  where: ${e.job || ""} ${e.url || ""}` : "", e.sees ? "  sees:\n" + asText(e.sees).replace(/^/gm, "    ") : "", e.did ? "  did:\n" + asText(e.did).replace(/^/gm, "    ") : ""].filter(Boolean).join("\n")).join("\n\n");
+
+  async function view() {
+    const $main = document.getElementById("main");
+    const [list, settings, t] = [await DL.get(), await HA.store.get("settings", {}), await HA.store.get("devTest", null)];
+    st.rows.clear();
+    const filt = h("select", { id: "dvFilter", "aria-label": "نوع السجل" }, FILTERS.map(([v, l]) => h("option", { value: v, selected: st.filter === v || undefined }, l)));
+    filt.addEventListener("change", () => { st.filter = filt.value; redraw(); });
+    const follow = h("input", { type: "checkbox", id: "dvFollow", checked: st.follow || undefined });
+    follow.addEventListener("change", () => { st.follow = follow.checked; if (st.follow) paint(st.list); });
+    const btn = (id, label, fn, cls = "btn sm") => h("button", { class: cls, id, type: "button", onclick: fn }, label);
+    $main.replaceChildren(h("div", { id: "devView" },
+      h("h1", {}, "المطوّر والسجل الحي"), h("p", { class: "lead" }, "كل خطوة يسويها البرنامج لحظة بلحظة: وش يشوف في الصفحة، وش عبّى، ووش قرر الوكيل. كلمات المرور والرموز وأرقام الهوية والآيبان ما تنحفظ أبداً."),
+      dryCard(DL.dryOf(settings)), testBox(t),
+      h("div", { class: "card dv-log" },
+        h("div", { class: "row space dv-bar" },
+          h("div", { class: "row" }, h("h2", { style: "margin:0" }, "Live Logs"), h("span", { class: "tag gray", id: "dvCount" }, "")),
+          h("div", { class: "row" }, filt,
+            h("label", { class: "row", for: "dvFollow", style: "gap:6px;cursor:pointer" }, follow, "تمرير تلقائي"),
+            btn("dvJson", "تصدير .json", () => download(`devlog-${stamp()}.json`, JSON.stringify(st.list, null, 2), "application/json")),
+            btn("dvTxt", "تصدير .txt", () => download(`devlog-${stamp()}.txt`, asTxt(st.list), "text/plain")),
+            btn("dvClear", "مسح السجل", async () => { if (!st.list.length || confirm("تمسح كل السجل؟")) { await send({ type: "dev:clear" }).catch(() => DL.clear()); } }, "btn sm danger"))),
+        h("div", { class: "dv-scroll", id: "dvScroll" },
+          h("table", { class: "dv-table" },
+            h("thead", {}, h("tr", {}, h("th", {}, "الوقت"), h("th", {}, "المصدر"), h("th", {}, "الصفحة / الوظيفة"), h("th", {}, "وش يشوف"), h("th", {}, "وش عدّل"))),
+            h("tbody", { id: "dvBody" })),
+          h("div", { class: "hint", id: "dvEmpty", style: "padding:18px;text-align:center" }, "السجل فاضي — شغّل اختبار على رابط، أو ابدأ الأتمتة، وتطلع الخطوات هنا مباشرة.")))));
+    paint(list || []);
+  }
+
+  /* live: new events, the Dry-Run switch, the test status — only while this view is on screen */
+  ext.storage.onChanged.addListener((c, area) => {
+    if (area !== "local" || !document.getElementById("devView")) return;
+    if (c[DL.KEY]) paint(c[DL.KEY].newValue || []);
+    if (c.settings) { const on = DL.dryOf(c.settings.newValue || {}), card = document.getElementById("dvDryCard"); if (card && card.classList.contains("on") !== on) card.replaceWith(dryCard(on)); }
+    if (c.devTest) { const t = c.devTest.newValue, l = document.getElementById("dvTestSt"), s = document.getElementById("dvStop"); if (l) l.textContent = testLine(t); if (s) s.hidden = !t?.running; }
+  });
+
+  /* the same switch anywhere else (the automation consent box): drawn at once, then set from storage */
+  const dryCardLive = () => { const c = dryCard(true); HA.store.get("settings", {}).then((s) => { const on = DL.dryOf(s); if (!on && c.isConnected) c.replaceWith(dryCard(false)); }).catch(() => {}); return c; };
+  HA.devui = { view, dryCard, dryCardLive };
+})(globalThis);

@@ -85,10 +85,17 @@
   }
   const jobText = () => { for (const sel of ["#job-details", ".jobs-description__content", ".jobs-box__html-content", '[class*="jobs-description"]', ".description__text", "article", "main"]) { const e = deepOne(sel); const t = e ? (e.innerText || e.textContent || "") : ""; if (t.length > 200) return t; } return ""; };
 
+  /* Dev & Live Logs (lib/devlog.js): every step line, plus what each form step showed and what was typed into it */
+  const DL = HA.devlog, SAFE_WHY = /^(captcha|login|cv_unverified)$/;
+  const devStep = (task, m) => { const t = String(m); if (!DL || /^✍️/.test(t)) return; DL.apply(/captcha|تحقق بشري|خطأ|⚠|ما لقينا|ما انفتح|ما ظهر|رفض/.test(t) ? "warn" : /^(صفحة|🔎)/.test(t) ? "scan" : "info", t, { job: task.job?.title, url: location.href }); };
+  const devSees = (root) => ({
+    fields: deepAll("input:not([type=hidden]), select, textarea", root).filter(vis).slice(0, 30).map((e) => `${(e.getAttribute("aria-label") || e.labels?.[0]?.innerText || e.placeholder || e.name || "").replace(/\s+/g, " ").trim().slice(0, 50) || "?"} (${e.tagName === "INPUT" ? e.type || "text" : e.tagName.toLowerCase()}${e.required || e.getAttribute("aria-required") === "true" ? ", required" : ""})`),
+    buttons: deepAll(BTN, root).filter(vis).map((e) => (T(e) || e.getAttribute("aria-label") || e.value || "").slice(0, 30)).filter(Boolean).slice(0, 12),
+  });
   async function run(task) {
-    const tr = []; const step = (m) => { tr.push(String(m).slice(0, 320)); if (tr.length > 60) tr.shift(); live(m); try { sessionStorage.setItem("haTrace", JSON.stringify({ id: task.taskId, tr })); } catch { /* */ } };
+    const tr = []; const step = (m) => { tr.push(String(m).slice(0, 320)); if (tr.length > 60) tr.shift(); live(m); devStep(task, m); try { sessionStorage.setItem("haTrace", JSON.stringify({ id: task.taskId, tr })); } catch { /* */ } };
     try { const k = JSON.parse(sessionStorage.getItem("haTrace") || "null"); if (k && k.id === task.taskId && Array.isArray(k.tr)) { tr.push(...k.tr.slice(-40), "↻ كمّلنا بعد انتقال الصفحة"); } } catch { /* */ }     // a page that reloads (e.g. the direct apply link) keeps what was already done
-    const need = (reason, extra = {}) => ({ status: "needs_user", reason, ...extra, trace: tr });
+    const need = (reason, extra = {}) => { DL?.[SAFE_WHY.test(reason) ? "safety" : "apply"]("warn", `needs you: ${reason}`, { job: task.job?.title, url: location.href, sees: extra.questions ? { questions: extra.questions.slice(0, 12).map((q) => q.q) } : null }); return { status: "needs_user", reason, ...extra, trace: tr }; };
     const done = (status, extra = {}) => ({ status, ...extra, trace: tr });
     try {
       const data = await ext.runtime.sendMessage({ type: "fill:data" });
@@ -132,6 +139,15 @@
     });
   }
 
+  /* Dry-Run: everything up to the final button is done; that button is marked (the background draws the fx highlight on it), never pressed, and the tab stays open */
+  function pauseAtFinal(o, btn, step, done) {
+    let label = "";
+    if (btn) { try { label = (T(btn) || btn.getAttribute("aria-label") || btn.value || "").slice(0, 40); btn.setAttribute("data-ha-final", "1"); btn.scrollIntoView?.({ block: "center" }); btn.style.outline = "3px solid #f59e0b"; btn.style.outlineOffset = "3px"; } catch { /* */ } }
+    step(`⏸ وضع التجربة (Dry-Run): وقفنا قبل زر «${label || "الإرسال"}» — ما انضغط، والصفحة مفتوحة لمراجعتك`);
+    DL?.safety("pause", DL.PAUSE_MSG, { job: o.job?.title, url: location.href, sees: { finalButton: label || "?" } });
+    return done("dry_run", { keepOpen: true, paused: true, finalLabel: label });
+  }
+
   /* ---------- shared: walk a (possibly multi-step) form until it is submitted ---------- */
   async function walkForm(o, root, step, need, done, cfg) {
     let lastSig = "";
@@ -159,6 +175,8 @@
           else if (ai?.ok) step("الذكاء الاصطناعي ما لقى الجواب في سيرتك — يرجع لك السؤال بدل ما يخمّن");
         }
       }
+      DL?.apply("scan", `form step ${i + 1}: what the page shows`, { job: o.job?.title, url: location.href, sees: devSees(root) });
+      DL?.fill("fill", `form step ${i + 1}: filled ${r.filled.length}${r.unknown.length ? `, ${r.unknown.length} unanswered` : ""}`, { job: o.job?.title, url: location.href, did: { values: (r.detail || []).slice(0, 40).map((d) => DL.pair(d.q, d.a)), filledLabels: r.filled.slice(0, 40), files: r.files || [], unanswered: r.unknown.slice(0, 20).map((u) => `${u.q}${u.why ? " — " + u.why : ""}`) } });
       for (const d of r.detail || []) if (!(o.answerLog ||= []).some((x) => x.q === d.q)) { o.answerLog.push(d); step(`✍️ «${String(d.q).slice(0, 55)}» ← ${String(d.a).slice(0, 40)} (${d.src})`); }
       step(`خطوة ${i + 1}: عبّينا ${r.filled.length}${r.files?.length ? " + " + r.files.join("، ") : ""}${r.unknown.length ? `، بلا إجابة ${r.unknown.length}` : ""}`);
       { const af = await cfg.afterFill?.(root); if (af?.need) return need(af.need, { questions: [{ q: af.q, why: af.why }] }); }
@@ -166,7 +184,7 @@
       if (captcha()) return need("captcha");
       const submit = findBtn(root, cfg.submit);
       if (submit) {
-        if (o.dryRun) { step("وضع التجربة: وقفنا قبل الإرسال"); return done("dry_run"); }
+        if (o.dryRun) return pauseAtFinal(o, submit, step, done);
         { const g = await reviewGate(o, step); if (g === "cancel") { step("ألغيت التقديم من لوحة المراجعة — ما أُرسل شي"); return need("cancelled"); } if (g === "edit") { step("أوقفنا قبل الإرسال — عدّل بنفسك واضغط Submit"); return need("review_edit", { keepOpen: true }); } }
         step(`ضغط «${T(submit).slice(0, 30)}»`); await gclick(submit);
         const ok = await waitFor(() => SUCCESS.test(allText()) || cfg.success?.() || !cfg.root() || /thank|success|confirmation|applied/i.test(location.pathname + location.search), 14000);
@@ -388,7 +406,7 @@
       if (after === "ok") { step("تأكد النجاح"); return done("submitted"); }
       if (after === "nav") { step("انتقلنا لصفحة التقديم"); return { status: "navigated", trace: [] }; }
       if (!after) { step("ما صار شي بعد الضغط"); return need("no_apply_response"); }
-      if (o.dryRun && !after.querySelector?.("input,select,textarea")) { step("وضع التجربة: وقفنا قبل الإرسال"); return done("dry_run"); }
+      if (o.dryRun && !after.querySelector?.("input,select,textarea")) return pauseAtFinal(o, findBtn(after, gFormCfg(after).submit), step, done);
       return walkForm(o, after, step, need, done, gFormCfg(after));
     }
     /* a page we were sent to by the apply button (e.g. smartapply.indeed.com, an application form) */

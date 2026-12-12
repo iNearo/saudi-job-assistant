@@ -17,7 +17,7 @@
   let runner = null;                                              // the run() promise of THIS worker life (a restarted worker resumes from storage)
   const get = () => HA.store.get(KEY, null);
   const patch = (p) => HA.store.patch(KEY, (s) => (s ? { ...s, ...p } : s), null);
-  const log = (text) => HA.store.patch(KEY, (s) => (s ? { ...s, log: [...(s.log || []), { t: Date.now(), text }].slice(-30), msg: text } : s), null);
+  const log = (text) => (HA.devlog?.auto(/ما بدأ|توقف|خطأ|تعذّر|ما قدرنا/.test(String(text)) ? "warn" : "info", text), HA.store.patch(KEY, (s) => (s ? { ...s, log: [...(s.log || []), { t: Date.now(), text }].slice(-30), msg: text } : s), null));
   const alive = async (id) => { const s = await get(); return !!s && s.running && s.id === id; };
   const core = () => HA.core;
 
@@ -123,6 +123,7 @@
     let ids = j.ids;
     if (s.sites?.length) ids = ids.filter((x) => s.sites.includes(sn.jobs[x]?.source));
     if (s.only?.length && mode !== "selected") { const el = new Set(HA.plan.eligibleJobs(sn).map((x) => x.id)); ids = [...new Set([...s.only.filter((x) => el.has(x)), ...ids])]; }
+    HA.devlog?.auto("scan", `job pool (lib/plan.js, ${mode}): ${ids.length} to apply, ${j.eligible ?? "?"} eligible, ${j.left ?? "?"} left in today's limit`, { sees: { sites: s.sites?.length ? s.sites : "all", first: ids.slice(0, 15).map((x) => `${String(sn.jobs[x]?.title || x).slice(0, 50)} — ${sn.jobs[x]?.source || ""}`) } });
     return { ...j, ids };
   }
   async function waitOutreach(id) { for (let i = 0; i < 2400; i++) { if (!(await alive(id))) return; const [e, l] = [await HA.store.get("outreachState:email", null), await HA.store.get("outreachState:li", null)]; if (!e?.running && !l?.running) return; await HA.sleep(3000); } }
@@ -174,7 +175,7 @@
         if (!ids.length) await log(jobs.ids.length && jobs.left ? "ما بقي وظائف تستاهل التقديم بعد الانتقاء" : "وصلنا الحد اليومي للتقديم — نكمّل بكرة");
         else {
           await patch({ started: { ...(s.started || {}), apply: true }, phase: "apply", only: custom ? ids : s.only });
-          const dry = s.dryRun == null ? !!c.dryRun : !!s.dryRun;
+          const dry = (s.dryRun == null ? !!c.dryRun : !!s.dryRun) || (await HA.devlog.dry());      // the Dev & Live Logs «Dry-Run» switch (ON by default) wins
           let agentFirst = false;
           if (s.control === "agent" && !dry) {
             const info = await agentInfo();
@@ -211,6 +212,7 @@
     await patch({ phase: "screen", msg: `🔎 قاعدين نفحص ${list.length} وظيفة ونقارنها بمجالك وسيرتك…` }); await log(`🔎 بدأ الفحص: ${list.length} وظيفة — البرنامج شغّال`);
     const r = await HA.screen.pick(list, { goals: sn.goals, profile: sn.profile, cv: sn.cv, answers: sn.settings?.answers }, { ai: sn.settings?.auto?.aiScreen !== false });      // the rules decide (instant); the AI second opinion is opt-in («auto.aiScreen») because it is one call per borderline job
     const title = (i) => String(all[i]?.title || "").slice(0, 50);
+    HA.devlog?.auto("scan", `screening: kept ${r.keep.length} of ${list.length}`, { sees: { kept: r.keep.slice(0, 40).map((k) => `${title(k.id)} — ${String(k.why || "").slice(0, 90)}`), skipped: r.skip.slice(0, 40).map((x) => `${String(x.title || "").slice(0, 50)} — ${String(x.why || "").slice(0, 90)}`) }, did: { aiReviewed: r.asked || 0 } });
     await patch({ screen: { kept: r.keep.length, skipped: r.skip.length, ai: r.asked, picks: r.keep.slice(0, 12).map((k) => ({ id: k.id, title: title(k.id), why: k.why })), skips: r.skip.slice(0, 15).map((x) => ({ id: x.id, title: String(x.title || "").slice(0, 50), why: x.why })) } });
     await log(`انتقينا ${r.keep.length} من ${list.length}${r.skip.length ? ` وتخطّينا ${r.skip.length}${r.skip[0] ? " — مثلاً: " + String(r.skip[0].why).slice(0, 70) : ""}` : ""}${r.asked ? ` (راجعنا ${r.asked} بالذكاء الاصطناعي)` : ""}`);
     /* the less fitting ones are not thrown away (unless «تقديم صارم» is on): they go after the best ones, with the warning already logged above */

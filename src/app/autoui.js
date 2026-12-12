@@ -141,6 +141,7 @@
       agBox,
       ag.ready ? AUTO.registerRow(regChk, "acReg") : null,
       h("label", { class: "row", for: "acDry", style: "gap:8px;cursor:pointer;margin:6px 0" }, dry, h("span", {}, "تجربة أولى: نعبّي نماذج التقديم ونوقف قبل الإرسال (يُنصح بها للدفعة الأولى)")),
+      HA.devui?.dryCardLive(),                                                  // Dev & Live Logs: «Dry-Run (Stop Before Final Submit)» — the global switch, ON by default
       h("label", { class: "row", for: "acAgree", style: "gap:8px;cursor:pointer;margin:8px 0" }, agree, h("b", {}, "أوافق أن تقدّم الإضافة وترسل نيابةً عني")),
       h("div", { class: "row space", style: "margin-top:10px" }, go, h("button", { class: "btn", onclick: () => close() }, "إلغاء")));
     go.addEventListener("click", async () => {
