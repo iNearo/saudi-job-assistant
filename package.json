@@ -1,6 +1,6 @@
 {
   "name": "saudi-job-assistant",
-  "version": "1.0.80",
+  "version": "1.0.81",
   "private": true,
   "license": "MIT",
   "type": "module",
@@ -8,6 +8,7 @@
   "scripts": {
     "test": "node tests/run.mjs",
     "build": "node build.mjs",
-    "build:release": "node build.mjs"
+    "build:release": "node build.mjs",
+    "debug": "node tools/debug-bridge.mjs"
   }
 }

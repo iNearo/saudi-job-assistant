@@ -222,7 +222,7 @@
 
   /* the smart (browser-use style) agent finishes what the scripts could not: LinkedIn applications with extra questions, the company's own site, odd forms.
      It never logs in / registers / solves a captcha for the person — it stops and a notification asks him; a question it cannot answer from his data waits in «طلباتي» (the run goes on). */
-  const AGENT_WHY = new Set(["agent", "external", "questions", "no_modal", "no_button", "no_apply_button", "too_many_steps", "unconfirmed", "validation", "no_apply_response", "confirm"]);
+  const AGENT_WHY = new Set(["agent", "external", "questions", "no_modal", "no_button", "no_apply_button", "too_many_steps", "unconfirmed", "validation", "no_apply_response", "confirm", "selfheal"]);
   async function agentInfo() {
     const [st, ai] = [await HA.store.get("settings", {}), await HA.ai.cfg()], A = st.agent || {};
     let perm = false; try { perm = await ext.permissions.contains({ origins: ["*://*/*"] }); } catch { /* */ }
@@ -258,7 +258,8 @@
       if (tailor) { const m = await HA.cvtailor.forJob(j); if (m) await HA.agent.setApp?.(jid, { tailored: { at: m.at, headline: m.headline || "", gaps: m.gaps || [], reordered: m.reordered || 0 } }, ""); } else await HA.cvtailor.drop(jid);
       await HA.agent.setApp?.(jid, { agentTries: (a.agentTries || 0) + 1 }, "");
       await patch({ phase: "agent", msg: `الوكيل يكمّل التقديم (${n}): ${String(j.title || "").slice(0, 40)}` });
-      try { await HA.agent.start({ url, jobId: jid, lane: true, review: assist }); }
+      const hint = why === "selfheal" ? (a.questions || []).slice(0, 8).map((q) => `- «${String(q.q).slice(0, 80)}»: ${q.why || ""}`).join("\n") : "";
+      try { await HA.agent.start({ url, jobId: jid, lane: true, review: assist, hint }); }
       catch (e) { const m = String(e.message || e); if (/جاري/.test(m)) { seen.delete(jid); n--; tried--; await HA.sleep(5000); continue; } await log(`الوكيل: ${m.slice(0, 120)}`); break; }
       const t0 = Date.now(); let last = "";
       for (;;) {

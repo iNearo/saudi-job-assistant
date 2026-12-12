@@ -2,11 +2,12 @@
    One writer: the background keeps the list (`devLog` in storage.local, the last MAX events) and batches its writes; every other context
    (content scripts, the app) sends its events to the background. Values are cleaned before they are kept: anything that looks like a password,
    a one-time code, an ID / Iqama / passport number, an IBAN or a card number is never stored — only «[محجوب]».
-   Also holds the «Dry-Run» switch (settings.dev.dryRun, ON unless the person turned it off): when on, nothing is finally submitted or sent. */
+   Also holds two switches, both ON unless the person turned them off: «Stop Before Final Submit» (settings.dev.dryRun — nothing is finally submitted or sent)
+   and «Self-Debug Auto-Heal» (settings.dev.selfHeal — a value the page threw away is retried, re-found, or handed to the AI agent; lib/autofill.js). */
 (function (g) {
   const HA = g.HA, ext = HA.ext;
-  const KEY = "devLog", MAX = 500, HIDDEN = "[محجوب]";
-  const SRC = ["AUTO", "APPLY", "FILL", "AGENT", "SAFETY"], KINDS = ["scan", "fill", "agent", "warn", "error", "info", "pause"];
+  const KEY = "devLog", MAX = 300, HIDDEN = "[محجوب]";
+  const SRC = ["AUTO", "APPLY", "FILL", "AGENT", "SAFETY"], KINDS = ["scan", "fill", "agent", "heal", "warn", "error", "info", "pause"];
   /* a label that names a secret → the value next to it is dropped */
   const SENS_LABEL = /pass(?:word|code|phrase)?\b|otp|one[- ]?time|verification|verify code|security code|\bpin\b|\bcvv|\bcvc|card number|credit card|iban|swift|bank account|national id|national number|\bid (?:number|no)|iqama|resident id|passport|ssn|social security|رمز|كلمة (?:ال)?(?:مرور|سر)|الرقم السري|هوية|الهويه|اقامة|إقامة|الإقامة|جواز|آيبان|ايبان|الآيبان|حساب بنكي|بطاقة|رقم السجل/i;
   /* values that are secrets whatever their label says */
@@ -48,7 +49,18 @@
   /* Chromium: the service worker has no document; Firefox: the generated background page (an extension URL) */
   const isBg = typeof document === "undefined" || (/^(chrome|moz|safari-web)-extension:$/.test(location.protocol) && /_generated_background_page|\/background\//.test(location.pathname));
   let buf = [], timer = null, chain = Promise.resolve();
-  const flush = () => { timer = null; const batch = buf; buf = []; if (!batch.length) return chain; chain = chain.then(async () => { const l = (await HA.store.get(KEY, [])) || []; await HA.store.set(KEY, l.concat(batch).slice(-MAX)); }).catch(() => {}); return chain; };
+  const flush = () => { timer = null; const batch = buf; buf = []; if (!batch.length) return chain; bridge(batch); chain = chain.then(async () => { const l = (await HA.store.get(KEY, [])) || []; await HA.store.set(KEY, l.concat(batch).slice(-MAX)); }).catch(() => {}); return chain; };
+  /* the local debug bridge (tools/debug-bridge.mjs, `npm run debug`): the same cleaned events also go to debug/log.jsonl on this computer.
+     127.0.0.1 only; no setting and no permission (a plain text POST the bridge answers with CORS). Not running → skipped, and asked again after 20 s. */
+  const BRIDGE = "http://127.0.0.1:47321/"; let bridgeDownUntil = 0, bridgeQ = [];
+  function bridge(batch) {
+    if (typeof fetch !== "function") return;
+    bridgeQ = bridgeQ.concat(batch).slice(-300);
+    if (Date.now() < bridgeDownUntil) return;
+    const send = bridgeQ; bridgeQ = [];
+    fetch(BRIDGE, { method: "POST", headers: { "content-type": "text/plain" }, body: JSON.stringify(send), cache: "no-store" })
+      .catch(() => { bridgeDownUntil = Date.now() + 20e3; bridgeQ = send.concat(bridgeQ).slice(-300); });       // keep the last events: they arrive once the bridge starts
+  }
   function push(e) {
     try {
       const x = shape(e || {});
@@ -62,10 +74,20 @@
   const dryOf = (settings) => settings?.dev?.dryRun !== false;
   const dry = async () => dryOf(await HA.store.get("settings", {}));
   const setDry = (on) => HA.store.patch("settings", (s) => { s.dev = { ...(s.dev || {}), dryRun: !!on }; return s; }, {});
-  const PAUSE_MSG = "PAUSED AT FINAL STEP — Dry-Run active, waiting for manual review";
+  const PAUSE_MSG = "PAUSED BEFORE FINAL SUBMIT — Stop Before Final Submit is on, waiting for manual review";
+  const healOf = (settings) => settings?.dev?.selfHeal !== false;
+  const healOn = async () => healOf(await HA.store.get("settings", {}));
+  const setHeal = (on) => HA.store.patch("settings", (s) => { s.dev = { ...(s.dev || {}), selfHeal: !!on }; return s; }, {});
+
+  /* the background's own crashes go to the log too (content scripts: only what our code reports — a page's own errors are not ours) */
+  if (isBg && typeof self !== "undefined" && self.addEventListener) {
+    self.addEventListener("error", (e) => push({ src: "AUTO", kind: "error", msg: `runtime error: ${e.message || e.error || "?"}${e.filename ? ` (${String(e.filename).split("/").slice(-2).join("/")}:${e.lineno})` : ""}` }));
+    self.addEventListener("unhandledrejection", (e) => push({ src: "AUTO", kind: "error", msg: `unhandled promise rejection: ${String(e.reason?.stack || e.reason?.message || e.reason || "?").slice(0, 300)}` }));
+    setTimeout(() => { try { push({ src: "AUTO", kind: "info", msg: `extension started v${ext.runtime.getManifest().version}` }); } catch { /* */ } }, 0);
+  }
 
   HA.devlog = {
-    KEY, MAX, SRC, PAUSE_MSG, clean, pair, push, flush, dry, dryOf, setDry,
+    KEY, MAX, SRC, PAUSE_MSG, clean, pair, push, flush, dry, dryOf, setDry, healOf, healOn, setHeal,
     auto: mk("AUTO"), apply: mk("APPLY"), fill: mk("FILL"), agent: mk("AGENT"), safety: mk("SAFETY"),
     clear: async () => { buf = []; await chain; await HA.store.set(KEY, []); },
     get: () => HA.store.get(KEY, []),
