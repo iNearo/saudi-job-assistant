@@ -6,6 +6,8 @@ const { matchOption, optionAlternatives } = await import(root + 'option-match.js
 const { guardText, isAiTrap, isSuspicious } = await import(root + 'posting-guard.js');
 const { atsFor } = await import(root + 'ats.js');
 const { applyClosed } = await import(root + 'job-status.js');
+const { analyzeCv, norm } = await import(root + 'cv-ats.js');
+const { buildBackup, validateBackup, mergeKey } = await import(root + 'backup.js');
 let n = 0; const t = (name, fn) => { fn(); n++; };
 
 t('gender ar->en', () => assert.equal(matchOption('ذكر', ['Select', 'Male', 'Female']), 'Male'));
@@ -47,4 +49,27 @@ for (const closed of ['تم إغلاق التقديم على هذه الوظيف
   'التقديم غير متاح حالياً', 'Applications are now closed.']) {
   t(`closed: ${closed}`, () => assert.equal(applyClosed(closed), true));
 }
+// CV ATS check (local, Arabic + English)
+const CV = 'أحمد محمد\nahmed@example.com 0551234567\nالخبرات العملية\nقدت فريق من 5 وطورت نظام وخفضت التكاليف 20%\n2021 - 2024\nالتعليم بكالوريوس\nالمهارات Excel SQL';
+t('norm folds hamza/taa', () => assert.equal(norm('الإدارة'), 'الاداره'));
+t('cv ats sections + contact', () => { const r = analyzeCv(CV); assert.equal(r.cats[0].score, 13); assert.ok(r.cats[1].score >= 18); assert.ok(r.total > 40 && r.total <= 100); });
+t('cv ats keywords', () => { const r = analyzeCv(CV, { jd: 'نبحث عن محلل بيانات يجيد SQL و Python و Excel مع خبرة Python' }); assert.ok(r.kw.hit.includes('Excel')); assert.ok(r.kw.miss.includes('Python')); });
+t('cv ats first-person verbs', () => assert.ok(analyzeCv(CV).cats[3].score > 0));
+t('cv ats empty', () => assert.equal(analyzeCv('').cats[0].score, 0));
+
+// Backup: keys stripped, unknown keys dropped, tamper detected, merge keeps what's here
+const all = { settings: { apiKey: 'sk-x', geminiKey: 'g', engine: 'claude' }, profile: { name: 'A' }, vault: { x: 1 }, analyses: {}, applications: [{ site: 'bayt', id: '1', date: '2026-01-01' }] };
+const env = await buildBackup(all);
+t('backup strips keys', () => { assert.equal(env.data.settings.apiKey, ''); assert.equal(env.data.settings.engine, 'claude'); });
+t('backup skips vault/caches', () => { assert.ok(!('vault' in env.data)); assert.ok(!('analyses' in env.data)); });
+assert.equal((await buildBackup(all, { includeKeys: true })).data.settings.apiKey, 'sk-x'); n++;
+assert.ok((await validateBackup(JSON.stringify(env))).ok); n++;
+const bad = structuredClone(env); bad.data.profile.name = 'B';
+assert.ok(!(await validateBackup(JSON.stringify(bad))).ok); n++;
+assert.ok(!(await validateBackup('{"format":"other"}')).ok); n++;
+assert.ok(!(await validateBackup('not json')).ok); n++;
+t('merge settings keeps my key', () => assert.equal(mergeKey('settings', { apiKey: 'mine' }, { apiKey: '', engine: 'gemini' }).apiKey, 'mine'));
+t('merge settings takes backup value', () => assert.equal(mergeKey('settings', { engine: 'claude' }, { engine: 'gemini' }).engine, 'gemini'));
+t('merge profile fills empty', () => assert.deepEqual(mergeKey('profile', { name: 'A', city: '' }, { name: 'B', city: 'الرياض' }), { name: 'A', city: 'الرياض' }));
+t('merge applications dedupe', () => { const m = mergeKey('applications', [{ site: 'bayt', id: '1', date: '2026-01-01', status: 'skipped' }], [{ site: 'bayt', id: '1', date: '2026-02-01', status: 'applied' }, { site: 'linkedin', id: '9', date: '2025-12-01' }]); assert.equal(m.length, 2); assert.equal(m[0].status, 'applied'); });
 console.log(`${n} passed`);
