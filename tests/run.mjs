@@ -48,7 +48,7 @@ t('devlog hides secret-looking values', () => { const c = HA.devlog.clean('iban 
 t('devlog pair hides answer to a sensitive question', () => { assert.equal(HA.devlog.pair('National ID number', '2123456789').a, '[محجوب]'); assert.equal(HA.devlog.pair('Years of experience', '5').a, '5'); });
 t('devlog keeps phone numbers', () => assert.equal(HA.devlog.clean('0551234567'), '0551234567'));
 t('self-heal on by default', () => { assert.equal(HA.devlog.healOf({}), true); assert.equal(HA.devlog.healOf({ dev: { selfHeal: false } }), false); assert.equal(HA.devlog.MAX, 300); });
-t('dry-run on by default', () => { assert.equal(HA.devlog.dryOf({}), true); assert.equal(HA.devlog.dryOf({ dev: { dryRun: false } }), false); });
+t('Stop Before Final Submit on by default (Live Debug only)', () => { assert.equal(HA.devlog.dryOf({}), true); assert.equal(HA.devlog.dryOf({ dev: { dryRun: false } }), false); });
 // the colours of the panels drawn on job sites (HA.theme.pal) are readable in both themes too
 for (const dark of [false, true]) {
   const p = HA.theme.pal(dark), lum = (hex) => [1, 3, 5].map((k) => parseInt(hex.slice(k, k + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)).reduce((a, c, k) => a + c * [0.2126, 0.7152, 0.0722][k], 0);
@@ -115,4 +115,27 @@ const loaded = [...man.background.scripts, ...man.content_scripts.flatMap((c) =>
 t('loaded scripts exist', () => { for (const f of loaded) assert.ok(files.includes(f), f); });
 t('worker and Firefox load the same', () => assert.deepEqual([...sw.matchAll(/"\.\.\/([^"]+)"|"([a-z]+\.js)"/g)].map((m) => m[1] || 'background/' + m[2]), man.background.scripts));
 assert.equal(JSON.parse(await readFile(new URL('data/recruiters.json', src), 'utf8')).list.length, 0); n++;
+
+// «Stop Before Final Submit» is read only by Live Debug / test runs; LinkedIn never lets the tool submit
+{
+  const rd = (f) => readFile(new URL(f, src), 'utf8');
+  const [mainJs, autoJs, agentJs, applyJs, outBg, outLib, appJs, autoUi, popJs] = await Promise.all(['background/main.js', 'background/auto.js', 'background/agent.js', 'lib/apply.js', 'background/outreach.js', 'lib/outreach.js', 'app/app.js', 'app/autoui.js', 'popup/popup.js'].map(rd));
+  t('normal runs do not read the switch', () => {
+    assert.equal((mainJs.match(/HA\.devlog\.dry\(\)/g) || []).length, 1, 'main.js: only the Live Debug URL test');
+    assert.ok(mainJs.indexOf('HA.devlog.dry()') > mainJs.indexOf('async function devTest'), 'the one call is in the Live Debug URL test');
+    assert.match(mainJs, /dryRun = !!dry0 \|\| test;/);
+    for (const [name, s] of [['auto.js', autoJs], ['agent.js', agentJs], ['outreach.js', outBg]]) assert.doesNotMatch(s, /devlog\??\.dry\(\)/, name);
+  });
+  t('the switch is shown only in Live Debug', () => {
+    for (const [name, s] of [['app.js', appJs], ['autoui.js', autoUi], ['popup.js', popJs]]) assert.doesNotMatch(s, /dryCardLive|id: "(acDry|dry|saDry)"|for: "(acDry|dry|saDry)"/, name);
+    assert.match(autoUi, /فاهم إن الأداة تعبّي الطلبات وتقدّم عني/);
+  });
+  t('LinkedIn: the person presses the final submit', () => {
+    assert.match(applyJs, /maxSteps: 14, root: modalSel, userSubmits: true/);
+    assert.match(applyJs, /if \(o\.dryRun \|\| cfg\.userSubmits\) return pauseAtFinal/);
+    assert.match(agentJs, /if \(isLi && !\(await HA\.devlog\?\.testOn\?\.\(\)\)\)/);
+    assert.match(outBg, /if \(channel === "li"\) wantMode = "review";/);
+    assert.match(outLib, /mode: "review" \} \}\);/);
+  });
+}
 console.log(`${n} passed`);

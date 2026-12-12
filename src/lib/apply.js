@@ -141,9 +141,15 @@
   }
 
   /* Dry-Run: everything up to the final button is done; that button is marked (the background draws the fx highlight on it), never pressed, and the tab stays open */
-  function pauseAtFinal(o, btn, step, done) {
+  /* stop on the final button and leave it to the person. mine = a normal run on a site where the person always presses it (LinkedIn); otherwise a Live Debug test run */
+  function pauseAtFinal(o, btn, step, done, mine) {
     let label = "";
     if (btn) { try { label = (T(btn) || btn.getAttribute("aria-label") || btn.value || "").slice(0, 40); btn.setAttribute("data-ha-final", "1"); btn.scrollIntoView?.({ block: "center" }); btn.style.outline = "3px solid #f59e0b"; btn.style.outlineOffset = "3px"; } catch { /* */ } }
+    if (mine) {
+      step(`✋ عبّينا كل شي ووقفنا عند زر «${label || "الإرسال"}» — في LinkedIn أنت تضغطه بنفسك`);
+      DL?.safety("pause", "LinkedIn: the person presses the final submit", { job: o.job?.title, url: location.href, sees: { finalButton: label || "?" } });
+      return done("needs_user", { reason: "final", keepOpen: true, paused: true, finalLabel: label });
+    }
     step(`⏸ وضع التجربة (Dry-Run): وقفنا قبل زر «${label || "الإرسال"}» — ما انضغط، والصفحة مفتوحة لمراجعتك`);
     DL?.safety("pause", DL.PAUSE_MSG, { job: o.job?.title, url: location.href, sees: { finalButton: label || "?" } });
     return done("dry_run", { keepOpen: true, paused: true, finalLabel: label });
@@ -187,7 +193,7 @@
       if (captcha()) return need("captcha");
       const submit = findBtn(root, cfg.submit);
       if (submit) {
-        if (o.dryRun) return pauseAtFinal(o, submit, step, done);
+        if (o.dryRun || cfg.userSubmits) return pauseAtFinal(o, submit, step, done, !o.dryRun);
         { const g = await reviewGate(o, step); if (g === "cancel") { step("ألغيت التقديم من لوحة المراجعة — ما أُرسل شي"); return need("cancelled"); } if (g === "edit") { step("أوقفنا قبل الإرسال — عدّل بنفسك واضغط Submit"); return need("review_edit", { keepOpen: true }); } }
         step(`ضغط «${T(submit).slice(0, 30)}»`); await gclick(submit);
         const ok = await waitFor(() => SUCCESS.test(allText()) || cfg.success?.() || !cfg.root() || /thank|success|confirmation|applied/i.test(location.pathname + location.search), 14000);
@@ -324,7 +330,7 @@
       return need("no_modal");
     }
     const res = await walkForm(o, modal, step, need, done, {
-      maxSteps: 14, root: modalSel,
+      maxSteps: 14, root: modalSel, userSubmits: true,          // LinkedIn: we fill everything, the person presses «Submit application» (every run, not only test runs)
       submit: /submit application|إرسال الطلب|تقديم الطلب|إرسال طلب/i, next: /^(review|next|continue)|review your application|continue to next step|التالي|مراجعة|متابعة/i,
       /* LinkedIn keeps resumes from earlier applications (maybe a different version, maybe not ATS-friendly). We never pick one of them blindly:
          we upload OUR file (original or tailored for this job), then make sure the selected card is ours — otherwise we stop and tell the person. */

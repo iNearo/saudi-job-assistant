@@ -357,8 +357,16 @@ ${run.hands ? `9. HANDS-OFF: the candidate is NOT watching and must not be inter
           if (meta.act === "final") {
             const miss = emptyRequired(snap);
             if (miss.length) { await done("refused: required fields still empty: " + miss.slice(0, 5).map((m) => `[${m.i}] ${m.label}`).join("; ")); continue; }
-            /* Dry-Run (Dev & Live Logs): the whole flow ran, the final button is highlighted and NOT pressed — even in «direct» mode or after a «submit for me» answer */
-            if (await HA.devlog?.dry()) {
+            /* the final button is highlighted and NOT pressed — even in «direct» mode or after a «submit for me» answer — on a Live Debug test run, and ALWAYS on LinkedIn (the person presses it there) */
+            const isLi = /(^|\.)linkedin\.com$/i.test(run.host || "");
+            if (isLi && !(await HA.devlog?.testOn?.())) {
+              await done("LinkedIn: the person presses the final submit");
+              await toTab(run.tabId, { type: "fx:final", index: a.index, label: "✋ اضغطه بنفسك — " + String(meta.label || "").slice(0, 40) });
+              HA.devlog.safety("pause", "LinkedIn: the person presses the final submit", { url: snap.url, job: run.jobTitle, sees: { finalButton: meta.label || "?" } });
+              HA.notify?.("ha-dry-pause", "LinkedIn: اضغط «إرسال» بنفسك", `زر «${String(meta.label || "").slice(0, 30)}» مظلل وما انضغط. اضغطه بنفسك إذا الطلب صحيح.`, true, { tabId: run.tabId });
+              return void (await finish(run, "ready_to_submit", "✋ عبّينا كل شي ووقفنا عند زر «" + String(meta.label || "الإرسال").slice(0, 40) + "» — في LinkedIn أنت تضغطه بنفسك."));
+            }
+            if (await HA.devlog?.testOn?.()) {
               await done("dry-run: paused before the final submit");
               await toTab(run.tabId, { type: "fx:final", index: a.index, label: "⏸ Dry-Run — " + String(meta.label || "").slice(0, 40) });
               HA.devlog.safety("pause", HA.devlog.PAUSE_MSG, { url: snap.url, job: run.jobTitle, sees: { finalButton: meta.label || "?" } });
