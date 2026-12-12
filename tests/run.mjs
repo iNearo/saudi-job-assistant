@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 const require = createRequire(import.meta.url);
 const src = new URL('../src/', import.meta.url);
 globalThis.chrome = { storage: { local: { get: async () => ({}), set: async () => {} } }, runtime: { getURL: (x) => x, getManifest: () => ({ version: '0' }) } };
-for (const f of ['lib/util.js', 'lib/devlog.js', 'lib/guard.js', 'lib/atshints.js', 'lib/ats.js', 'lib/places.js', 'lib/tracks.js']) require(fileURLToPath(new URL(f, src)));
+for (const f of ['lib/util.js', 'lib/devlog.js', 'lib/guard.js', 'lib/atshints.js', 'lib/ats.js', 'lib/places.js', 'lib/tracks.js', 'lib/plan.js']) require(fileURLToPath(new URL(f, src)));
 const HA = globalThis.HA;
 let n = 0; const t = (name, fn) => { try { fn(); n++; } catch (e) { console.error('FAIL', name); throw e; } };
 
@@ -49,6 +49,14 @@ t('devlog pair hides answer to a sensitive question', () => { assert.equal(HA.de
 t('devlog keeps phone numbers', () => assert.equal(HA.devlog.clean('0551234567'), '0551234567'));
 t('self-heal on by default', () => { assert.equal(HA.devlog.healOf({}), true); assert.equal(HA.devlog.healOf({ dev: { selfHeal: false } }), false); assert.equal(HA.devlog.MAX, 300); });
 t('dry-run on by default', () => { assert.equal(HA.devlog.dryOf({}), true); assert.equal(HA.devlog.dryOf({ dev: { dryRun: false } }), false); });
+t('test mode off by default, and always a dry run', () => { assert.equal(HA.devlog.testOf({}), false); assert.equal(HA.devlog.dryOf({ dev: { dryRun: false, testAny: true } }), true); assert.equal(HA.devlog.dryOf({ dev: { dryRun: false } }), false); });
+t('test mode queues filtered-out jobs and says why', () => {
+  const jobs = { a: { id: 'a', title: 'Accountant', url: 'u1', source: 'bayt', score: 8, goalOk: true, locOk: true }, b: { id: 'b', title: 'Welder', url: 'u2', source: 'bayt', score: 6, goalOk: false, locOk: true } };
+  const base = { jobs, apps: {}, ap: { enabled: {}, dailyCap: 25 }, gm: { connected: false }, goals: {}, sel: { jobs: new Set() }, settings: { apply: { strict: false } } };
+  assert.deepEqual(HA.plan.jobIds(base, 'all').ids, ['a']);
+  const t = HA.plan.jobIds({ ...base, settings: { apply: { strict: false }, dev: { testAny: true } } }, 'all');
+  assert.deepEqual(t.ids.sort(), ['a', 'b']); assert.equal(t.bypassed.length, 1); assert.match(t.bypassed[0].why, /job types/);
+});
 // career-goal catalogue (the «هدفك الوظيفي» picker): saved goals match by their English value, so none may disappear or repeat
 const OLD_GOALS = 'civil engineer,electrical engineer,mechanical engineer,chemical engineer,industrial engineer,site engineer,hse engineer,software developer,data analyst,network engineer,cybersecurity analyst,it support,ui ux designer,accountant,financial analyst,auditor,cashier,hr specialist,recruiter,hr coordinator,sales executive,marketing specialist,digital marketing,account manager,content creator,administrative assistant,executive assistant,coordinator,receptionist,data entry,customer service,customer success,supply chain specialist,logistics coordinator,procurement specialist,warehouse,nurse,pharmacist,lab technician,radiology technician,teacher,legal advisor,graphic designer,project manager,operations manager'.split(',');
 t('catalogue keeps every saved goal, no title twice', () => { const en = HA.CATALOG.flatMap((f) => f.items.map((it) => it[1])); assert.deepEqual(OLD_GOALS.filter((x) => !en.includes(x)), []); assert.equal(new Set(en).size, en.length); assert.ok(HA.CATALOG.every((f) => f.g && f.en && f.items.length && f.items.every((it) => it[0] && it[1]))); });

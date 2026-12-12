@@ -7,7 +7,7 @@
 (function (g) {
   const HA = g.HA, ext = HA.ext;
   const KEY = "devLog", MAX = 300, HIDDEN = "[محجوب]";
-  const SRC = ["AUTO", "APPLY", "FILL", "AGENT", "SAFETY"], KINDS = ["scan", "fill", "agent", "heal", "warn", "error", "info", "pause"];
+  const SRC = ["AUTO", "APPLY", "FILL", "AGENT", "SAFETY"], KINDS = ["scan", "fill", "agent", "heal", "warn", "error", "info", "pause", "test"];
   /* a label that names a secret → the value next to it is dropped */
   const SENS_LABEL = /pass(?:word|code|phrase)?\b|otp|one[- ]?time|verification|verify code|security code|\bpin\b|\bcvv|\bcvc|card number|credit card|iban|swift|bank account|national id|national number|\bid (?:number|no)|iqama|resident id|passport|ssn|social security|رمز|كلمة (?:ال)?(?:مرور|سر)|الرقم السري|هوية|الهويه|اقامة|إقامة|الإقامة|جواز|آيبان|ايبان|الآيبان|حساب بنكي|بطاقة|رقم السجل/i;
   /* values that are secrets whatever their label says */
@@ -71,7 +71,12 @@
   const mk = (src) => (kind, msg, extra = {}) => push({ src, kind, msg, ...extra });
 
   /* ---- Dry-Run (stop before the final submit / send) — ON by default ---- */
-  const dryOf = (settings) => settings?.dev?.dryRun !== false;
+  /* «Test mode» (settings.dev.testAny, OFF by default): runs skip the job filters (field / place / strict, duplicates, daily and hourly limits)
+     and log each one they skipped. A test run is ALWAYS a dry run: it stops before every final submit, whatever the Dry-Run switch says. */
+  const testOf = (settings) => settings?.dev?.testAny === true;
+  const testOn = async () => testOf(await HA.store.get("settings", {}));
+  const setTest = (on) => HA.store.patch("settings", (s) => { s.dev = { ...(s.dev || {}), testAny: !!on }; return s; }, {});
+  const dryOf = (settings) => settings?.dev?.dryRun !== false || testOf(settings);
   const dry = async () => dryOf(await HA.store.get("settings", {}));
   const setDry = (on) => HA.store.patch("settings", (s) => { s.dev = { ...(s.dev || {}), dryRun: !!on }; return s; }, {});
   const PAUSE_MSG = "PAUSED BEFORE FINAL SUBMIT — Stop Before Final Submit is on, waiting for manual review";
@@ -87,7 +92,9 @@
   }
 
   HA.devlog = {
-    KEY, MAX, SRC, PAUSE_MSG, clean, pair, push, flush, dry, dryOf, setDry, healOf, healOn, setHeal,
+    KEY, MAX, SRC, PAUSE_MSG, clean, pair, push, flush, dry, dryOf, setDry, healOf, healOn, setHeal, testOf, testOn, setTest,
+    /* one line per filter a test run skipped: what a normal run would have rejected, and why. Returns true (used inside .filter) */
+    test: (msg, job) => { push({ src: "AUTO", kind: "test", msg: `[TEST MODE] ${msg}`, job: job?.title || "", url: job?.url || "" }); return true; },
     auto: mk("AUTO"), apply: mk("APPLY"), fill: mk("FILL"), agent: mk("AGENT"), safety: mk("SAFETY"),
     clear: async () => { buf = []; await chain; await HA.store.set(KEY, []); },
     get: () => HA.store.get(KEY, []),
@@ -95,6 +102,7 @@
       "dev:log": async ({ e }, sender) => { if (e) push({ ...e, url: e.url || sender?.tab?.url || "" }); return {}; },
       "dev:clear": async () => { await HA.devlog.clear(); return {}; },
       "dev:dry": async ({ on }) => { if (on != null) await setDry(on); return { on: await dry() }; },
+      "dev:test": async ({ on }) => { if (on != null) await setTest(on); return { on: await testOn() }; },
     },
   };
 })(globalThis);
