@@ -334,27 +334,55 @@
     const hasTitle = (it) => G.titles.some((t) => !t.custom && t.en === it[1]);
     const trackCards = HA.TRACKS.map((t) => { const b = h("button", { type: "button", class: "tcard", "aria-pressed": String(G.tracks.includes(t.id)) }, h("b", {}, t.ar), h("span", {}, t.desc)); b.addEventListener("click", () => { const on = b.getAttribute("aria-pressed") !== "true"; b.setAttribute("aria-pressed", String(on)); toggle(G.tracks, t.id, on); }); return b; });
 
-    /* ---- job types ---- */
-    const titlesBox = h("div"), allT = h("div", { class: "allopt" });
+    /* ---- job types: «اخترت» strip (every chosen title, any field), one search over all fields and titles (ar / en), a grid of field chips
+       (one field opens at a time) and one box for a title that is not in the list. The data is HA.CATALOG (tracks.js) only. ---- */
+    const titlesBox = h("div", { class: "gp" }), allT = h("div", { class: "allopt" });
     const parseCustom = (v) => { const [ar, en] = v.split("|").map((x) => x.trim()); return { ar, en: en || ar }; };
     const drawTitles = () => {
       allT.replaceChildren(UI.chip("✓ كل الوظائف المتاحة (بدون تحديد هدف)", G.titlesAll, (on) => { G.titlesAll = on; ch(); drawTitles(); }),
-        h("p", { class: "hint", style: "margin:4px 0 0" }, G.titlesAll ? "راح نعرض كل الوظائف المناسبة لمستواك بغض النظر عن المسمى. تقدر تضيّق بالاستبعاد تحت." : "أو حدّد الأنواع اللي تبيها تحت — الوظائف اللي تطلع ويُقدَّم عليها لازم تطابق هدفك."));
+        h("p", { class: "hint", style: "margin:4px 0 0" }, G.titlesAll ? "راح نعرض كل الوظائف المناسبة لمستواك بغض النظر عن المسمى. تقدر تضيّق بالاستبعاد تحت." : "أو حدّد الأنواع اللي تبيها تحت — الوظائف اللي تطلع ويقدّم عليها البرنامج تطابقها."));
       titlesBox.hidden = !!G.titlesAll;
     };
-    const groups = [...HA.CATALOG.map((gr) => ({ g: gr.g, items: gr.items })), { g: "مجالات أخرى", items: [] }].map((gr) => {
-      const inp = h("input", { type: "text", placeholder: `أخرى في «${gr.g}»: اكتب المسمى ثم Enter — مثال: مشرف سلامة | Safety Supervisor` }), box = h("div", { class: "chips" });
-      const mine = () => G.titles.filter((t) => t.custom && (t.cat || "مجالات أخرى") === gr.g);
-      const drawMine = () => box.replaceChildren(...mine().map((t) => h("button", { type: "button", class: "chip", "aria-pressed": "true", onclick: () => { G.titles = G.titles.filter((x) => x !== t); ch(); drawMine(); } }, t.ar + "  ✕")));
-      inp.addEventListener("keydown", (e) => { if (e.key !== "Enter") return; e.preventDefault(); const c = parseCustom(inp.value); if (c.ar && !G.titles.some((t) => t.custom && t.ar === c.ar)) { G.titles.push({ ...c, custom: true, cat: gr.g }); inp.value = ""; ch(); drawMine(); } });
-      drawMine();
-      const open = gr.items.some(hasTitle) || mine().length > 0;
-      return h("details", { class: "how", open: open || undefined }, h("summary", {}, gr.g),
-        gr.items.length ? h("div", { class: "chips" }, gr.items.map((it) => UI.chip(it[0], hasTitle(it), (on) => { if (on && !hasTitle(it)) G.titles.push({ ar: it[0], en: it[1] }); if (!on) G.titles = G.titles.filter((t) => t.custom || t.en !== it[1]); ch(); }))) : null,
-        h("div", { class: "other" }, h("span", { class: "tag gray" }, "أخرى"), inp), box);
-    });
-    titlesBox.append(...groups, h("p", { class: "hint" }, "في كل مجال خانة «أخرى» تكتب فيها هدفك إذا ما لقيته. اكتبه عربي أو إنجليزي، أو الاثنين بينهم | (الإنجليزي أدق في LinkedIn وIndeed)."));
-    drawTitles();
+    const OTHER = "أخرى", FIELDS = [...HA.CATALOG, { g: OTHER, en: "other", items: [] }];
+    const asT = (t) => (typeof t === "string" ? { ar: t, en: t, custom: true } : t);
+    const fieldOf = (t) => { t = asT(t); return t.custom ? (HA.CATALOG.some((f) => f.g === t.cat) ? t.cat : OTHER) : HA.CATALOG.find((f) => f.items.some((it) => it[1] === t.en))?.g || OTHER; };
+    const count = (f) => G.titles.filter((t) => fieldOf(t) === f.g).length;
+    const setTitle = (it, on) => { if (on && !hasTitle(it)) G.titles.push({ ar: it[0], en: it[1] }); if (!on) G.titles = G.titles.filter((t) => asT(t).custom || t.en !== it[1]); ch(); draw(); };
+    const drop = (t) => { G.titles = G.titles.filter((x) => x !== t); ch(); draw(); };
+    const nrm = (s) => HA.norm(String(s || ""));
+    let openF = FIELDS.find((f) => count(f))?.g || null;
+    const mineBox = h("div", { class: "gp-mine" }), gridBox = h("div", { class: "gp-grid" }), openBox = h("div"), ownHint = h("p", { class: "hint", style: "margin:4px 0 0" });
+    const search = h("input", { type: "search", placeholder: "ابحث بالمسمى أو المجال — عربي أو English", "aria-label": "ابحث عن مسمى أو مجال" });
+    const own = h("input", { type: "text", placeholder: "مثال: مشرف جودة | Quality Supervisor — ثم Enter", "aria-label": "مسمى وظيفي غير موجود في القائمة" });
+    const ownChip = (t) => h("button", { type: "button", class: "chip gp-custom", "aria-pressed": "true", onclick: () => drop(t) }, `${asT(t).ar} · خاص  ✕`);
+    /* titles whose own words match, then every title of a field whose Arabic name matches; the English field name only when nothing else does */
+    const hits = (q) => { const ws = nrm(q).split(/\s+/).filter(Boolean); if (!ws.length) return null; const has = (txt) => ws.every((w) => nrm(txt).includes(w)), all = HA.CATALOG.flatMap((f) => f.items.map((it) => [it, f]));
+      const own = all.filter(([it]) => has(it.join(" "))); const byName = all.filter(([it, f]) => has(f.g) && !own.some(([x]) => x === it)); return own.length || byName.length ? [...own, ...byName] : all.filter(([, f]) => has(f.en)); };
+    const draw = () => {
+      const n = G.titles.length;
+      mineBox.hidden = !n;
+      mineBox.replaceChildren(h("div", { class: "gp-mine-h" }, h("b", {}, "اخترت"), h("span", { class: "gp-count" }, String(n)), h("span", { class: "hint", style: "margin:0" }, "— اضغط ✕ لإزالة أي واحد")),
+        h("div", { class: "chips", style: "margin:6px 0 0" }, G.titles.map((t) => (asT(t).custom ? ownChip(t) : h("button", { type: "button", class: "chip", "aria-pressed": "true", onclick: () => drop(t) }, `${t.ar}  ✕`)))));
+      gridBox.replaceChildren(...FIELDS.map((f) => { const c = count(f), on = openF === f.g;
+        return h("button", { type: "button", class: "gp-f" + (on ? " on" : c ? " has" : ""), "aria-expanded": String(on), onclick: () => { openF = on ? null : f.g; search.value = ""; draw(); } }, h("span", {}, f.g), c ? h("span", { class: "gp-n" }, String(c)) : null); }));
+      const r = hits(search.value), f = FIELDS.find((x) => x.g === openF);
+      if (r) openBox.replaceChildren(h("div", { class: "row space" }, h("b", {}, `نتائج «${search.value.trim()}»`), h("span", { class: "hint", style: "margin:0" }, `${r.length} مسمى`)),
+        r.length ? h("div", { class: "chips" }, r.map(([it, fl]) => { const b = UI.chip(it[0], hasTitle(it), (on) => setTitle(it, on)); b.append(h("small", { class: "gp-in" }, ` · ${fl.g}`)); return b; }))
+          : h("p", { class: "hint" }, "ما لقينا هذا المسمى في القائمة — اكتبه تحت ويصير هدف خاص ↓"));
+      else if (f) { const mine = G.titles.filter((t) => asT(t).custom && fieldOf(t) === f.g);
+        openBox.replaceChildren(h("div", { class: "row space" }, h("b", {}, f.g), h("span", { class: "hint", style: "margin:0" }, `${f.items.length ? `${f.items.length} مسمى • ` : ""}اخترت ${count(f)}`)),
+          h("div", { class: "chips" }, f.items.map((it) => UI.chip(it[0], hasTitle(it), (on) => setTitle(it, on))), mine.map(ownChip)),
+          f.items.length ? null : h("p", { class: "hint", style: "margin:0" }, "هنا تظهر المسميات اللي تكتبها بنفسك ولا تتبع مجال من المجالات."));
+      } else openBox.replaceChildren();
+      openBox.className = r || f ? "gp-open" : "";
+      ownHint.textContent = `ينحفظ كهدف خاص تحت «${f && f.g !== OTHER ? f.g : OTHER}». اكتبه عربي أو إنجليزي، أو الاثنين بينهم | (الإنجليزي أدق في LinkedIn وIndeed).`;
+    };
+    const addOwn = () => { const c = parseCustom(own.value); if (!c.ar) return; if (!G.titles.some((t) => asT(t).custom && asT(t).ar === c.ar)) G.titles.push({ ...c, custom: true, cat: openF && openF !== OTHER ? openF : OTHER }); own.value = ""; ch(); draw(); };
+    own.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); addOwn(); } });
+    search.addEventListener("input", draw);
+    titlesBox.append(mineBox, h("div", { class: "gp-search" }, h("span", { class: "gp-ico", "aria-hidden": "true" }, "⌕"), search), gridBox, openBox,
+      h("div", { class: "gp-own" }, h("label", { class: "f", style: "margin:0 0 4px" }, "ما لقيت مسماك؟ اكتبه هنا"), h("div", { class: "row", style: "flex-wrap:nowrap" }, own, h("button", { type: "button", class: "btn sm p", style: "white-space:nowrap", onclick: addOwn }, "+ أضف")), ownHint));
+    draw(); drawTitles();
 
     /* ---- places ---- */
     const P = HA.places, placesBox = h("div"), allP = h("div", { class: "allopt" }), customBox = h("span", { style: "display:contents" });

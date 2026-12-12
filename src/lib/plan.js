@@ -149,6 +149,13 @@
     [/food|غذاء|أغذية|اغذية/i, [["أخصائي جودة أغذية", "food quality specialist"]]],
     [/tourism|hospitality|سياحة|سياحه|فندق/i, [["أخصائي سياحة", "tourism specialist"], ["منسق فعاليات", "events coordinator"]]],
     [/aviation|طيران/i, [["أخصائي عمليات طيران", "aviation operations specialist"]]],
+    /* majors for the newer picker fields (tracks.js HA.CATALOG) */
+    [/security stud|criminal|علوم أمنية|العلوم الأمنية|العلوم الامنية/i, [["مشرف أمن", "security supervisor"], ["حارس أمن", "security guard"]]],
+    [/real estate|عقار/i, [["إدارة أملاك", "property manager"], ["أخصائي تأجير", "leasing specialist"]]],
+    [/renewable|energy|طاقة/i, [["طاقة متجددة", "renewable energy engineer"], ["مهندس عمليات", "process engineer"]]],
+    [/military|عسكري|عسكرية|حربية/i, [["عسكري", "military"]]],
+    [/hvac|refrigerat|تبريد|تكييف/i, [["فني تكييف", "hvac technician"]]],
+    [/aircraft|aeronautic|aerospace|طائرات/i, [["فني صيانة طائرات", "aircraft maintenance technician"]]],
   ];
   /* the broad WORDS of a field (major regex → job-title regex): a job whose title carries one of them is in that field even when the exact title is not in the lists above */
   const FIELD_KW = [
