@@ -19,6 +19,9 @@
   const h = UI.h;
   /* replaceChildren/append stringify arrays ("[object HTMLDivElement]"): accept nested arrays and skip null/false like h() does */
   for (const m of ["replaceChildren", "append", "prepend"]) { const orig = Element.prototype[m]; Element.prototype[m] = function (...k) { return orig.apply(this, k.flat(9).filter((x) => x != null && x !== false)); }; }
+  /* the version that is REALLY running, in the corner of every page (dashboard + toolbar popup) from the first moment */
+  { const put = () => { if (document.getElementById("verBadge")) return; let v = ""; try { v = HA.ext.runtime.getManifest().version; } catch { /* */ } if (!v) return; document.body.append(h("div", { id: "verBadge", dir: "ltr", title: "رقم إصدار الإضافة المشغّل الحين" }, "v" + v)); };
+    if (document.body) put(); else document.addEventListener("DOMContentLoaded", put); }
   UI.toast = (t, ms = 3200) => { const el = document.getElementById("toast"); el.textContent = t; el.classList.add("show"); clearTimeout(UI._t); UI._t = setTimeout(() => el.classList.remove("show"), ms); };
   UI.send = async (m) => { const r = await HA.ext.runtime.sendMessage(m); if (!r) throw new Error("الإضافة ما ردّت. أعد تحميلها."); if (!r.ok) throw new Error(r.error || "خطأ غير معروف"); return r; };
   UI.busy = async (btn, fn) => { const t = btn.textContent; btn.disabled = true; try { return await fn(); } finally { btn.disabled = false; btn.textContent = t; } };
