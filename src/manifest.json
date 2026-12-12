@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "مساعد التوظيف",
   "short_name": "مساعد التوظيف",
-  "version": "1.0.79",
+  "version": "1.0.80",
   "description": "يبحث لك عن وظائف تناسب مستواك في جدارات وLinkedIn وBayt، يفحص سيرتك (ATS)، ويقدّم لك بالإيميل عبر Gmail.",
   "icons": {
     "16": "icons/icon16.png",

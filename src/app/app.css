@@ -239,3 +239,7 @@ input.inl{width:230px;min-height:38px;padding:5px 12px;border-radius:99px;font-s
 .dv-r.k-warn,.dv-r.k-error{background:color-mix(in srgb,var(--maybe-bg) 45%,transparent)}
 .dv-r.k-error{background:color-mix(in srgb,var(--weak-bg) 50%,transparent)}
 .dv-r.k-pause{background:color-mix(in srgb,var(--gold) 22%,transparent);font-weight:600}
+
+/* the running version, always in the bottom-left corner (app/ui.js) */
+#verBadge{position:fixed;left:10px;bottom:10px;z-index:9999;padding:3px 10px;border-radius:99px;background:var(--brand);color:var(--brand-ink);font:600 12px/1.6 ui-monospace,Consolas,monospace;box-shadow:var(--shadow);opacity:.92;pointer-events:none}
+body.pop #verBadge{left:6px;bottom:6px;font-size:11px;padding:1px 8px}

@@ -2215,7 +2215,6 @@
     ensureLogos().catch(() => {});
     /* a safety copy in Downloads every 2 days while the app is open: if the extension is ever removed (the only thing that wipes its data), «↩ عندي نسخة احتياطية» brings everything back */
     (async () => { try { const st = await HA.store.get("settings", {}), pr = await HA.store.get("profile", null); if (!pr || st.autoBackup === false || Date.now() - (st.autoBackupAt || 0) < 2 * 864e5) return; const env = await HA.backup.collect({ includeKeys: true }); UI.download(`tawzeef-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(env)); await HA.store.patch("settings", (x) => ({ ...x, autoBackupAt: Date.now() }), {}); UI.toast("حفظنا نسخة احتياطية تلقائية في التنزيلات (احتياط لو أزلت الإضافة يوماً)", 5000); } catch { /* */ } })();
-    { const b = document.querySelector(".brand span"); if (b) { const v = document.createElement("small"); v.id = "verTag"; v.dir = "ltr"; v.style.cssText = "margin-inline-start:8px;opacity:.6;font-weight:400"; v.textContent = "v" + ext.runtime.getManifest().version; b.after(v); } }       // which build is really running
     if (!location.hash) location.hash = S.onboarded ? "jobs" : "welcome";
     route();
   })().catch((e) => { $main.replaceChildren(h("div", { class: "card" }, h("h2", {}, "تعذّر تشغيل الواجهة"), h("pre", { dir: "ltr" }, String(e.stack || e)))); });
