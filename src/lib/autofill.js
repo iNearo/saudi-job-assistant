@@ -258,7 +258,7 @@
   /* fill every control inside root. returns what was filled and which required questions are unanswered */
   async function fillIn(root, { profile, cvFile, photoFile, docs, answers = {}, cvText = "", jobText = "", jobTitle = "", note = null, upload = true, strictFiles = false, getDoc = fetchDoc }) {
     const A = { ...answers, profile, cvText: String(cvText || "").toLowerCase(), jobText: String(jobText || "") + " " + String((root.innerText || "").slice(0, 3000)), jobTitle, note };
-    const filled = [], unknown = [], detail = [];
+    const filled = [], unknown = [], detail = [], exp = [];          // exp: what each field should now hold (checked by selfHeal)
     const pressRadio = async (r) => {          // a normal click; if the page ignores it (React widgets), click its caption, then ask the browser for a REAL mouse click
       try { r.scrollIntoView?.({ block: "center" }); } catch { /* */ }
       r.click(); await HA.sleep(180); if (r.checked) return;
@@ -287,7 +287,7 @@
         const opts = group.map((r) => ({ r, text: optText(r, question) }));
         if (opts.length === 2 && opts.some((o) => !o.text) && /^(are|is|do|does|did|have|has|can|will|would|were|was|هل)\b/i.test(clean(question))) { opts[0].text = opts[0].text || "Yes"; opts[1].text = opts[1].text || "No"; }      // a yes/no pair whose captions could not be read: LinkedIn always lists Yes first
         const hit = ans != null && ans !== "" ? pickOption(opts, ans) : null;
-        if (hit) { await pressRadio(hit.r); mark(hit.r); filled.push(question); detail.push({ q: question, a: hit.text, src: srcNow() }); } else unknown.push({ q: question, why: "سؤال ما عندنا إجابة له", options: opts.map((o) => o.text).slice(0, 6) });
+        if (hit) { await pressRadio(hit.r); mark(hit.r); exp.push({ el: hit.r, q: question, kind: "radio", text: hit.text }); filled.push(question); detail.push({ q: question, a: hit.text, src: srcNow() }); } else unknown.push({ q: question, why: "سؤال ما عندنا إجابة له", options: opts.map((o) => o.text).slice(0, 6) });
         continue;
       }
       if (el.tagName === "SELECT") {
@@ -295,7 +295,7 @@
         const ans = answerFor(b, el, A);
         const opts = [...el.options].filter((o) => o.value && !/^(select|choose|اختر|--)/i.test(o.textContent.trim())).map((o) => ({ o, text: clean(o.textContent) }));
         const hit = ans != null && ans !== "" ? pickOption(opts, ans) : null;
-        if (hit) { setVal(el, hit.o.value); mark(el); filled.push(q); detail.push({ q, a: hit.text, src: srcNow() }); } else if (isRequired(el)) unknown.push({ q, why: "سؤال ما عندنا إجابة له", options: opts.map((o) => o.text).slice(0, 6) });
+        if (hit) { setVal(el, hit.o.value); mark(el); exp.push({ el, q, kind: "select", v: hit.o.value, text: hit.text }); filled.push(q); detail.push({ q, a: hit.text, src: srcNow() }); } else if (isRequired(el)) unknown.push({ q, why: "سؤال ما عندنا إجابة له", options: opts.map((o) => o.text).slice(0, 6) });
         continue;
       }
       // text-like
@@ -304,7 +304,7 @@
       if (ans != null && el.type === "number") { const n = String(ans).match(/\d+(?:\.\d+)?/); ans = n ? n[0] : null; }
       if (ans == null || String(ans).trim() === "") { if (isRequired(el) && !el.value) unknown.push({ q: q || el.name, why: "سؤال ما عندنا إجابة له" }); continue; }
       ans = textAns(ans, q); if (!ans) continue;
-      el.focus?.(); setVal(el, String(ans)); mark(el); filled.push(q || el.name); if (q) detail.push({ q, a: String(ans).slice(0, 120), src: srcNow() });
+      el.focus?.(); setVal(el, String(ans)); mark(el); exp.push({ el, q: q || el.name, kind: "text", v: String(ans), loose: el.getAttribute("role") === "combobox" || !!el.getAttribute("aria-autocomplete") || /^(number|date|tel|month|time)$/.test(el.type) }); filled.push(q || el.name); if (q) detail.push({ q, a: String(ans).slice(0, 120), src: srcNow() });
       if (el.getAttribute("role") === "combobox" || el.getAttribute("aria-autocomplete")) {         // typeahead: take the first suggestion
         await HA.sleep(900);
         const rt = el.getRootNode?.() || document, opt = rt.querySelector?.('[role="listbox"] [role="option"], [role="option"]') || document.querySelector('[role="listbox"] [role="option"], [role="option"]'); if (opt) opt.click();
@@ -341,16 +341,87 @@
       }
     }
     const file = files.length > 0;
-    return { filled, unknown, file, files, detail };
+    const stuck = exp.length && (await Promise.resolve(HA.devlog?.healOn?.()).catch(() => true)) !== false ? await selfHeal(exp, root).catch(() => []) : [];       // Live Debug → «Self-Debug Auto-Heal» (ON by default)
+    return { filled, unknown, file, files, detail, stuck };
+  }
+
+  /* ---------- self-debug: did what we typed / picked really stay? ----------
+     React / Vue «controlled» inputs can silently throw a value away, a page can re-draw a field, a real <select> can hide behind a custom dropdown.
+     After a fill, every value is checked; one that did not hold goes through 3 steps: (1) native setter + the full event sequence (React value tracker reset),
+     (2) a re-scan for the same field by its label (re-drawn / hidden custom widget), (3) what is still stuck is returned so the caller hands it to the AI agent.
+     Each cycle is written to the Live Debug stream as [SELF-DEBUG] Detected → Diagnosed → Retried → Resolved / Escalated. Passwords / codes / IDs are never filled at all (BLOCK). */
+  const nv = (s) => String(s == null ? "" : s).replace(/\s+/g, " ").trim().toLowerCase();
+  const protoOf = (el) => (el.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : el.tagName === "SELECT" ? HTMLSelectElement.prototype : HTMLInputElement.prototype);
+  function held(x, el = x.el) {
+    if (!el?.isConnected) return false;
+    if (x.kind === "radio") return !!el.checked;
+    if (x.kind === "select") return el.value === x.v;
+    if (el.getAttribute("aria-invalid") === "true") return false;
+    const v = nv(el.value), w = nv(x.v);
+    return v === w || (x.loose && !!v && (v.includes(w) || w.includes(v)));
+  }
+  function diagnose(x) {
+    const el = x.el;
+    if (!el.isConnected) return "field was re-drawn (element replaced)";
+    if (x.kind === "select" && !vis(el)) return "hidden native <select> behind a custom dropdown";
+    if (!vis(el)) return "field is hidden / covered";
+    if (el.getAttribute("aria-invalid") === "true") return "site validation rejected the value";
+    return x.kind === "radio" ? "click ignored by a custom radio widget" : "controlled input reset the value (React/Vue)";
+  }
+  function forceSet(el, v) {                         // step 1: what frameworks listen to
+    try { el.focus?.(); el.dispatchEvent(new FocusEvent("focusin", { bubbles: true })); } catch { /* */ }
+    const set = Object.getOwnPropertyDescriptor(protoOf(el), "value").set;
+    try { el._valueTracker?.setValue?.(""); } catch { /* */ }      // React keeps the last value here and ignores an «input» that does not change it
+    set.call(el, el.tagName === "SELECT" ? v : ""); set.call(el, v);
+    el.dispatchEvent(new InputEvent("input", { bubbles: true, composed: true, inputType: "insertText", data: String(v) }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+    el.dispatchEvent(new KeyboardEvent("keyup", { bubbles: true, key: "End" }));
+    el.dispatchEvent(new FocusEvent("blur")); el.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+  }
+  async function retryOn(x, el) {
+    if (x.kind === "radio") { const cap = el.labels?.[0] || el.closest("label"); try { (cap || el).click(); } catch { /* */ } await HA.sleep(200); if (!el.checked && HA.trustedClick) { try { await HA.trustedClick(cap || el); } catch { /* */ } await HA.sleep(300); } return held(x, el); }
+    forceSet(el, x.v); await HA.sleep(250); return held(x, el);
+  }
+  /* step 2: the same field found again by its label / aria-label / placeholder; a hidden <select> through the custom dropdown that replaces it */
+  async function rescan(x, root) {
+    const want = nv(x.q);
+    const pool = [...(root.isConnected ? root : document).querySelectorAll(x.kind === "radio" ? "input[type=radio]" : x.kind === "select" ? "select" : "input, textarea")]
+      .filter((e) => e !== x.el && !e.disabled && vis(e) && !BLOCK.test(blobOf(e)));
+    const twin = pool.find((e) => want && (nv(labelOf(e)) === want || nv(e.getAttribute("aria-label")) === want || nv(e.placeholder) === want) && (x.kind !== "radio" || nv(e.labels?.[0]?.innerText || e.value) === nv(x.text)));
+    if (twin && (await retryOn(x, twin))) { x.el = twin; return "re-found the field by its label"; }
+    if (x.kind === "select" && x.el.isConnected) {
+      const box = x.el.closest("div, label, fieldset"), opener = box && [...box.querySelectorAll('[role="combobox"], [aria-haspopup="listbox"], button')].find(vis);
+      if (opener) {
+        opener.click(); await HA.sleep(450);
+        const opt = [...document.querySelectorAll('[role="option"], li[data-value], [class*="option" i]')].filter(vis).find((o) => nv(o.innerText) === nv(x.text));
+        if (opt) { opt.click(); await HA.sleep(350); if (held(x)) return "picked it in the custom dropdown"; }
+        try { document.activeElement?.blur?.(); document.body.click(); } catch { /* */ }
+      }
+    }
+    return "";
+  }
+  async function selfHeal(exp, root) {
+    const stuck = [], log = (kind, msg, did) => HA.devlog?.push({ src: "FILL", kind, msg, url: location.href, did });
+    await HA.sleep(350);                                                         // let the page's own handlers run first
+    for (const x of exp) {
+      if (held(x)) continue;
+      const diag = diagnose(x), seen = HA.devlog ? HA.devlog.pair(x.q, x.text || x.v) : null, steps = [];
+      let ok = false;
+      if (x.el.isConnected && (x.kind !== "select" || vis(x.el))) { steps.push("native setter + focus/input/change/blur"); ok = await retryOn(x, x.el); }
+      if (!ok) { const how = await rescan(x, root); steps.push("DOM re-scan (label / aria-label / placeholder / container)"); if (how) { ok = true; steps.push(how); } }
+      log(ok ? "heal" : "warn", `[SELF-DEBUG] Detected: «${String(x.q).slice(0, 60)}» did not keep its value → Diagnosed: ${diag} → Retried: ${steps.join(" → ")} → ${ok ? "Resolved" : "Escalated to the AI agent"}`, { field: x.q, wanted: seen?.a ?? null, steps, result: ok ? "resolved" : "escalated" });
+      if (!ok) stuck.push({ q: x.q, want: seen?.a ?? "", why: diag });
+    }
+    return stuck;
   }
 
   HA.autofill = {
-    labelOf, vis, fileKind, BLOCK, IDISH, birthFor, blobOf, isRequired, setVal, mark, clean,
+    selfHeal, labelOf, vis, fileKind, BLOCK, IDISH, birthFor, blobOf, isRequired, setVal, mark, clean,
     fillIn,
     /* the helper-panel "fill my details" button */
     async run({ profile, cvFile, photoFile, docs, answers, strictFiles }) {
       const r = await fillIn(document, { profile, cvFile, photoFile, docs, answers: answers || {}, strictFiles: !!strictFiles });
-      return { filled: r.filled, skipped: r.unknown.map((u) => u.q), file: r.file, files: r.files };
+      return { filled: r.filled, skipped: r.unknown.map((u) => u.q), file: r.file, files: r.files, stuck: r.stuck };
     },
   };
 })(globalThis);

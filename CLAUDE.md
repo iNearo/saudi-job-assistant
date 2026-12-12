@@ -1,0 +1,43 @@
+# saudi-job-assistant — notes for Claude
+
+A browser extension (Chrome / Edge / Firefox, Manifest V3) that helps job seekers in Saudi Arabia find jobs and apply. Several developers work on this repo, each with Claude, through branches or forks.
+
+## Git workflow (any team size)
+
+- **Never commit or push directly to `main`.** Every change goes through a Pull Request.
+- Work on a dedicated branch named `<developer-or-feature>/<task-name>`, e.g. `abdullah/live-debug` or `feature/ui-cleanup`. If the session starts on `main`, create the branch before the first edit. Forks follow the same naming and open the PR against `main`.
+- Keep each change scoped to the files the task needs. No drive-by reformatting, renaming or "cleanup" of unrelated code: it causes merge conflicts for everyone else.
+- Pull / rebase from `main` before starting and before opening the PR.
+- Releases are cut from `main` after merge by pushing a `vX.Y.Z` tag (`.github/workflows/release.yml`). Bump the version in both `src/manifest.json` and `package.json`.
+
+## Architecture
+
+- Vanilla JS, no bundler, **no external npm dependencies**. `npm run build` (`build.mjs`) copies `src/` to `dist/`.
+- Every file is a classic script sharing the global `HA` namespace: `(function (g) { const HA = g.HA, ext = HA.ext; … })(globalThis);`. Storage goes through `HA.store` (`src/lib/util.js`).
+- Load order matters. A new library goes into every list that loads it, in the same position:
+  - `src/manifest.json`: `content_scripts[].js` and `background.scripts` (Firefox)
+  - `src/background/sw.js`: `importScripts(...)` (Chromium); tests check it matches `background.scripts`
+  - the `executeScript` file lists in `src/background/main.js`
+  - `src/app/index.html` / `src/popup/popup.html`, when the pages use it
+- **File registry:** whenever a file inside `src/` is added, renamed or deleted, update `src/data/files.json` (sorted). The in-app updater reads it, and `npm test` fails if it does not match `src/`.
+
+## Safety rules (do not weaken)
+
+Keep every rule in `src/lib/guard.js`, and the related checks in `lib/autofill.js`, `lib/apply.js`, `content/agent.js` and `background/agent.js`. The extension never automates any of these:
+- passwords, OTP / verification codes, national ID / Iqama / passport numbers, IBAN / card numbers
+- consent / terms checkboxes
+- captchas or other human checks
+- account sign-in or sign-up
+- the final submit / send, unless the user explicitly confirmed it: ticking the auto-apply consent box («فاهم إن الأداة تعبّي الطلبات وتقدّم عني») is that confirmation, so normal runs submit by themselves
+- on LinkedIn, never the final submit or send (applications and recruiter messages): the user always presses it
+
+"Stop Before Final Submit" (`settings.dev.dryRun`, ON by default) belongs to Live Debug and test runs only: it is shown only in the Live Debug tab, and only the quick URL test and test-mode runs read it. Normal runs never read it. The Live Debug log (`src/lib/devlog.js`) must never store sensitive values.
+
+## Before finishing any task
+
+Run both, and fix anything that fails:
+
+```
+npm test
+npm run build
+```

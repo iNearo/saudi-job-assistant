@@ -101,7 +101,8 @@
       const data = await ext.runtime.sendMessage({ type: "fill:data" });
       const o = { ...task, cvInfo: data.cvInfo || null, profile: data.profile, cvFile: data.cvFile, photoFile: data.photoFile, docs: data.docs || [], answers: data.answers || {}, cvText: data.cvText || "", jobText: data.jobText || "", reqCheck: data.reqCheck, reqStrict: data.reqStrict, aiForms: data.aiForms, reviewSecs: data.reviewSecs, liExternal: data.liExternal };
       if (!o.profile) return need("no_profile");
-      await HA.sleep(2500);
+      /* the page is ready when it has something to press or fill — not a fixed pause (2.5 s at most, as before) */
+      for (let w = 0; w < 10 && !(document.readyState === "complete" && document.querySelector("button, input:not([type=hidden]), select, textarea, [role=button]")); w++) await HA.sleep(250);
       step(`صفحة: ${location.hostname}${location.pathname.slice(0, 50)}`);
       if (captcha()) { step("اختبار تحقق (captcha)"); return need("captcha"); }
       const s = HA.sites.site();
@@ -121,13 +122,13 @@
   /* the last look before «Submit»: what we answered for THIS job, a countdown, and three buttons — send now / cancel / «I'll finish it myself». Nothing is sent while the person hovers the panel. */
   async function reviewGate(o, step) {
     const secs = Math.max(0, Math.min(120, Number(o.reviewSecs) || 0)); if (!secs) return "go";
-    const list = o.answerLog || [];
+    const list = o.answerLog || [], P = HA.theme.pal(await HA.theme.isDark().catch(() => true));       // the person's Light / Dark / Automatic choice
     return await new Promise((resolve) => {
       const box = document.createElement("div"); box.id = "ha-review"; box.setAttribute("dir", "rtl");
-      box.style.cssText = "position:fixed;z-index:2147483647;top:12px;left:50%;transform:translateX(-50%);width:min(520px,94vw);max-height:80vh;overflow:auto;background:#0f1f1b;color:#e8f3ef;border:2px solid #2bb98d;border-radius:14px;padding:14px 16px;font:14px/1.6 system-ui,Segoe UI,Tahoma,sans-serif;box-shadow:0 10px 40px #000a";
+      box.style.cssText = `position:fixed;z-index:2147483647;top:12px;left:50%;transform:translateX(-50%);width:min(520px,94vw);max-height:80vh;overflow:auto;background:${P.bg};color:${P.ink};border:2px solid ${P.brand};border-radius:14px;padding:14px 16px;font:14px/1.6 system-ui,Segoe UI,Tahoma,sans-serif;box-shadow:0 10px 40px #0007`;
       const esc = (x) => String(x == null ? "" : x).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-      const rows = list.length ? list.map((a) => `<div style="margin:3px 0;border-bottom:1px dashed #2a4a42;padding-bottom:3px"><div style="opacity:.8;font-size:12.5px">${esc(String(a.q).slice(0, 110))}</div><b>${esc(a.a)}</b> <span style="opacity:.6;font-size:11.5px">(${esc(a.src)})</span></div>`).join("") : '<div style="opacity:.75">ما فيه أسئلة إضافية — عبّينا بيانات الملف فقط.</div>';
-      box.innerHTML = `<div style="font-weight:700;font-size:15px">قبل الإرسال — راجع تقديمك</div><div style="opacity:.85;font-size:12.5px">${esc(String(o.job?.title || "").slice(0, 70))}${o.cvUsed?.name ? " • السيرة: " + esc(o.cvUsed.name) : ""}</div><div style="margin:8px 0">${rows}</div><div id="ha-rv-t" style="margin:6px 0;color:#7fe0c0"></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button id="ha-rv-go" style="background:#2bb98d;color:#042;border:0;border-radius:9px;padding:8px 14px;font-weight:700;cursor:pointer">قدّم الحين</button><button id="ha-rv-edit" style="background:#e0a82b;color:#321;border:0;border-radius:9px;padding:8px 14px;font-weight:700;cursor:pointer">أوقف — أعدّل بنفسي</button><button id="ha-rv-no" style="background:#c0453a;color:#fff;border:0;border-radius:9px;padding:8px 14px;font-weight:700;cursor:pointer">إلغاء التقديم</button></div>`;
+      const rows = list.length ? list.map((a) => `<div style="margin:3px 0;border-bottom:1px dashed ${P.line};padding-bottom:3px"><div style="opacity:.8;font-size:12.5px">${esc(String(a.q).slice(0, 110))}</div><b>${esc(a.a)}</b> <span style="opacity:.6;font-size:11.5px">(${esc(a.src)})</span></div>`).join("") : '<div style="opacity:.75">ما فيه أسئلة إضافية — عبّينا بيانات الملف فقط.</div>';
+      box.innerHTML = `<div style="font-weight:700;font-size:15px">قبل الإرسال — راجع تقديمك</div><div style="opacity:.85;font-size:12.5px">${esc(String(o.job?.title || "").slice(0, 70))}${o.cvUsed?.name ? " • السيرة: " + esc(o.cvUsed.name) : ""}</div><div style="margin:8px 0">${rows}</div><div id="ha-rv-t" style="margin:6px 0;color:${P.brand};font-weight:600"></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button id="ha-rv-go" style="background:${P.brand};color:${P.brandInk};border:0;border-radius:9px;padding:8px 14px;font-weight:700;cursor:pointer">قدّم الحين</button><button id="ha-rv-edit" style="background:#e0a82b;color:#321;border:0;border-radius:9px;padding:8px 14px;font-weight:700;cursor:pointer">أوقف — أعدّل بنفسي</button><button id="ha-rv-no" style="background:#c0453a;color:#fff;border:0;border-radius:9px;padding:8px 14px;font-weight:700;cursor:pointer">إلغاء التقديم</button></div>`;
       document.documentElement.appendChild(box);
       let left = secs, paused = false, fin = false;
       const t = box.querySelector("#ha-rv-t"), paint = () => { t.textContent = paused ? "متوقف مؤقتاً لأنك على اللوحة — اضغط «قدّم الحين» لما تجهز" : `يُرسل تلقائياً بعد ${left} ث`; };
@@ -140,9 +141,15 @@
   }
 
   /* Dry-Run: everything up to the final button is done; that button is marked (the background draws the fx highlight on it), never pressed, and the tab stays open */
-  function pauseAtFinal(o, btn, step, done) {
+  /* stop on the final button and leave it to the person. mine = a normal run on a site where the person always presses it (LinkedIn); otherwise a Live Debug test run */
+  function pauseAtFinal(o, btn, step, done, mine) {
     let label = "";
     if (btn) { try { label = (T(btn) || btn.getAttribute("aria-label") || btn.value || "").slice(0, 40); btn.setAttribute("data-ha-final", "1"); btn.scrollIntoView?.({ block: "center" }); btn.style.outline = "3px solid #f59e0b"; btn.style.outlineOffset = "3px"; } catch { /* */ } }
+    if (mine) {
+      step(`✋ عبّينا كل شي ووقفنا عند زر «${label || "الإرسال"}» — في LinkedIn أنت تضغطه بنفسك`);
+      DL?.safety("pause", "LinkedIn: the person presses the final submit", { job: o.job?.title, url: location.href, sees: { finalButton: label || "?" } });
+      return done("needs_user", { reason: "final", keepOpen: true, paused: true, finalLabel: label });
+    }
     step(`⏸ وضع التجربة (Dry-Run): وقفنا قبل زر «${label || "الإرسال"}» — ما انضغط، والصفحة مفتوحة لمراجعتك`);
     DL?.safety("pause", DL.PAUSE_MSG, { job: o.job?.title, url: location.href, sees: { finalButton: label || "?" } });
     return done("dry_run", { keepOpen: true, paused: true, finalLabel: label });
@@ -150,7 +157,7 @@
 
   /* ---------- shared: walk a (possibly multi-step) form until it is submitted ---------- */
   async function walkForm(o, root, step, need, done, cfg) {
-    let lastSig = "";
+    let lastSig = ""; const nextHealed = new Set();
     for (let i = 0; i < cfg.maxSteps; i++) {
       const cur = cfg.root();
       if (cur) root = cur;
@@ -170,7 +177,7 @@
             o.answers = { ...o.answers, custom: [...(o.answers?.custom || []), ...ai.answers.map((a) => ({ k: a.q, a: a.a, ai: true }))] };
             step("🤖 جاوب من سيرتك: " + ai.answers.map((a) => `«${String(a.q).slice(0, 40)}» ← ${String(a.a).slice(0, 30)}`).join(" • "));
             const r2 = await HA.autofill.fillIn(root, { profile: o.profile, cvFile: o.cvFile, photoFile: o.photoFile, docs: o.docs, answers: o.answers, cvText: o.cvText, jobText: o.jobText, jobTitle: o.job?.title || "", note: (m) => step("💬 " + m), upload: false, ...(cfg.fillOpts?.(root) || {}), });
-            r.filled.push(...r2.filled); r.detail = [...(r.detail || []), ...(r2.detail || [])]; r.unknown = r2.unknown;
+            r.filled.push(...r2.filled); r.detail = [...(r.detail || []), ...(r2.detail || [])]; r.unknown = r2.unknown; r.stuck = [...(r.stuck || []), ...(r2.stuck || [])];
           } else if (ai && ai.why === "no_ai") step("ما فيه مفتاح API شغّال — نرجّع الأسئلة لك (أضف المفتاح من الإعدادات عشان يجاوب عنك)");
           else if (ai?.ok) step("الذكاء الاصطناعي ما لقى الجواب في سيرتك — يرجع لك السؤال بدل ما يخمّن");
         }
@@ -180,11 +187,13 @@
       for (const d of r.detail || []) if (!(o.answerLog ||= []).some((x) => x.q === d.q)) { o.answerLog.push(d); step(`✍️ «${String(d.q).slice(0, 55)}» ← ${String(d.a).slice(0, 40)} (${d.src})`); }
       step(`خطوة ${i + 1}: عبّينا ${r.filled.length}${r.files?.length ? " + " + r.files.join("، ") : ""}${r.unknown.length ? `، بلا إجابة ${r.unknown.length}` : ""}`);
       { const af = await cfg.afterFill?.(root); if (af?.need) return need(af.need, { questions: [{ q: af.q, why: af.why }] }); }
+      /* self-debug step 3: fields the page kept throwing away (after retry + re-scan) go to the AI agent with the exact reason (background/auto.js → agentLane) */
+      if (r.stuck?.length) { step(`🛠 Self-Debug: ${r.stuck.length} حقل ما ثبتت قيمته بعد إعادة المحاولة — نسلّمه للوكيل الذكي: ${r.stuck.map((x) => "«" + String(x.q).slice(0, 40) + "»").join("، ")}`); return need("selfheal", { questions: r.stuck.map((x) => ({ q: x.q, why: "Self-Debug: " + x.why })) }); }
       if (r.unknown.length) return need("questions", { questions: r.unknown });
       if (captcha()) return need("captcha");
       const submit = findBtn(root, cfg.submit);
       if (submit) {
-        if (o.dryRun) return pauseAtFinal(o, submit, step, done);
+        if (o.dryRun || cfg.userSubmits) return pauseAtFinal(o, submit, step, done, !o.dryRun);
         { const g = await reviewGate(o, step); if (g === "cancel") { step("ألغيت التقديم من لوحة المراجعة — ما أُرسل شي"); return need("cancelled"); } if (g === "edit") { step("أوقفنا قبل الإرسال — عدّل بنفسك واضغط Submit"); return need("review_edit", { keepOpen: true }); } }
         step(`ضغط «${T(submit).slice(0, 30)}»`); await gclick(submit);
         const ok = await waitFor(() => SUCCESS.test(allText()) || cfg.success?.() || !cfg.root() || /thank|success|confirmation|applied/i.test(location.pathname + location.search), 14000);
@@ -203,6 +212,17 @@
         return need("no_button");
       }
       const sig = T(root).slice(0, 300) + root.querySelectorAll("input,select,textarea").length;
+      /* self-debug for «Next»: the step did not move — retry once with a real browser click before giving up */
+      if (sig === lastSig && i > 0 && !nextHealed.has(sig) && (await HA.devlog?.healOn?.()) !== false) {
+        nextHealed.add(sig);
+        const errs0 = [...root.querySelectorAll('[role=alert], .artdeco-inline-feedback--error, [class*="error" i]')].filter(vis).map(T).filter(Boolean).slice(0, 3);
+        const tc = await trustedClick(nxt); if (!tc?.ok) for (const t of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) nxt.dispatchEvent(new MouseEvent(t, { bubbles: true, cancelable: true, composed: true, view: window }));
+        const sigNow = () => { const rr = cfg.root(); return rr ? T(rr).slice(0, 300) + rr.querySelectorAll("input,select,textarea").length : "gone"; };
+        await waitFor(() => sigNow() !== sig, 6000);
+        const moved = sigNow() !== sig;
+        DL?.push({ src: "APPLY", kind: moved ? "heal" : "warn", msg: `[SELF-DEBUG] Detected: «${T(nxt).slice(0, 30)}» did not move the form → Diagnosed: ${errs0.length ? "site validation: " + errs0.join(" | ") : "click ignored (covered / needs a real click)"} → Retried: ${tc?.ok ? "real browser click" : "full mouse-event sequence"} → ${moved ? "Resolved" : "Escalated"}`, url: location.href, job: o.job?.title });
+        if (moved) { await HA.sleep(700); continue; }
+      }
       if (sig === lastSig && i > 0) { const errs = [...root.querySelectorAll('[role=alert], .artdeco-inline-feedback--error, [class*="error" i]')].filter(vis).map(T).filter(Boolean).slice(0, 4); step("الخطوة ما تقدمت"); return need("validation", { questions: errs.map((q) => ({ q, why: "الموقع يطلب تصحيحاً" })) }); }
       lastSig = sig;
       step(`ضغط «${T(nxt).slice(0, 30)}»`); await gclick(nxt);
@@ -265,7 +285,7 @@
           let opened = false;
           if (o.trusted !== false) { const tc = await trustedClick(ext_); opened = !!tc?.ok; }          // a real click from the browser: a script click has no «user activation», so LinkedIn's window.open could be blocked as a pop-up
           if (!opened) { try { await gclick(ext_); } catch { try { ext_.click(); } catch { /* */ } } }
-          await HA.sleep(2500);
+          { const at = location.href; for (let w = 0; w < 10 && location.href === at && !findBtn(document, /^continue( applying)?$|^متابعة$/i); w++) await HA.sleep(250); }          // the confirm dialog or the new page, 2.5 s at most
           const dlg = findBtn(document, /^continue( applying)?$|^متابعة$/i); if (dlg && /leave|external|company|website|linkedin/i.test(allText().slice(0, 3000))) { step("نافذة تأكيد من لنكدن — نضغط «Continue»"); try { await gclick(dlg); } catch { /* */ } await HA.sleep(1500); }
           return need("external", { url: "" });
         }
@@ -310,7 +330,7 @@
       return need("no_modal");
     }
     const res = await walkForm(o, modal, step, need, done, {
-      maxSteps: 14, root: modalSel,
+      maxSteps: 14, root: modalSel, userSubmits: true,          // LinkedIn: we fill everything, the person presses «Submit application» (every run, not only test runs)
       submit: /submit application|إرسال الطلب|تقديم الطلب|إرسال طلب/i, next: /^(review|next|continue)|review your application|continue to next step|التالي|مراجعة|متابعة/i,
       /* LinkedIn keeps resumes from earlier applications (maybe a different version, maybe not ATS-friendly). We never pick one of them blindly:
          we upload OUR file (original or tailored for this job), then make sure the selected card is ours — otherwise we stop and tell the person. */

@@ -13,18 +13,32 @@
   ];
   const ORDER = HA.TRACKS.map((t) => t.id);
 
-  /* job-type catalogue: groups of target titles (ar / en) */
+  /* job-type catalogue — THE list the «هدفك الوظيفي» picker shows. One field = { g: Arabic name, en: English name (for search), items }.
+     One title = [Arabic, English, optional extra search words]. The English value is what a saved goal is matched by: never rename one,
+     only add (a renamed value un-ticks it for everyone who chose it). A new field or title is one line here; the picker, its search and
+     the job matching pick it up with no other change. */
   HA.CATALOG = [
-    { g: "هندسة", items: [["مهندس مدني", "civil engineer"], ["مهندس كهرباء", "electrical engineer"], ["مهندس ميكانيكا", "mechanical engineer"], ["مهندس كيميائي", "chemical engineer"], ["مهندس صناعي", "industrial engineer"], ["مهندس موقع", "site engineer"], ["مهندس سلامة", "hse engineer"]] },
-    { g: "تقنية المعلومات", items: [["مطور برمجيات", "software developer"], ["محلل بيانات", "data analyst"], ["مهندس شبكات", "network engineer"], ["أمن سيبراني", "cybersecurity analyst"], ["دعم فني", "it support"], ["مصمم واجهات", "ui ux designer"]] },
-    { g: "محاسبة ومالية", items: [["محاسب", "accountant"], ["محلل مالي", "financial analyst"], ["مراجع حسابات", "auditor"], ["أمين صندوق", "cashier"]] },
-    { g: "موارد بشرية", items: [["أخصائي موارد بشرية", "hr specialist"], ["أخصائي استقطاب", "recruiter"], ["شؤون موظفين", "hr coordinator"]] },
-    { g: "مبيعات وتسويق", items: [["مندوب مبيعات", "sales executive"], ["أخصائي تسويق", "marketing specialist"], ["تسويق رقمي", "digital marketing"], ["مدير حساب", "account manager"], ["صانع محتوى", "content creator"]] },
-    { g: "إدارة ومكتبية", items: [["مساعد إداري", "administrative assistant"], ["سكرتير تنفيذي", "executive assistant"], ["منسق", "coordinator"], ["موظف استقبال", "receptionist"], ["مدخل بيانات", "data entry"]] },
-    { g: "خدمة العملاء", items: [["خدمة عملاء", "customer service"], ["نجاح العملاء", "customer success"]] },
-    { g: "لوجستيات ومشتريات", items: [["سلاسل الإمداد", "supply chain specialist"], ["منسق لوجستي", "logistics coordinator"], ["مشتريات", "procurement specialist"], ["أمين مستودع", "warehouse"]] },
-    { g: "صحة", items: [["ممرض", "nurse"], ["صيدلي", "pharmacist"], ["فني مختبر", "lab technician"], ["أخصائي أشعة", "radiology technician"]] },
-    { g: "تعليم وقانون وتصميم", items: [["معلم", "teacher"], ["مستشار قانوني", "legal advisor"], ["مصمم جرافيك", "graphic designer"], ["مدير مشاريع", "project manager"], ["مدير عمليات", "operations manager"]] },
+    { g: "هندسة", en: "engineering", items: [["مهندس مدني", "civil engineer"], ["مهندس موقع", "site engineer"], ["مهندس كهرباء", "electrical engineer"], ["مهندس ميكانيكا", "mechanical engineer"], ["مهندس معماري", "architect", "architecture"], ["مهندس مشاريع", "project engineer"], ["مهندس جودة", "quality engineer", "qa qc"], ["مهندس صيانة", "maintenance engineer"], ["مهندس تخطيط", "planning engineer", "planner"], ["مهندس كيميائي", "chemical engineer"], ["مهندس صناعي", "industrial engineer"], ["مساح", "surveyor", "مساحة"], ["مدير مشاريع", "project manager", "pmp"]] },
+    { g: "تقنية المعلومات", en: "it technology software", items: [["مطور برمجيات", "software developer", "مبرمج programmer"], ["مطور ويب", "web developer", "frontend backend"], ["محلل بيانات", "data analyst"], ["عالم بيانات", "data scientist"], ["ذكاء اصطناعي", "machine learning engineer", "ai ml"], ["مهندس شبكات", "network engineer"], ["أمن سيبراني", "cybersecurity analyst", "security soc"], ["مهندس سحابة", "cloud engineer", "aws azure devops"], ["مهندس DevOps", "devops engineer"], ["مختبر برمجيات", "qa tester", "test quality"], ["مدير منتج", "product manager"], ["أخصائي ERP / SAP", "sap consultant", "erp"], ["دعم فني", "it support", "help desk"], ["مصمم واجهات", "ui ux designer"]] },
+    { g: "محاسبة ومالية", en: "accounting finance", items: [["محاسب", "accountant"], ["محلل مالي", "financial analyst"], ["مراجع حسابات", "auditor", "audit"], ["أخصائي رواتب", "payroll specialist"], ["أخصائي زكاة وضريبة", "tax specialist", "zakat vat"], ["موظف بنك", "bank teller", "banking"], ["أخصائي تحصيل", "collection specialist", "collections"], ["أمين صندوق", "cashier"]] },
+    { g: "موارد بشرية", en: "human resources hr", items: [["أخصائي موارد بشرية", "hr specialist"], ["أخصائي استقطاب", "recruiter", "talent acquisition"], ["شؤون موظفين", "hr coordinator"], ["أخصائي تدريب وتطوير", "training specialist", "learning development"]] },
+    { g: "مبيعات وتسويق", en: "sales marketing", items: [["مندوب مبيعات", "sales executive"], ["مبيعات تجزئة", "retail sales", "بائع محل"], ["مشرف معرض", "store supervisor", "showroom"], ["أخصائي تسويق", "marketing specialist"], ["تسويق رقمي", "digital marketing"], ["مدير حساب", "account manager"]] },
+    { g: "إدارة ومكتبية", en: "admin office", items: [["مساعد إداري", "administrative assistant"], ["سكرتير تنفيذي", "executive assistant"], ["منسق", "coordinator"], ["موظف استقبال", "receptionist"], ["مدخل بيانات", "data entry"], ["مدير عمليات", "operations manager"]] },
+    { g: "خدمة العملاء", en: "customer service", items: [["خدمة عملاء", "customer service"], ["مركز اتصال", "call center", "contact centre"], ["نجاح العملاء", "customer success"]] },
+    { g: "لوجستيات ومشتريات", en: "logistics procurement", items: [["سلاسل الإمداد", "supply chain specialist"], ["منسق لوجستي", "logistics coordinator"], ["مشتريات", "procurement specialist", "purchasing buyer"], ["أمين مستودع", "warehouse", "storekeeper"]] },
+    { g: "صحة", en: "health medical", items: [["طبيب", "physician", "doctor طبيب عام"], ["طبيب أسنان", "dentist"], ["ممرض", "nurse"], ["صيدلي", "pharmacist"], ["فني مختبر", "lab technician"], ["أخصائي أشعة", "radiology technician"], ["أخصائي علاج طبيعي", "physiotherapist"], ["أخصائي تغذية", "dietitian", "nutritionist"], ["إدارة صحية", "healthcare administrator", "health administration"]] },
+    { g: "أمن وسلامة", en: "security safety hse", items: [["حارس أمن", "security guard", "security officer"], ["مشرف أمن", "security supervisor"], ["مهندس سلامة", "hse engineer", "safety engineer"], ["مسؤول سلامة", "hse officer", "safety officer"], ["مشرف سلامة", "safety supervisor"]] },
+    { g: "ضيافة وسياحة", en: "hospitality tourism hotel", items: [["موظف استقبال فندق", "front office agent", "hotel front desk"], ["علاقات الضيوف", "guest relations"], ["مرشد سياحي", "tour guide"], ["منسق فعاليات", "event coordinator", "events"], ["طاهٍ", "chef", "cook"], ["مشرف مطعم", "restaurant supervisor", "f&b"]] },
+    { g: "إعلام واتصال", en: "media communication pr", items: [["صحفي", "journalist", "reporter"], ["أخصائي علاقات عامة", "public relations specialist", "pr"], ["إدارة حسابات التواصل", "social media specialist"], ["صانع محتوى", "content creator", "content writer"], ["مونتير فيديو", "video editor", "montage"], ["مصور", "photographer"]] },
+    { g: "عقار وتطوير", en: "real estate property", items: [["إدارة أملاك", "property manager", "property management"], ["وسيط عقاري", "real estate broker", "agent"], ["أخصائي تأجير", "leasing specialist", "leasing"], ["إدارة مرافق", "facility manager", "facilities"]] },
+    { g: "نفط وغاز وطاقة", en: "oil gas energy", items: [["مهندس بترول", "petroleum engineer"], ["مهندس عمليات", "process engineer"], ["مشغل مصنع", "plant operator", "operator"], ["طاقة متجددة", "renewable energy engineer", "solar wind"]] },
+    { g: "طيران", en: "aviation airline airport", items: [["مضيف طيران", "cabin crew", "flight attendant"], ["فني صيانة طائرات", "aircraft maintenance technician", "ame"], ["عمليات أرضية", "ground operations"], ["موظف خدمات مطار", "airport services agent", "check-in"]] },
+    { g: "سائقون وفنيون", en: "drivers technicians trades", items: [["سائق", "driver"], ["سائق توصيل", "delivery driver", "courier مندوب توصيل"], ["فني كهرباء", "electrician"], ["فني تكييف", "hvac technician", "ac"], ["ميكانيكي", "auto mechanic", "mechanic"], ["لحام", "welder"], ["سباك", "plumber"], ["فني صيانة", "maintenance technician"]] },
+    { g: "حكومي وعسكري", en: "government military", items: [["عسكري", "military", "جندي soldier"], ["ضابط", "military officer"], ["موظف حكومي", "government employee", "public sector"], ["إداري حكومي", "government administrator"]] },
+    { g: "تدريب وحديثو تخرج", en: "internship graduates trainee", items: [["تدريب تعاوني", "co-op", "cooperative coop intern internship"], ["برنامج تطوير الخريجين", "graduate development program", "gdp"], ["متدرب إداري", "management trainee", "mt"], ["تمهير", "tamheer", "on the job training"]] },
+    { g: "تعليم", en: "education teaching", items: [["معلم", "teacher"], ["مدرب", "trainer", "instructor"], ["معلمة رياض أطفال", "kindergarten teacher"]] },
+    { g: "قانون", en: "legal law", items: [["مستشار قانوني", "legal advisor", "lawyer محامي"], ["مساعد قانوني", "legal assistant", "paralegal"]] },
+    { g: "تصميم", en: "design creative", items: [["مصمم جرافيك", "graphic designer"], ["مصمم داخلي", "interior designer"], ["مصمم موشن", "motion graphics designer", "animation"]] },
   ];
   HA.CITIES = [
     ["الرياض", "Riyadh"], ["جدة", "Jeddah"], ["الدمام", "Dammam"], ["الخبر", "Khobar"], ["مكة المكرمة", "Makkah"], ["المدينة المنورة", "Madinah"],
@@ -192,6 +206,7 @@
   };
 
   /* ---------------- scoring ---------------- */
+  const rawTokens = (s) => [...new Set(HA.tokens(s || "").filter((w) => w.length > 1))];
   const wantedTitles = (goals) => (goals.titles || []).map((t) => (typeof t === "string" ? { ar: t, en: t } : t));
   const hasAny = (hay, arr) => arr.some((x) => x && hay.includes(HA.norm(x)));
   /* STRICT goal match: every word of a chosen job type must be in the job's title (or in one of the positions an announcement lists).
@@ -202,12 +217,13 @@
     if (excluded) return { ok: false, why: `يحتوي «${excluded}»` };
     if (goals.titlesAll || !wanted.length) return { ok: true, why: "كل الوظائف", all: true };
     if (job.announcement && !(job.titles || []).length) return { ok: null, why: "المسميات داخل الإعلان — نقرؤها بعد" };
-    const cands = [job.title, ...(job.titles || [])].filter(Boolean).map((c) => ({ c, set: new Set(gateTokens(c)) }));
+    const cands = [job.title, ...(job.titles || [])].filter(Boolean).map((c) => ({ c, set: new Set(gateTokens(c)), raw: new Set(rawTokens(c)) }));
     for (const w of wanted) {
       /* the Arabic wording and the English wording are two ways to say the same goal: ALL words of either one must be in the title */
-      const sets = [gateTokens(w.ar || ""), gateTokens(w.en || "")].filter((x) => x.length).flatMap((x) => altSets([...new Set(x)]));
+      /* each wording on its own; one made only of level words («تدريب تعاوني», «Intern») has no title words left, so its own words are the goal */
+      const sets = [w.ar, w.en].filter(Boolean).flatMap((x) => { const t = gateTokens(x); return t.length ? altSets([...new Set(t)]).map((a) => ({ a })) : [{ a: rawTokens(x), raw: true }]; }).filter((x) => x.a.length);
       if (!sets.length) continue;
-      for (const { c, set } of cands) if (sets.some((alt) => alt.every((x) => set.has(x)))) return { ok: true, why: `يطابق «${w.ar || w.en}»`, best: w, matched: c };
+      for (const { c, set, raw } of cands) if (sets.some((x) => x.a.every((k) => (x.raw ? raw : set).has(k)))) return { ok: true, why: `يطابق «${w.ar || w.en}»`, best: w, matched: c };
     }
     return { ok: false, why: "المسمى ما يطابق أنواع الوظائف اللي اخترتها" };
   };
