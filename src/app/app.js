@@ -4,7 +4,7 @@
   const $main = document.getElementById("main"), $top = document.getElementById("top");
   const S = { profile: null, cv: null, goals: null, settings: {}, view: "jobs" };
   const STATUS_AR = { applied: "قدّمت", replied: "ردّوا", interview: "مقابلة", offer: "عرض", rejected: "رُفضت", needs_user: "تحتاج منك", dry_run: "تجربة (ما أُرسل)", failed: "ما تم", withdrawn: "سحبت" };
-  const REASON_AR = { selfheal: "الموقع رفض يثبّت قيمة حقل حتى بعد إعادة المحاولة (Self-Debug) — سلّمناه للوكيل الذكي، أو عبّه بنفسك", manual: "قلت إنك تقدّم على هذا الموقع بنفسك — افتح الرابط وكمّل (بياناتك وسيرتك جاهزة)", cancelled: "ألغيت التقديم من لوحة المراجعة قبل الإرسال — ما أُرسل شي", review_edit: "أوقفناه قبل الإرسال عشان تعدّل بنفسك — النافذة باقية مفتوحة، عدّل واضغط Submit", external_li: "تقديمها على موقع الشركة (مو Easy Apply) — التركيز الحين على Easy Apply، افتحها وقدّم بنفسك", cv_unverified: "ما أخذنا سيرة جاهزة من LinkedIn (ما نقدر نتأكد إنها تناسب ATS والوظيفة) — ارفع سيرتك من هنا أو اختر السيرة بنفسك.", ext_perm: "نحتاج إذن «كل المواقع» عشان نفتح مواقع الشركات بالسكربت — فعّله من الإعدادات ← التقديم على مواقع الشركات.", no_form: "ما لقينا نموذج تقديم في صفحة الشركة — افتحه وقدّم بنفسك.", requirements: "سيرتك ما تغطي متطلباً في الوظيفة (التفاصيل تحت). قدّم يدوياً لو تبي، أو أوقف «فحص السيرة» من الإعدادات.", login: "ما فيه جلسة دخول في الموقع — سجّل دخولك من المتصفح ثم أعد المحاولة.", captcha: "الموقع طلب اختبار تحقق (كابتشا) — أكمله بنفسك.", questions: "فيه أسئلة ما عندنا جواب لها — أجب عنها هنا ثم أعد المحاولة.", external: "التقديم عبر الرابط الرسمي للجهة (غالباً يحتاج حسابك أو نفاذ) — افتحه وأكمل هناك.", unconfirmed: "ما تأكدنا أن الطلب انرسل — افتح الوظيفة وتحقق.", no_apply_button: "ما لقينا زر التقديم في الصفحة.", no_button: "وقفنا في نموذج ما فهمنا خطوته.", validation: "الموقع طلب تصحيح بيانات.", no_modal: "ما فتح نموذج التقديم.", too_many_steps: "النموذج طويل أو متكرر.", no_profile: "بياناتك ناقصة.", closed: "الوظيفة مغلقة.", disabled: "التقديم معطّل لهذه المنصة من اللوحة اليمنى — فعّله وأعد المحاولة.", review: "المسودة جاهزة — راجعها وأرسلها من النافذة المنبثقة.", confirm: "مع تدخلك: الوكيل الذكي يجهّز الطلب ويوقف قبل «إرسال» عشان تراجعه — شغّل الوكيل، أو افتح الوظيفة وقدّم بنفسك.", agent: "الوكيل الذكي يقدّم عنك — إذا وقف على خطوة منك (تسجيل دخول أو رمز) يجيك إشعار.", gmail_draft: "حفظنا المسودة في Gmail — راجعها وأرسلها من هناك.", template: "قالب الرسالة فيه متغيّرات غير معروفة — صحّحه من الإعدادات." };
+  const REASON_AR = { final: "عبّينا الطلب في LinkedIn ووقفنا عند زر الإرسال — اضغطه بنفسك من الصفحة المفتوحة", selfheal: "الموقع رفض يثبّت قيمة حقل حتى بعد إعادة المحاولة (Self-Debug) — سلّمناه للوكيل الذكي، أو عبّه بنفسك", manual: "قلت إنك تقدّم على هذا الموقع بنفسك — افتح الرابط وكمّل (بياناتك وسيرتك جاهزة)", cancelled: "ألغيت التقديم من لوحة المراجعة قبل الإرسال — ما أُرسل شي", review_edit: "أوقفناه قبل الإرسال عشان تعدّل بنفسك — النافذة باقية مفتوحة، عدّل واضغط Submit", external_li: "تقديمها على موقع الشركة (مو Easy Apply) — التركيز الحين على Easy Apply، افتحها وقدّم بنفسك", cv_unverified: "ما أخذنا سيرة جاهزة من LinkedIn (ما نقدر نتأكد إنها تناسب ATS والوظيفة) — ارفع سيرتك من هنا أو اختر السيرة بنفسك.", ext_perm: "نحتاج إذن «كل المواقع» عشان نفتح مواقع الشركات بالسكربت — فعّله من الإعدادات ← التقديم على مواقع الشركات.", no_form: "ما لقينا نموذج تقديم في صفحة الشركة — افتحه وقدّم بنفسك.", requirements: "سيرتك ما تغطي متطلباً في الوظيفة (التفاصيل تحت). قدّم يدوياً لو تبي، أو أوقف «فحص السيرة» من الإعدادات.", login: "ما فيه جلسة دخول في الموقع — سجّل دخولك من المتصفح ثم أعد المحاولة.", captcha: "الموقع طلب اختبار تحقق (كابتشا) — أكمله بنفسك.", questions: "فيه أسئلة ما عندنا جواب لها — أجب عنها هنا ثم أعد المحاولة.", external: "التقديم عبر الرابط الرسمي للجهة (غالباً يحتاج حسابك أو نفاذ) — افتحه وأكمل هناك.", unconfirmed: "ما تأكدنا أن الطلب انرسل — افتح الوظيفة وتحقق.", no_apply_button: "ما لقينا زر التقديم في الصفحة.", no_button: "وقفنا في نموذج ما فهمنا خطوته.", validation: "الموقع طلب تصحيح بيانات.", no_modal: "ما فتح نموذج التقديم.", too_many_steps: "النموذج طويل أو متكرر.", no_profile: "بياناتك ناقصة.", closed: "الوظيفة مغلقة.", disabled: "التقديم معطّل لهذه المنصة من اللوحة اليمنى — فعّله وأعد المحاولة.", review: "المسودة جاهزة — راجعها وأرسلها من النافذة المنبثقة.", confirm: "مع تدخلك: الوكيل الذكي يجهّز الطلب ويوقف قبل «إرسال» عشان تراجعه — شغّل الوكيل، أو افتح الوظيفة وقدّم بنفسك.", agent: "الوكيل الذكي يقدّم عنك — إذا وقف على خطوة منك (تسجيل دخول أو رمز) يجيك إشعار.", gmail_draft: "حفظنا المسودة في Gmail — راجعها وأرسلها من هناك.", template: "قالب الرسالة فيه متغيّرات غير معروفة — صحّحه من الإعدادات." };
   const STATUS_CLS = { applied: "", replied: "gray", interview: "good", offer: "good", rejected: "weak", needs_user: "maybe", dry_run: "gray", failed: "weak", withdrawn: "gray" };
   const PNAME = HA.PNAME;
   const MODES = [["onsite", "حضوري"], ["hybrid", "هجين"], ["remote", "عن بعد"]];
@@ -297,7 +297,7 @@
       S.profile = { ...p, ...v }; await HA.store.set("profile", S.profile); await addCityToGoals(v.city); go(2);
     } }, "التالي ←");
     return h("div", { class: "card" }, h("h2", {}, "عرّفنا على نفسك"), h("p", { class: "lead" }, "نستخدمها لتعبئة نماذج التقديم. تبقى على جهازك فقط."),
-      h("div", { class: "set-safe", role: "note" }, "🛡 ما يكتب كلمات مرور أو رموز تحقق أو أرقام هوية، ويوقف قبل الإرسال النهائي لين تراجع بنفسك."),
+      h("div", { class: "set-safe", role: "note" }, "🛡 ما يكتب كلمات مرور أو رموز تحقق أو أرقام هوية، وفي LinkedIn أنت تضغط زر الإرسال بنفسك."),
       h("div", { class: "grid g2" }, UI.field("الاسم الأول (عربي)", fn), UI.field("الاسم الأخير (عربي)", ln)),
       h("div", { class: "grid g2" }, UI.field("First name (English)", fne), UI.field("Last name (English)", lne)), nameHint.el,
       UI.field("الإيميل (يفضّل إضافته)", em),
@@ -801,7 +801,7 @@
     [".acct-card > .row", "حساباتك", "سجّل دخولك بنفسك في المواقع اللي تبيها — إحنا نبحث ونقدّم من حسابك."],
     ["#startAll", "ابدأ من هنا", "زر واحد: يبحث عن الوظائف المطابقة لهدفك ويقدّم عليها."],
     ['#nav [data-view="apps"]', "طلباتي", "كل طلب وحالته وردود الشركات في مكان واحد."],
-    ["#bellBtn", "نخبرك لما نحتاجك", "تسجيل دخول، سؤال، أو طلب جاهز موقّف قبل الإرسال النهائي — تلقاها هنا."],
+    ["#bellBtn", "نخبرك لما نحتاجك", "تسجيل دخول، سؤال، أو طلب LinkedIn جاهز تضغط إرساله بنفسك — تلقاها هنا."],
   ];
   async function tour(force) {
     if (!force && S.settings.ui?.tourDone) return;
@@ -974,7 +974,7 @@
           h("button", { class: "btn", onclick: async () => { if (!confirm("يستبدل نص الرسالة بالقالب الجاهز. متأكد؟")) return; const lang = li ? "en" : HA.isArabic(bodyT.value) ? "en" : "ar"; if (li) liT.value = HA.outreach.TPL.en.li; else { subj.value = HA.outreach.TPL[lang].subject; bodyT.value = HA.outreach.TPL[lang].body; } await saveMsg(); } }, li ? "قالب جاهز (إنجليزي)" : "قالب جاهز (عربي ⇄ إنجليزي)")),
         aiBox,
         h("div", { class: "grid g2", style: "margin-top:8px" },
-          h("div", {}, h("b", {}, "طريقة الإرسال"), li ? [modeRadio("li", "review", "يدوي — نكتب الرسالة وأنت تضغط «إرسال» في LinkedIn"), modeRadio("li", "auto", "تلقائي — نضغط «إرسال» عنك (فيه خطر تقييد حسابك)")] : [modeRadio("email", "review", "يدوي — كل رسالة تنفتح لك تراجعها وترسلها"), modeRadio("email", "direct", "تلقائي — نرسلها كلها بفاصل بين كل رسالة")]),
+          h("div", {}, h("b", {}, "طريقة الإرسال"), li ? h("p", { class: "hint", style: "margin:4px 0 0" }, "نكتب الرسالة وأنت تضغط «إرسال» في LinkedIn — ما نضغطه عنك أبداً.") : [modeRadio("email", "review", "يدوي — كل رسالة تنفتح لك تراجعها وترسلها"), modeRadio("email", "direct", "تلقائي — نرسلها كلها بفاصل بين كل رسالة")]),
           h("div", {}, li ? h("p", { class: "hint", style: "margin:0" }, "في LinkedIn نفتح ملف كل شخص في نافذة وسط الشاشة (وحدة وحدة)، وإذا ما كان بينكم تواصل نرسل دعوة مع ملاحظة قصيرة.") : (() => { const a = h("input", { type: "checkbox", checked: o.email.attachCv || undefined }); a.addEventListener("change", async () => { O().email.attachCv = a.checked; await saveSettings(); }); return h("label", { class: "row", style: "gap:6px;cursor:pointer" }, a, "أرفق سيرتي الذاتية"); })())),
         h("details", { class: "how" }, h("summary", {}, "حدود وفواصل (متقدم)"), h("div", { class: "row", style: "margin-top:8px;gap:14px" },
           h("label", { class: "row", style: "gap:6px" }, "الحد اليومي", num(li ? "li" : "email", "dailyCap", 1, li ? 40 : 100)), h("label", { class: "row", style: "gap:6px" }, "فاصل بين الرسائل (ثانية) من", num(li ? "li" : "email", "delayMin", 5, 900)), h("label", { class: "row", style: "gap:6px" }, "إلى", num(li ? "li" : "email", "delayMax", 5, 1800))),
@@ -1550,8 +1550,8 @@
     const site = rest.filter((j) => en[j.source] !== false), off = rest.filter((j) => en[j.source] === false);
     const finalIds = [...mail, ...site].map((j) => j.id);
     const byP = {}; site.forEach((j) => (byP[j.source] = (byP[j.source] || 0) + 1));
-    const agree = h("input", { type: "checkbox", id: "ag", style: "width:20px;height:20px;min-height:0;accent-color:var(--brand)" }), dry = h("input", { type: "checkbox", id: "dry", style: "width:20px;height:20px;min-height:0;accent-color:var(--brand)" });
-    const go = h("button", { class: "btn p", disabled: true, onclick: async (e) => { await UI.busy(e.target, async () => { try { await send({ type: "apply:start", ids: finalIds, dryRun: dry.checked }); close(); UI.toast(dry.checked ? "بدأت التجربة (بدون إرسال)" : "بدأ التقديم"); } catch (er) { UI.toast(er.message, 6000); } }); } }, "ابدأ التقديم");
+    const agree = h("input", { type: "checkbox", id: "ag", style: "width:20px;height:20px;min-height:0;accent-color:var(--brand)" });
+    const go = h("button", { class: "btn p", disabled: true, onclick: async (e) => { await UI.busy(e.target, async () => { try { await send({ type: "apply:start", ids: finalIds }); close(); UI.toast("بدأ التقديم"); } catch (er) { UI.toast(er.message, 6000); } }); } }, "ابدأ التقديم");
     const nm = nameChk().status === "mismatch", nameAg = nm && !nameAcked() ? h("input", { type: "checkbox", id: "nameAg", style: "width:20px;height:20px;min-height:0;accent-color:var(--brand)" }) : null;
     const gate = () => (go.disabled = !agree.checked || !finalIds.length || (nameAg && !nameAg.checked));
     agree.addEventListener("change", gate); nameAg?.addEventListener("change", gate);
@@ -1562,7 +1562,6 @@
       !gm.connected && sel.some((j) => j.emails?.length) ? h("p", { class: "hint" }, "بعض الوظائف فيها إيميل لكن Gmail غير مربوط — ستُقدَّم عبر الموقع إن أمكن.") : null,
       h("p", {}, "ستفتح الإضافة كل وظيفة في تبويب خلفي، تعبّي النموذج من بياناتك وإجاباتك المحفوظة، وترسل الطلب نيابةً عنك بحسابك المسجّل دخوله. أي شي ما قدرت تجاوب عليه (سؤال جديد، رمز تحقق، كابتشا، تسجيل دخول) توقف عنده وتضعه تحت «تحتاج منك» بدل ما تخمّن."),
       h("div", { class: "hint", style: "background:var(--maybe-bg);color:var(--maybe);padding:10px 12px;border-radius:12px;margin:8px 0" }, `تنبيه: بعض المنصات (خصوصاً LinkedIn) تمنع التقديم الآلي في شروطها وقد تقيّد الحساب. لذلك نترك 20–55 ثانية بين الطلبات ونتوقف عند ${P.dailyCap} طلباً في اليوم. تأكد أنك مسجّل دخولك في المنصات.`),
-      h("label", { class: "row", for: "dry", style: "cursor:pointer;margin:8px 0" }, dry, h("span", {}, "تجربة أولاً: عبّي النماذج وقف قبل الإرسال (يُنصح للدفعة الأولى)")),
       nm ? h("div", { class: "warn" }, "⚠ الاسم في سيرتك ما يطابق الاسم في البرنامج — التقديم باسمين مختلفين قد يسبب رفض الطلب.") : null,
       nameAg ? h("label", { class: "row", for: "nameAg", style: "cursor:pointer;margin:8px 0" }, nameAg, h("span", {}, "أتحمّل مسؤولية التقديم مع اختلاف الاسم")) : null,
       h("label", { class: "row", for: "ag", style: "cursor:pointer;margin:8px 0" }, agree, h("b", {}, "أوافق أن تقدّم الإضافة على هذه الوظائف نيابةً عني")),
@@ -1622,7 +1621,7 @@
     const sample = (ch, ids) => ids.slice(0, 3).map((id) => { const r = recMap[id], m = HA.outreach.build(ch, r, S.profile, S.goals, O()), t = ch === "li" ? m.text : m.body, g = String(r.name || "").split(/\s+/)[0]; const line = t.split("\n").find((l) => g && l.includes(g)) || t.split("\n").find((l) => l.trim()) || ""; return { r, line: line.trim().slice(0, 90) }; });
     const on = { jobs: jobList.length > 0, email: false, li: false }, ack = { email: false, li: false }, risk = { li: false };
     const nm = nameChk().status === "mismatch" && !nameAcked();
-    const agree = h("input", { type: "checkbox", id: "saAgree" }), nameAg = nm ? h("input", { type: "checkbox", id: "saName" }) : null, dry = h("input", { type: "checkbox", id: "saDry" });
+    const agree = h("input", { type: "checkbox", id: "saAgree" }), nameAg = nm ? h("input", { type: "checkbox", id: "saName" }) : null;
     const box = h("div"), go = h("button", { class: "btn p", id: "saGo", disabled: true }, opts.pickOnly ? "✔ اعتمد الاختيار" : "ابدأ الأتمتة التفصيلية");
     const industries = (() => { const c = {}; recs.forEach((r) => { if (r.industry) c[r.industry] = (c[r.industry] || 0) + 1; }); return Object.entries(c).sort((a, b) => b[1] - a[1]); })();
     const liOff = en.linkedin === false || S.settings.apply?.liMessages === false;
@@ -1634,7 +1633,7 @@
       for (const x of R.siteOff || []) siteOff.add(x);
       recalcJobs(); if (R.on?.jobs !== false) on.jobs = jobList.length > 0;
       if (typeof R.search === "boolean") searchOn.checked = R.search;
-      dry.checked = !!R.dry; if (aiOk && typeof R.agent === "boolean") agentOn.checked = R.agent;
+      if (aiOk && typeof R.agent === "boolean") agentOn.checked = R.agent;
       agree.checked = !!R.agree;
     }
     const chk = (id, checked, onchange, text, dis) => { const c = h("input", { type: "checkbox", id, checked: checked || undefined, disabled: dis || undefined }); c.addEventListener("change", () => onchange(c.checked)); return h("label", { class: "row", for: id, style: "gap:8px;cursor:pointer;margin:2px 0" }, c, h("span", {}, text)); };
@@ -1679,7 +1678,7 @@
             ["الكل", () => { jobsTouched = true; eligibleJobs.forEach((j) => selJ.add(j.id)); recalcJobs(); on.jobs = jobList.length > 0; draw(); }, "pkAllJobs"], ["ولا واحد", () => { jobsTouched = true; selJ.clear(); recalcJobs(); on.jobs = false; draw(); }, "pkNoneJobs"],
             ["الأفضل (7+)", () => { jobsTouched = true; selJ.clear(); eligibleJobs.filter((j) => j.score >= 7).forEach((j) => selJ.add(j.id)); recalcJobs(); on.jobs = jobList.length > 0; draw(); }, "pkBestJobs"]]) : null,
           jobList.length ? h("div", { class: "hint", style: "margin-top:4px" }, `LinkedIn وبيات وجدارات وغيرها + الإيميل: كل موقع بمساره. ${limitsText(P)}`) : null,
-          jobList.length ? h("label", { class: "row", for: "saDry", style: "gap:8px;cursor:pointer;margin:6px 0 0" }, dry, h("span", {}, "تجربة أولاً (عبّي النماذج وقف قبل الإرسال) — يُنصح بها للدفعة الأولى")) : null),
+          null),
         (() => {
           const by = {}; eligibleJobs.filter((j) => selJ.has(j.id)).forEach((j) => (by[j.source] = (by[j.source] || 0) + 1));
           const ids = [...new Set([...platIds, ...Object.keys(by)])].filter((x) => PNAME[x]);
@@ -1714,7 +1713,7 @@
     go.addEventListener("click", async () => {
       await UI.busy(go, async () => {
         const pe = pick("email"), pl = pick("li"), payload = { type: "run:all" };
-        const assist = S.settings.auto?.runMode === "assist", doSearch = searchOn.checked, dryRun = !!document.getElementById("saDry")?.checked;
+        const assist = S.settings.auto?.runMode === "assist", doSearch = searchOn.checked, dryRun = false;      // «Stop Before Final Submit» is a Live Debug option only
         const sitesSel = [...new Set([...platIds, ...eligibleJobs.map((j) => j.source)])].filter((x) => PNAME[x] && !siteOff.has(x));
         let agentGo = false; const wantAgent = S.settings.auto?.control === "agent" && aiOk;
         const wantExt = (S.settings.apply || {}).external !== false && (doSearch || on.jobs), wantAgt = aiOk && (agentOn.checked || wantAgent);
@@ -2229,7 +2228,7 @@
     const body = {
       account: [me, h("div", { class: "card set-link" }, h("div", {}, h("b", {}, "سيرتي الذاتية"), h("div", { class: "hint" }, "ارفع سيرتك أو حدّثها، وشوف فحص ATS.")), h("button", { class: "btn", type: "button", onclick: () => nav("cv") }, "افتح السيرة ←"))],
       goal: [goal],
-      sites: [HA.devui.dryCardLive(), sites, searchPagesCard(), prefs, gmail],
+      sites: [sites, searchPagesCard(), prefs, gmail],
       notify: [notifyCard()],
       look: [h("div", { class: "card" }, h("h2", {}, "المظهر واللغة"),
         h("div", { class: "set-row" }, h("div", {}, h("b", {}, "المظهر"), h("div", { class: "hint" }, "تلقائي يتبع إعداد جهازك.")), UI.themeSeg()),
@@ -2248,7 +2247,7 @@
       menu.append(h("button", { type: "button", "data-sec": k, onclick: () => show(k) }, h("span", { "aria-hidden": "true" }, ic), label, k === "adv" ? h("small", {}, String(adv.length)) : null));
       panes[k] = h("section", { class: "set-pane", "aria-label": label }, ...body[k]);
     }
-    const safe = h("div", { class: "set-safe", role: "note" }, "🛡 ما يكتب كلمات مرور أو رموز تحقق أو أرقام هوية أبداً، ويوقف قبل الإرسال النهائي إلا إذا طفّيت «وقّف قبل الإرسال».");
+    const safe = h("div", { class: "set-safe", role: "note" }, "🛡 ما يكتب كلمات مرور أو رموز تحقق أو أرقام هوية أبداً، وفي LinkedIn أنت تضغط زر الإرسال بنفسك.");
     wrap.append(h("h1", { class: "set-h" }, "الإعدادات"), safe, h("div", { class: "set-wrap" }, menu, h("div", { class: "set-body" }, ...Object.values(panes))));
     show(first);
   }

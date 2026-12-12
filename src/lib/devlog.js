@@ -2,7 +2,8 @@
    One writer: the background keeps the list (`devLog` in storage.local, the last MAX events) and batches its writes; every other context
    (content scripts, the app) sends its events to the background. Values are cleaned before they are kept: anything that looks like a password,
    a one-time code, an ID / Iqama / passport number, an IBAN or a card number is never stored — only «[محجوب]».
-   Also holds two switches, both ON unless the person turned them off: «Stop Before Final Submit» (settings.dev.dryRun — nothing is finally submitted or sent)
+   Also holds two switches, both ON unless the person turned them off: «Stop Before Final Submit» (settings.dev.dryRun — Live Debug / test runs only: the quick URL test
+   and test-mode runs stop before the final submit; normal runs never read it and submit by themselves, except LinkedIn where the person presses Submit)
    and «Self-Debug Auto-Heal» (settings.dev.selfHeal — a value the page threw away is retried, re-found, or handed to the AI agent; lib/autofill.js). */
 (function (g) {
   const HA = g.HA, ext = HA.ext;

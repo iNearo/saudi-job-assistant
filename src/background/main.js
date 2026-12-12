@@ -571,8 +571,8 @@
   }
   setTimeout(() => perfStorage("at start"), 8000);
   async function startApply({ ids, dryRun: dry0, tabId, assist, tailor, agentFirst }) {
-    const dryRun = !!dry0 || (await HA.devlog.dry());                 // Dev & Live Logs → «Dry-Run (Stop Before Final Submit)», ON by default (always on in test mode)
-    const test = await HA.devlog.testOn(), tlog = (id, what) => HA.devlog.test(`filter skipped — a normal run would reject it: ${what}`, jobs[id]);
+    const test = await HA.devlog.testOn(), dryRun = !!dry0 || test;     // «Stop Before Final Submit» belongs to Live Debug: test runs always stop; normal runs keep their own stops (LinkedIn, review panel, e-mail review)
+    const tlog = (id, what) => HA.devlog.test(`filter skipped — a normal run would reject it: ${what}`, jobs[id]);
     const [p, cv, goals, apps, jobs] = [await HA.store.get("profile", null), await HA.store.get("cvFile", null), await getGoals(), await HA.store.get("apps", {}), await HA.store.get("jobs", {})];
     try { HA.auto?.note?.(cv ? `📄 السيرة اللي بتنرسل: «${cv.name || "بدون اسم"}»${(tailor ? " — وبنعدّل نسخة لكل وظيفة" : " — بدون تعديل")}` : "⚠ ما فيه ملف سيرة محفوظ — التقديم بيكون بدون سيرة مرفقة. ارفع سيرتك أول."); } catch { /* */ }
     if (!p || !cv) throw new Error("أكمل بياناتك وارفع السيرة أولاً.");
@@ -851,14 +851,14 @@
   async function pauseCue(tabId, job, res) {
     try { await ext.scripting.executeScript({ target: { tabId }, files: ["content/fx.js"] }); } catch { /* */ }
     try {
-      await ext.scripting.executeScript({ target: { tabId }, args: ["⏸ Dry-Run — " + String(res.finalLabel || "Submit").slice(0, 40)], func: (label) => {
+      await ext.scripting.executeScript({ target: { tabId }, args: [(res.status === "dry_run" ? "⏸ Dry-Run — " : "✋ اضغطه بنفسك — ") + String(res.finalLabel || "Submit").slice(0, 40)], func: (label) => {
         const find = (r) => { const e = r.querySelector("[data-ha-final]"); if (e) return e; for (const x of r.querySelectorAll("*")) if (x.shadowRoot) { const y = find(x.shadowRoot); if (y) return y; } return null; };
         const el = find(document), fx = globalThis.HA?.fx; if (!el || !fx) return false;
         fx.cfg({ highlight: true, frame: true }); fx.frame(true); el.scrollIntoView({ block: "center" }); fx.highlight(el, label, 10 * 60e3); return true;
       } });
     } catch { /* */ }
     HA.pulse?.burst(6000);
-    HA.notify?.("ha-dry-pause", "وقفنا قبل الإرسال النهائي", `${String(job.title || "").slice(0, 60)} — زر «${String(res.finalLabel || "الإرسال").slice(0, 30)}» مظلل وما انضغط. اضغطه بنفسك إذا الطلب صحيح.`, true, { tabId });
+    HA.notify?.("ha-dry-pause", res.status === "dry_run" ? "وقفنا قبل الإرسال النهائي" : "LinkedIn: اضغط «إرسال» بنفسك", `${String(job.title || "").slice(0, 60)} — زر «${String(res.finalLabel || "الإرسال").slice(0, 30)}» مظلل وما انضغط. اضغطه بنفسك إذا الطلب صحيح.`, true, { tabId });
     try { const t = await ext.tabs.update(tabId, { active: true }); if (t?.windowId != null) await ext.windows?.update?.(t.windowId, { focused: true }); } catch { /* */ }
   }
   async function externalLane(job, url, st) {

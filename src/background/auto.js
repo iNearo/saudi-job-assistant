@@ -168,7 +168,7 @@
         if (!ids.length) await log(jobs.ids.length && jobs.left ? "ما بقي وظائف تستاهل التقديم بعد الانتقاء" : "وصلنا الحد اليومي للتقديم — نكمّل بكرة");
         else {
           await patch({ started: { ...(s.started || {}), apply: true }, phase: "apply", only: custom ? ids : s.only });
-          const dry = (s.dryRun == null ? !!c.dryRun : !!s.dryRun) || (await HA.devlog.dry());      // the Dev & Live Logs «Dry-Run» switch (ON by default) wins
+          const dry = await HA.devlog.testOn();      // only a Live Debug test run stops before every final submit (an old saved auto.dryRun is ignored)
           let agentFirst = false;
           if (s.control === "agent" && !dry) {
             const info = await agentInfo();

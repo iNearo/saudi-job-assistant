@@ -28,9 +28,10 @@ Keep every rule in `src/lib/guard.js`, and the related checks in `lib/autofill.j
 - consent / terms checkboxes
 - captchas or other human checks
 - account sign-in or sign-up
-- the final submit / send, unless the user explicitly confirmed it
+- the final submit / send, unless the user explicitly confirmed it: ticking the auto-apply consent box («فاهم إن الأداة تعبّي الطلبات وتقدّم عني») is that confirmation, so normal runs submit by themselves
+- on LinkedIn, never the final submit or send (applications and recruiter messages): the user always presses it
 
-"Stop Before Final Submit" (`settings.dev.dryRun`) is ON by default. The Live Debug log (`src/lib/devlog.js`) must never store sensitive values.
+"Stop Before Final Submit" (`settings.dev.dryRun`, ON by default) belongs to Live Debug and test runs only: it is shown only in the Live Debug tab, and only the quick URL test and test-mode runs read it. Normal runs never read it. The Live Debug log (`src/lib/devlog.js`) must never store sensitive values.
 
 ## Before finishing any task
 
