@@ -141,7 +141,7 @@
   }
 
   /* Dry-Run: everything up to the final button is done; that button is marked (the background draws the fx highlight on it), never pressed, and the tab stays open */
-  /* stop on the final button and leave it to the person. mine = a normal run on a site where the person always presses it (LinkedIn); otherwise a Live Debug test run */
+  /* stop on the final button and leave it to the person. mine = a normal run where the person chose to press it (LinkedIn with «أرسل الطلب عني» off); otherwise a diagnostics-page run */
   function pauseAtFinal(o, btn, step, done, mine) {
     let label = "";
     if (btn) { try { label = (T(btn) || btn.getAttribute("aria-label") || btn.value || "").slice(0, 40); btn.setAttribute("data-ha-final", "1"); btn.scrollIntoView?.({ block: "center" }); btn.style.outline = "3px solid #f59e0b"; btn.style.outlineOffset = "3px"; } catch { /* */ } }
