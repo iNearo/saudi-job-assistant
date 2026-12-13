@@ -268,12 +268,17 @@
   const STEP_NAMES = ["اسمك", "سيرتك", "هدفك", "المواقع"];
   function wizard(step = 1) {
     $top.hidden = true; document.getElementById("shell").classList.add("solo"); document.getElementById("side").hidden = true;
-    const bar = h("ul", { class: "steps" }, STEP_NAMES.map((_, i) => h("li", { class: i + 1 < step ? "done" : i + 1 === step ? "cur" : "" })));
-    const head = [h("div", { class: "stepname" }, `الخطوة ${step} من 4 — ${STEP_NAMES[step - 1]}`), bar];
+    const bar = h("ol", { class: "steps", "aria-label": "مراحل الإعداد" }, STEP_NAMES.map((name, i) =>
+      h("li", { class: i + 1 < step ? "done" : i + 1 === step ? "cur" : "", "aria-current": i + 1 === step ? "step" : null },
+        h("span", { "aria-hidden": "true" }, i + 1), name)));
     S.step = step;
     const go = (n) => { wizard(n); window.scrollTo(0, 0); };
     const body = [wizStep1, wizStep2, wizStep3, wizStep4][step - 1](go);
-    $main.replaceChildren(h("div", { style: "max-width:720px;margin:0 auto" }, step === 1 ? h("div", { style: "text-align:center;margin:10px 0 24px" }, h("img", { src: "../icons/icon128.png", width: 72, height: 72, alt: "" }), h("h1", {}, "مساعد التوظيف"), h("p", { class: "lead" }, "ندوّر لك على وظائف تناسب مستواك في جدارات وLinkedIn وBayt، ونقيّم سيرتك، ونقدّم لك بالإيميل."), h("div", { class: "hint", style: "margin-top:6px" }, "📌 ثبّت أيقونة الإضافة من قائمة الإضافات (🧩) عشان تنتبه لتنبيهاتها.")) : null, head, body));
+    $main.replaceChildren(h("section", { class: "setup-flow", "aria-label": "إعداد مساعد التوظيف" },
+      h("header", { class: "setup-heading" },
+        h("img", { src: "../icons/icon48.png", width: 42, height: 42, alt: "" }),
+        h("div", {}, h("h1", {}, "مساعد التوظيف"), h("p", { class: "stepname" }, `الخطوة ${step} من ${STEP_NAMES.length}`))),
+      bar, body));
   }
 
   function wizStep1(go) {
@@ -798,8 +803,8 @@
 
   /* «how it works»: 4 cards pointing at the real controls. Esc / «تخطَّ» closes; shown once after setup, again from Settings. */
   const TOUR = [
-    [".acct-card > .row", "حساباتك", "سجّل دخولك بنفسك في المواقع اللي تبيها — إحنا نبحث ونقدّم من حسابك."],
-    ["#startAll", "ابدأ من هنا", "زر واحد: يبحث عن الوظائف المطابقة لهدفك ويقدّم عليها."],
+    [".workspace-controls > summary", "الحسابات وأدوات التقديم", "هنا تلقى حساباتك والأتمتة. تسجيل الدخول دائماً منك أنت."],
+    ["#jobsSearch", "ابدأ البحث", "ابحث في المواقع التي اخترتها، ثم راجع النتائج هنا."],
     ['#nav [data-view="apps"]', "طلباتي", "كل طلب وحالته وردود الشركات في مكان واحد."],
     ["#bellBtn", "نخبرك لما نحتاجك", "تسجيل دخول، سؤال، أو طلب LinkedIn جاهز تضغط إرساله بنفسك — تلقاها هنا."],
   ];
@@ -1018,7 +1023,7 @@
   }
   ext.storage.onChanged.addListener((c, area) => { if (area !== "local" || S.view !== "recruiters" || !(c.recruiters || c["outreachState:email"] || c["outreachState:li"])) return; clearTimeout(viewRecruiters._t); viewRecruiters._t = setTimeout(() => { const f = document.activeElement; if (f && /^(INPUT|TEXTAREA|SELECT)$/.test(f.tagName) && document.getElementById("main")?.contains(f)) return; viewRecruiters(); }, 800); });
 
-  const VIEWS = { jobs: viewJobs, apps: viewApps, recruiters: viewRecruiters, cv: viewCv, settings: viewSettings, dev: () => HA.devui.view() };
+  const VIEWS = { jobs: viewJobs, apps: viewApps, recruiters: viewRecruiters, profile: viewProfile, cv: viewCv, settings: viewSettings, dev: () => HA.devui.view() };
   const firstStep = () => (!(S.profile?.firstName && S.profile?.lastName) ? 1 : !S.cv ? 2 : !(S.goals.tracks.length && goalsDone()) ? 3 : 4);
   /* external pages open as a popup in the middle of the screen, one at a time (a middle-click still opens a normal tab) */
   const popLink = (url, label, cls = "btn sm") => h("a", { class: cls, href: url, target: "_blank", rel: "noopener", onclick: (e) => { e.preventDefault(); send({ type: "popup:open", url }).catch(() => window.open(url, "_blank", "noopener")); } }, label);
@@ -1084,9 +1089,10 @@
     S.view = VIEWS[name] ? name : "jobs";
     /* the long control panel belongs to the dashboard only — settings, CV, applications… open as plain wide pages */
     { const onDash = S.view === "jobs"; document.getElementById("side").hidden = !onDash; document.getElementById("shell").classList.toggle("solo", !onDash); }
-    $top.querySelectorAll("#nav button").forEach((b) => b.setAttribute("aria-current", b.dataset.view === S.view ? "page" : "false")); drawNavBadge();
+    const activeView = { cv: "profile", recruiters: "apps", dev: "settings" }[S.view] || S.view;
+    $top.querySelectorAll("#nav button").forEach((b) => b.setAttribute("aria-current", b.dataset.view === activeView ? "page" : "false")); drawNavBadge();
     { const cur = $top.querySelector("#nav button[aria-current=page]"), nav = cur?.parentElement; if (cur && nav.scrollWidth > nav.clientWidth) nav.scrollTo({ left: cur.offsetLeft - (nav.clientWidth - cur.offsetWidth) / 2 }); }          // phone: the menu is one scrolling row — keep the open page in view
-    const shown = VIEWS[S.view]();
+    const shown = S.view === "profile" ? viewProfile(arg) : VIEWS[S.view]();
     if (name === "compose" && arg) openCompose(arg);
     return shown;
   }
@@ -1389,17 +1395,25 @@
     const tgl = h("button", { class: "btn acct-toggle", id: "acctToggle", type: "button", "aria-expanded": String(open0), "aria-controls": "acctList" }, ...tglLabel(open0));
     const setOpen = async (on) => { list.hidden = !on; tgl.setAttribute("aria-expanded", String(on)); tgl.replaceChildren(...tglLabel(on)); if ((S.settings.ui ||= {}).accountsOpen !== on) { S.settings.ui.accountsOpen = on; await saveSettings(); } };
     tgl.addEventListener("click", () => setOpen(list.hidden));
-    const wide = (S.settings.ui ||= {}).wide !== false;
+    const wide = S.settings.ui?.wide === true;
     document.getElementById("shell").classList.toggle("wide", wide);
     const wideBtn = h("button", { class: "btn sm", id: "wideToggle", type: "button", "aria-pressed": String(wide), title: wide ? "رجّع اللوحة عمود جنب الوظائف" : "اعرض اللوحة بالعرض فوق الوظائف — كل التفاصيل ظاهرة بدون التفاف", onclick: async () => { S.settings.ui.wide = !wide; await saveSettings(); drawSide(); } }, wide ? "↕ عرض جانبي" : "↔ عرض بالعرض");
     const inboxEl = await inboxCard().catch(() => null);
-    $side.replaceChildren(h("div", { class: "row space side-bar" }, h("span"), wideBtn), prof, ...(inboxEl ? [inboxEl] : []), h("div", { class: "card acct-card" },
+    const accountCard = h("div", { class: "card acct-card" },
       h("div", { class: "row space" }, h("h2", {}, "حساباتي"), h("span", { class: "tag " + (ready === need.length ? "good" : ready ? "maybe" : "weak") }, `${ready} من ${need.length} جاهز`)),
       h("div", { class: "sumbar", "aria-hidden": "true" }, need.map((a) => h("i", { class: en[a.id] && stateOf(a) === "on" ? "ok" : "" }))),
       h("div", { class: "row acct-bar", id: "acctChecks" }, tgl,
         h("button", { class: "btn sm", id: "checkAll", title: "يفحص إذا حساباتك مربوطة", onclick: () => { setOpen(true); checkPlatforms(SITE_IDS.filter((p) => en[p])); } }, "🔄 افحص")),
       list,
-      h("p", { class: "hint", style: "margin:10px 0 0" }, "🔒 تسجيل الدخول دائماً منك أنت.")));
+      h("p", { class: "hint", style: "margin:10px 0 0" }, "🔒 تسجيل الدخول دائماً منك أنت."));
+    const running = !!prof.querySelector("#stopAll");
+    const wasOpen = $side.querySelector(".workspace-controls")?.open;
+    const controls = sectionFold("الحسابات وأدوات التقديم", [
+      h("div", { class: "row side-bar" }, wideBtn), running ? null : prof, accountCard,
+    ]);
+    controls.classList.add("workspace-controls");
+    controls.open = wasOpen ?? wide;
+    $side.replaceChildren(running ? prof : null, inboxEl, controls);
   }
   const applyMoved = (ch) => { const o = ch?.oldValue || {}, n = ch?.newValue || {}; return !!o.running !== !!n.running || Object.keys(o.results || {}).length !== Object.keys(n.results || {}).length || !!o.waiting !== !!n.waiting; };
   ext.storage.onChanged.addListener((c, area) => {
@@ -1429,12 +1443,30 @@
       pct == null ? null : h("div", { class: "prog" }, h("i", { style: `width:${Math.max(2, Math.min(100, pct))}%` })),
       rows.length ? h("div", { class: "rc-rows" }, rows.map(([a, b, c]) => h("div", { class: "rc-row" }, h("b", {}, a), h("span", {}, b), h("em", {}, c || "")))) : null, ...extra);
     const drawProg = async () => {
-      const st = await HA.store.get("searchState", null);
+      const [st, auto] = await Promise.all([HA.store.get("searchState", null), HA.store.get("autoState", null)]);
       const run = !!st?.running, hidden = S.settings.auto?.showSearch !== true;
+      const searchAction = h("button", {
+        id: "jobsSearch", type: "button", class: run ? "btn danger" : "btn p", disabled: !!auto?.running,
+        onclick: async (e) => {
+          const button = e.currentTarget;
+          await UI.busy(button, async () => {
+            try {
+              const current = await HA.store.get("searchState", null);
+              const automation = await HA.store.get("autoState", null);
+              if (automation?.running || !!current?.running !== run) return;
+              await send({ type: run ? "search:stop" : "search:start" });
+            } catch (err) { UI.toast(err.message, 6000); }
+          });
+          if (prog.isConnected) drawProg();
+        },
+      }, run ? "إيقاف البحث" : "🔎 ابدأ البحث");
       const pct = st?.plan?.length ? Math.round(((st.phase === "search" ? st.idx : st.plan.length) / st.plan.length) * (st.phase === "enrich" ? 85 : 80) + (st.phase === "enrich" && st.enrich?.length ? (st.eidx / st.enrich.length) * 15 : 0)) : 0;
-      const head = h("div", { class: "row space" }, h("div", {}, h("h2", { style: "margin:0" }, "الوظائف"), !run ? h("div", { class: "hint" }, st ? "آخر بحث: " + (st.msg || "") + (st.finishedAt ? " • " + UI.ago(st.finishedAt) : "") : "اضغط «▶ ابدأ» — نبحث في المواقع اللي اخترتها ونرتّب النتائج لك.") : null));
+      const head = h("header", { class: "row space page-heading" },
+        h("div", {}, h("h1", {}, "الوظائف"), !run ? h("p", { class: "hint" },
+          st?.msg ? "آخر بحث: " + st.msg + (st.finishedAt ? " • " + UI.ago(st.finishedAt) : "") : "اعثر على الوظائف المناسبة في المواقع التي اخترتها.") : null),
+        searchAction);
       const errs = st?.errors?.length ? h("ul", { class: "hint err", style: "margin:10px 0 0;padding:0 18px" }, [...new Set(st.errors)].slice(-4).map((x) => h("li", {}, x))) : null;
-      if (!run) return prog.replaceChildren(h("div", { class: "sec-h" }, head, errs));          // idle: a plain section title, not another card
+      if (!run) return prog.replaceChildren(h("div", {}, head, errs));          // idle: a plain section title, not another card
       const bySite = {}; (st.plan || []).forEach((p, i) => { const k = p.platform || "?"; (bySite[k] ||= { n: 0, done: 0 }).n++; if (st.phase !== "search" || i < st.idx) bySite[k].done++; });
       const rows = Object.entries(bySite).map(([k, v]) => [PNAME[k] || k, (st.blocked || []).includes(k) ? "يحتاج تسجيل دخولك" : v.done >= v.n ? "✓ خلصنا" : st.site === k ? `${v.done + 1} من ${v.n} بحث — الحين` : v.done ? `${v.done} من ${v.n}` : "بالانتظار", ""]);
       const sub = st.phase === "enrich" && st.enrich?.length ? `نقرأ تفاصيل أفضل الوظائف: ${Math.min(st.eidx + 1, st.enrich.length)} من ${st.enrich.length}` : `بحث ${Math.min(st.idx + 1, st.plan?.length || 0)} من ${st.plan?.length || 0} • ${st.msg || ""} • ${st.found || 0} وظيفة جديدة حتى الآن`;
@@ -1472,18 +1504,33 @@
       const pass = jobs.filter((j) => (F.showAll || fits(j) || pendingAd(j)) && placeOk(j) && (F.track === "all" || (j.tracks || []).includes(F.track) || j.trackId === F.track) && (F.platform === "all" || j.source === F.platform) && (F.showAll || pendingAd(j) || (!SITE_IDS.includes(j.source) && F.min <= 5) || j.score >= F.min) && j.status !== "dismissed" && (!F.q || HA.norm(`${j.title} ${j.company} ${(j.titles || []).join(" ")}`).includes(HA.norm(F.q)))).sort((a, b) => b.score - a.score || b.foundAt - a.foundAt);
       const sel = (opts, val, on) => { const s = h("select", { style: "width:auto;min-height:38px" }, opts.map(([v, l]) => h("option", { value: v, selected: String(val) === String(v) }, l))); s.addEventListener("change", () => on(s.value)); return s; };
       const pickable = pass.filter((j) => fits(j) && !DONE.includes(apps[j.id]?.status));
-      const filters = h("div", { class: "row", style: "margin-bottom:12px" },
-        sel([["all", "كل المسارات"], ...HA.TRACKS.filter((t) => S.goals.tracks.includes(t.id)).map((t) => [t.id, t.ar])], F.track, (v) => { F.track = v; drawList(); }),
-        sel([["all", "كل المنصات"], ...HA.PLATFORMS.map((p) => [p.id, p.ar])], F.platform, (v) => { F.platform = v; drawList(); }),
-        selPlaces.length > 1 ? sel([["all", "كل المدن المختارة"], ...selPlaces.map((p) => [p.id, p.ar])], F.place, (v) => { F.place = v; drawList(); }) : null,
-        sel([[1, "كل التقييمات"], [5, "ملاءمة 5+"], [7, "ملاءمة 7+"]], F.min, (v) => { F.min = +v; drawList(); }),
-        h("input", { type: "search", placeholder: "بحث…", value: F.q, style: "width:160px;min-height:38px", oninput: (e) => { F.q = e.target.value; clearTimeout(drawList._t); drawList._t = setTimeout(drawList, 200); } }),
-        h("button", { class: "btn sm", onclick: () => { pickable.filter((j) => j.score >= 7).slice(0, 60).forEach((j) => SEL.add(j.id)); drawList(); } }, "حدّد الأفضل (7+)"),
-        h("button", { class: "btn sm", onclick: () => { pickable.slice(0, 60).forEach((j) => SEL.add(j.id)); drawList(); } }, "حدّد الكل"),
-        h("button", { class: "btn sm" + (F.showAll ? " p" : ""), title: "الوظائف اللي تطابق هدفك ومكانك فقط تظهر وتُقدَّم. هذا الزر للاطلاع فقط.", onclick: () => { F.showAll = !F.showAll; drawList(); } }, F.showAll ? "إخفاء غير المطابقة" : `اعرض غير المطابقة (${jobs.length - matching})`),
-        h("span", { class: "hint" }, `${pass.length} من ${jobs.length}`),
-        offN ? h("button", { class: "btn sm" + (F.showOff ? " p" : ""), id: "showOff", title: "وظائف مواقع مطفّاة من «حساباتي والتقديم» — ما تُقدَّم ولا تُبحث", onclick: () => { F.showOff = !F.showOff; drawList(); } }, F.showOff ? `إخفاء وظائف المواقع المطفّاة (${offN})` : `مخفي ${offN} وظيفة من مواقع مطفّاة — أظهرها`) : null);
-      list.replaceChildren(jobs.length ? filters : "", pass.length ? pass.slice(0, 200).map((j) => jobCard(j, apps[j.id], drawList, drawBar)) : !jobs.length ? UI.empty("🔎", "ما فيه وظائف بعد", "اضغط «▶ ابدأ» ونبحث لك في المواقع اللي اخترتها.", h("button", { class: "btn p", onclick: () => document.getElementById("startAll")?.click() }, "▶ ابدأ")) : h("div", { class: "card empty" }, jobs.length ? (matching ? "ما فيه وظائف بهذه الفلاتر. خفّف التقييم الأدنى أو غيّر المسار." : "ما فيه وظائف تطابق هدفك ومكانك بعد. وسّع هدفك أو أماكنك من «هدفي»، أو اعرض غير المطابقة للاطلاع.") : `لسا ما فيه وظائف. اضغط «ابدأ البحث» ليفتح الإضافة صفحات البحث في ${(S.goals.platforms || []).length ? (S.goals.platforms || []).map((id) => PNAME[id] || id).join("، ") : "المنصات اللي تختارها"}، أو افتح أي وظيفة في أي منصة من منصاتك وأضفها بزر الإضافة العائم.`));
+      const previousSearch = list.querySelector(".jobs-toolbar-search input");
+      const caret = previousSearch && document.activeElement === previousSearch
+        ? [previousSearch.selectionStart, previousSearch.selectionEnd] : null;
+      const search = h("input", {
+        type: "search", placeholder: "ابحث في النتائج…", "aria-label": "ابحث في النتائج", value: F.q,
+        oninput: (e) => { F.q = e.target.value; clearTimeout(drawList._t); drawList._t = setTimeout(drawList, 200); },
+      });
+      const filters = h("div", { class: "card jobs-toolbar" },
+        h("div", { class: "row jobs-toolbar-search" },
+          search,
+          h("span", { class: "hint" }, `${pass.length} من ${jobs.length}`)),
+        h("details", { class: "how jobs-filters", open: list.querySelector(".jobs-filters")?.open },
+          h("summary", {}, "🎛 الفلاتر والتحديد"),
+          h("div", { class: "row" },
+            sel([["all", "كل المسارات"], ...HA.TRACKS.filter((t) => S.goals.tracks.includes(t.id)).map((t) => [t.id, t.ar])], F.track, (v) => { F.track = v; drawList(); }),
+            sel([["all", "كل المنصات"], ...HA.PLATFORMS.map((p) => [p.id, p.ar])], F.platform, (v) => { F.platform = v; drawList(); }),
+            selPlaces.length > 1 ? sel([["all", "كل المدن المختارة"], ...selPlaces.map((p) => [p.id, p.ar])], F.place, (v) => { F.place = v; drawList(); }) : null,
+            sel([[1, "كل التقييمات"], [5, "ملاءمة 5+"], [7, "ملاءمة 7+"]], F.min, (v) => { F.min = +v; drawList(); }),
+            h("button", { class: "btn sm", onclick: () => { pickable.filter((j) => j.score >= 7).slice(0, 60).forEach((j) => SEL.add(j.id)); drawList(); } }, "حدّد الأفضل (7+)"),
+            h("button", { class: "btn sm", onclick: () => { pickable.slice(0, 60).forEach((j) => SEL.add(j.id)); drawList(); } }, "حدّد الكل"),
+            h("button", { class: "btn sm" + (F.showAll ? " p" : ""), title: "الوظائف اللي تطابق هدفك ومكانك فقط تظهر وتُقدَّم. هذا الزر للاطلاع فقط.", onclick: () => { F.showAll = !F.showAll; drawList(); } }, F.showAll ? "إخفاء غير المطابقة" : `اعرض غير المطابقة (${jobs.length - matching})`),
+            offN ? h("button", { class: "btn sm" + (F.showOff ? " p" : ""), id: "showOff", title: "وظائف مواقع مطفّاة من «حساباتي والتقديم» — ما تُقدَّم ولا تُبحث", onclick: () => { F.showOff = !F.showOff; drawList(); } }, F.showOff ? `إخفاء وظائف المواقع المطفّاة (${offN})` : `مخفي ${offN} وظيفة من مواقع مطفّاة — أظهرها`) : null)));
+      list.replaceChildren(jobs.length ? filters : "", pass.length ? pass.slice(0, 200).map((j) => jobCard(j, apps[j.id], drawList, drawBar)) : !jobs.length ? UI.empty("🔎", "ما فيه وظائف بعد", "تظهر نتائج البحث هنا.") : h("div", { class: "card empty" }, jobs.length ? (matching ? "ما فيه وظائف بهذه الفلاتر. خفّف التقييم الأدنى أو غيّر المسار." : "ما فيه وظائف تطابق هدفك ومكانك بعد. وسّع هدفك أو أماكنك من «هدفي»، أو اعرض غير المطابقة للاطلاع.") : `لسا ما فيه وظائف. اضغط «ابدأ البحث» ليفتح الإضافة صفحات البحث في ${(S.goals.platforms || []).length ? (S.goals.platforms || []).map((id) => PNAME[id] || id).join("، ") : "المنصات اللي تختارها"}، أو افتح أي وظيفة في أي منصة من منصاتك وأضفها بزر الإضافة العائم.`));
+      if (caret && search.isConnected) {
+        search.focus({ preventScroll: true });
+        search.setSelectionRange(...caret);
+      }
       drawBar();
     };
     /* direct links from the announcement sites (كل الوظائف / أوامر توظيف): shown as soon as they are switched on, whatever the goals */
@@ -1505,7 +1552,7 @@
     };
     S.refreshJobs = drawList; S.refreshListing = drawListing;
     await drawProg(); await drawApplyProg(); await drawListing(); await drawList();
-    const onChange = (c, area) => { if (area !== "local" || S.view !== "jobs") return; if (c.searchState) drawProg(); if (c.applyState) drawApplyProg(); if (c.listingState || c.jobs) { clearTimeout(onChange._l); onChange._l = setTimeout(drawListing, 300); } if (c.jobs || c.apps || c.settings) { clearTimeout(onChange._t); onChange._t = setTimeout(drawList, 400); } if (c.settings) { clearTimeout(onChange._s); onChange._s = setTimeout(drawListing, 500); } };
+    const onChange = (c, area) => { if (area !== "local" || S.view !== "jobs") return; if (c.searchState || c.autoState) drawProg(); if (c.applyState) drawApplyProg(); if (c.listingState || c.jobs) { clearTimeout(onChange._l); onChange._l = setTimeout(drawListing, 300); } if (c.jobs || c.apps || c.settings) { clearTimeout(onChange._t); onChange._t = setTimeout(drawList, 400); } if (c.settings) { clearTimeout(onChange._s); onChange._s = setTimeout(drawListing, 500); } };
     if (viewJobs._l) ext.storage.onChanged.removeListener(viewJobs._l);
     viewJobs._l = onChange; ext.storage.onChanged.addListener(onChange);
   }
@@ -1887,8 +1934,23 @@
 
   /* ---------- applications view ---------- */
   async function viewApps() {
-    const wrap = h("div"); $main.replaceChildren(wrap);
-    const apps = await HA.store.get("apps", {}), jobs = await HA.store.get("jobs", {}), gm = await send({ type: "gmail:status" }).catch(() => ({ connected: false }));
+    const wrap = h("section", { class: "applications-page" }); $main.replaceChildren(wrap);
+    const [apps, jobs, gm, review] = await Promise.all([
+      HA.store.get("apps", {}), HA.store.get("jobs", {}),
+      send({ type: "gmail:status" }).catch(() => ({ connected: false })), HA.store.get("reviewQ", []),
+    ]);
+    wrap.append(h("header", { class: "row space page-heading" }, h("h1", {}, "طلباتي"),
+      h("a", { class: "btn sm", href: "#recruiters" }, "مسؤولو التوظيف")));
+    if (review.length) {
+      const reviewButton = h("button", { class: "btn p", type: "button", onclick: async (e) => {
+        await UI.busy(e.currentTarget, async () => {
+          try { await send({ type: "review:open" }); }
+          catch (err) { UI.toast(err.message, 6000); }
+        });
+      } }, "راجع الرسائل");
+      wrap.append(h("div", { class: "card row space application-alert" },
+        h("div", {}, h("h2", {}, "تحتاج مراجعتك"), h("p", { class: "hint" }, `رسائل تنتظر المراجعة قبل الإرسال: ${review.length}`)), reviewButton));
+    }
     const rows = Object.entries(apps).map(([id, a]) => ({ id, ...a, job: jobs[id] })).sort((a, b) => (b.appliedAt || 0) - (a.appliedAt || 0));
     const counts = ["applied", "needs_user", "replied", "interview", "offer", "rejected"].map((s) => [s, rows.filter((r) => r.status === s).length]);
     const vers = await HA.cvlib.list().catch(() => []), vMap = Object.fromEntries(vers.map((v) => [v.id, v]));
@@ -1910,7 +1972,7 @@
     };
     q.addEventListener("input", drawApplied); drawApplied();
     const noneYet = !doneRows.length;
-    const appliedBox = h("div", { class: "card", id: "appliedBox" }, h("div", { class: "row space" }, h("h3", { style: "margin:0" }, "الوظائف اللي قدّمت عليها"), h("span", { class: "tag good", id: "appliedCount" }, `${doneRows.length} وظيفة`)),
+    const appliedBox = h("div", { class: "card applied-tools", id: "appliedBox" }, h("div", { class: "row space" }, h("h3", { style: "margin:0" }, "الوظائف اللي قدّمت عليها"), h("span", { class: "tag good", id: "appliedCount" }, `${doneRows.length} وظيفة`)),
       h("p", { class: "hint", style: "margin:4px 0 8px" }, "أي وظيفة هنا ما نقدّم عليها مرة ثانية — لا بنفس الرابط ولا بنفس الاسم والشركة من موقع ثاني."), h("div", { class: "row", style: "margin-bottom:8px" }, q, h("button", { class: "btn sm", id: "apCvs", onclick: () => nav("cv") }, "عرض السير المقدَّم بها")), listEl,
       h("details", { class: "how", style: "margin-top:8px" }, h("summary", {}, "أضف وظائف قدّمت عليها خارج البرنامج"), imp,
         h("div", { class: "row", style: "margin-top:6px" }, h("button", { class: "btn sm", id: "apImportGo", onclick: async (e) => { await UI.busy(e.target, async () => { try { const r = await send({ type: "applied:import", text: imp.value }); UI.toast(`أضفنا ${r.added} وظيفة${r.skipped ? ` (تجاوزنا ${r.skipped})` : ""}`); viewApps(); } catch (er) { UI.toast(er.message, 5000); } }); } }, "أضفها للمقدَّم عليها"))));
@@ -1921,16 +1983,56 @@
           h("div", { class: "hint", style: "margin:4px 0" }, "جاوب الأسئلة مرة وحدة (من الوظيفة نفسها أو من «إعدادات ← إجاباتي الجاهزة») وتنحفظ لكل الوظايف الجاية. الأسئلة المطلوبة:"),
           h("ul", { style: "margin:4px 0;padding-inline-start:20px" }, qs.map((x) => h("li", {}, x))),
           h("div", { class: "hint" }, "تاريخ الميلاد ومكان الميلاد والجنس والحالة الاجتماعية: تقدر تضيفها مرة وحدة في «الإعدادات ← إجاباتي الجاهزة ← بيانات شخصية»."))); } }
-    wrap.append(h("div", { class: "row space", style: "margin-bottom:12px" }, h("h2", { style: "margin:0" }, "طلباتي"), sync), appliedBox,
-      rows.length ? h("div", { class: "grid g3", style: "grid-template-columns:repeat(auto-fit,minmax(110px,1fr));margin-bottom:14px" }, counts.map(([s, n]) => h("div", { class: "card", style: "text-align:center;margin:0;padding:12px" }, h("div", { style: "font-size:26px;font-weight:700" }, n), h("div", { class: "hint" }, STATUS_AR[s])))) : null,
-      !gm.connected ? h("p", { class: "hint" }, "اربط Gmail من الإعدادات لنتابع الردود تلقائياً كل نصف ساعة.") : null,
-      rows.length ? rows.map((r) => h("div", { class: "card" }, h("div", { class: "row space" }, h("div", {}, h("h3", { style: "margin:0" }, r.job?.title || r.title || "وظيفة"), h("div", { class: "meta muted" }, [r.job?.company || r.company, UI.fmtDate(r.appliedAt), r.via === "email" ? "بالإيميل" : r.via === "site" ? "من الموقع" : "يدوي", cvLabel(r)].filter(Boolean).join(" • "))),
+    const applicationCard = (r) => h("div", { class: "card application-row" }, h("div", { class: "row space" }, h("div", {}, h("h3", { style: "margin:0" }, r.job?.title || r.title || "وظيفة"), h("div", { class: "meta muted" }, [r.job?.company || r.company, UI.fmtDate(r.appliedAt), r.via === "email" ? "بالإيميل" : r.via === "site" ? "من الموقع" : "يدوي", cvLabel(r)].filter(Boolean).join(" • "))),
         h("select", { style: "width:auto", "aria-label": "الحالة", onchange: async (e) => { await send({ type: "app:set", id: r.id, status: e.target.value, via: r.via, note: "تعديل يدوي" }); viewApps(); } }, Object.entries(STATUS_AR).map(([v, l]) => h("option", { value: v, selected: v === r.status }, l)))),
         r.lastReply ? h("p", { class: "hint", style: "margin:8px 0 0" }, "آخر رد: " + r.lastReply) : null,
         r.tailored ? tailoredNote(r) : null,
         r.answers?.length ? h("details", { class: "how" }, h("summary", {}, `الإجابات اللي عبّيناها في هالتقديم (${r.answers.length})`), h("div", { style: "margin-top:6px" }, ...r.answers.map((a) => h("div", { style: "margin:3px 0;font-size:13px" }, h("span", { class: "hint", style: "margin:0" }, String(a.q).slice(0, 120) + " ← "), h("b", {}, a.a), h("span", { class: "hint", style: "margin:0" }, ` (${a.src})`))), h("p", { class: "hint" }, "غلط شي؟ عدّل إجابتك في «إجاباتي الجاهزة» وتنطبق على الجاي، أو افتح الوظيفة وعدّل بنفسك."))) : null,
         ["needs_user", "failed", "dry_run"].includes(r.status) ? needsBlock(r) : null,
-        r.history?.length > 1 ? h("details", { class: "how" }, h("summary", {}, "السجل"), h("ul", {}, r.history.map((x) => h("li", {}, `${UI.fmtDate(x.t)} — ${STATUS_AR[x.status] || x.status}${x.note ? " (" + x.note.slice(0, 60) + ")" : ""}`)))) : null)) : UI.empty("📨", "ما قدّمت على شيء بعد", "أول ما تقدّم، تلقى كل طلب وحالته هنا.", h("button", { class: "btn p", onclick: () => { location.hash = "#jobs"; } }, "شوف الوظائف")));
+        r.history?.length > 1 ? h("details", { class: "how" }, h("summary", {}, "السجل"), h("ul", {}, r.history.map((x) => h("li", {}, `${UI.fmtDate(x.t)} — ${STATUS_AR[x.status] || x.status}${x.note ? " (" + x.note.slice(0, 60) + ")" : ""}`)))) : null);
+    const pendingRows = rows.filter((r) => r.status === "needs_user");
+    if (pendingRows.length) wrap.append(h("section", { class: "pending-applications", "aria-label": "طلبات تحتاج إجراء" },
+      h("h2", {}, "تحتاج إجراء"), pendingRows.map(applicationCard)));
+    const historyRows = rows.filter((r) => r.status !== "needs_user");
+    const history = h("div");
+    const historySearch = h("input", { type: "search", placeholder: "ابحث في سجل الطلبات…", "aria-label": "ابحث في سجل الطلبات" });
+    const drawHistory = () => {
+      const filter = HA.norm(historySearch.value.trim());
+      const matches = historyRows.filter((r) => HA.norm([r.job?.title || r.title, r.job?.company || r.company].filter(Boolean).join(" ")).includes(filter));
+      history.replaceChildren(matches.length ? matches.map(applicationCard) : h("p", { class: "hint" }, "ما فيه طلب يطابق البحث."));
+    };
+    historySearch.addEventListener("input", drawHistory);
+    drawHistory();
+    wrap.append(h("div", { class: "row space page-heading" }, h("h2", {}, "سجل الطلبات"), sync),
+      sectionFold("البحث في الطلبات السابقة وإضافة طلب خارجي", appliedBox),
+      rows.length ? sectionFold("ملخص حالات الطلبات", h("div", { class: "grid g3 application-counts" }, counts.map(([s, n]) => h("div", { class: "card", style: "text-align:center;margin:0;padding:12px" }, h("div", { style: "font-size:26px;font-weight:700" }, n), h("div", { class: "hint" }, STATUS_AR[s]))))) : null,
+      !gm.connected ? h("p", { class: "hint" }, "اربط Gmail من الإعدادات لنتابع الردود تلقائياً كل نصف ساعة.") : null,
+      historyRows.length ? h("div", { class: "application-history" }, historySearch, history) : null,
+      !rows.length ? UI.empty("📨", "ما قدّمت على شيء بعد", "أول ما تقدّم، تلقى كل طلب وحالته هنا.", h("button", { class: "btn p", onclick: () => { location.hash = "#jobs"; } }, "شوف الوظائف")) : null);
+  }
+
+  function profileHeading(title) {
+    return h("header", { class: "page-heading" },
+      h("a", { class: "section-back", href: "#profile" }, "ملفي"),
+      h("h1", {}, title));
+  }
+
+  function viewProfile(section) {
+    if (section === "account" || section === "goal") return viewSettings(section);
+    const links = [
+      ["#cv", "file-user", "السيرة الذاتية", S.cv?.name || "أضف سيرتك وافحص توافقها"],
+      ["#profile/goal", "target", "هدفي الوظيفي", "المسارات والمسميات وأماكن العمل"],
+      ["#profile/account", "user", "بياناتي", "الاسم وبيانات التواصل والمؤهل"],
+    ];
+    $main.replaceChildren(h("section", { class: "focused-page" },
+      h("header", { class: "page-heading" }, h("h1", {}, "ملفي")),
+      links.map(([href, icon, title, subtitle]) => h("a", { class: "card section-link", href },
+        HA.icon(icon), h("span", {}, h("b", {}, title), h("span", { class: "hint" }, subtitle))))));
+  }
+
+  function sectionFold(title, content) {
+    return h("details", { class: "card section-fold" },
+      h("summary", {}, title), h("div", { class: "section-fold-body" }, content));
   }
 
   /* ---------- my CVs: every uploaded version, which applications used it ---------- */
@@ -1953,7 +2055,15 @@
 
   /* ---------- CV + ATS view ---------- */
   async function viewCv() {
-    const wrap = h("div"); $main.replaceChildren(wrap);
+    const wrap = h("section", { class: "focused-page" }, profileHeading("السيرة الذاتية"));
+    $main.replaceChildren(wrap);
+    if (!S.cv) {
+      wrap.append(h("div", { class: "card" }, cvDrop(async (file) => {
+        try { await ingestCv(file); viewCv(); }
+        catch (e) { UI.toast(e.message, 6000); }
+      })));
+      return;
+    }
     const kw = h("textarea", { placeholder: "الصق وصف وظيفة هنا لنقارن كلماتها المفتاحية بسيرتك…", style: "min-height:130px" }), out = h("div"), kwOut = h("div"), aiOut = h("div");
     const ats = HA.ats.analyze(S.cv.text, {});
     const drawAts = (r) => out.replaceChildren(UI.atsView(r));
@@ -1965,7 +2075,13 @@
     const ai = h("button", { class: "btn", onclick: async (e) => { await UI.busy(e.target, async () => { e.target.textContent = "المساعد يراجع…"; try { const r = await send({ type: "ai:reviewCv", cv: S.cv.text, issues: ats.cats.flatMap((c) => c.tips || []), missing: [], score: ats.total }); aiOut.replaceChildren(h("p", {}, r.summary), h("ul", { class: "tips" }, (r.fixes || []).map((x) => h("li", {}, h("b", {}, x.where + ": "), x.problem, h("br"), "← " + x.suggestion)))); } catch (er) { UI.toast(er.message, 6000); } }); } }, "✨ مراجعة المساعد الذكي");
     const eduCard = h("div", { class: "card" }, h("h2", {}, "مؤهلي ومستنداتي"), eduFields(true).el, h("h3", {}, "مستندات إضافية (شهادات، وثيقة تخرج…)"), await docsBlock());
     refreshName();
-    wrap.append(h("div", { class: "card" }, head, nameSlot, h("h3", {}, "فحص ATS"), out), await cvVersionsCard(() => viewCv()), await cvTailoredCard(() => viewCv()), eduCard, h("div", { class: "card" }, h("h2", {}, "طابق سيرتك مع وظيفة"), kw, h("div", { class: "row", style: "margin-top:8px" }, match, ai), kwOut, aiOut), h("div", { style: "display:none" }, replace));
+    wrap.append(
+      h("div", { class: "card cv-overview" }, head, nameSlot, h("h3", {}, "فحص ATS"), out),
+      sectionFold("نسخ السيرة", await cvVersionsCard(() => viewCv())),
+      sectionFold("السير المعدّلة", await cvTailoredCard(() => viewCv())),
+      sectionFold("المؤهل والمستندات", eduCard),
+      sectionFold("مطابقة وصف وظيفة", h("div", {}, kw, h("div", { class: "row", style: "margin-top:8px" }, match, ai), kwOut, aiOut)),
+      h("div", { hidden: true }, replace));
   }
 
   /* ---------- settings view ---------- */
@@ -2235,7 +2351,12 @@
   const SET_SECS = [["account", "حسابي وسيرتي", "👤"], ["goal", "هدفي الوظيفي", "🎯"], ["sites", "المواقع والتقديم", "🌐"], ["notify", "الإشعارات", "🔔"], ["look", "المظهر واللغة", "🎨"], ["data", "البيانات والنسخ", "💾"], ["adv", "متقدم", "⚙"]];
   function settingsLayout(wrap, C) {
     const [me, goal, sites, gmail, answers, prefs, order, req, review, extc, mail, ai, agent, data, upd] = C;
-    const adv = [answers, order, req, review, extc, mail, ai, agent, upd];
+    const adv = [
+      ["التقديم", [["إجاباتي الجاهزة", answers], ["ترتيب الأتمتة", order], ["فحص السيرة قبل التقديم", req],
+        ["مراجعة قبل الإرسال", review], ["مواقع الشركات", extc]]],
+      ["الرسائل والذكاء الاصطناعي", [["رسالة التقديم بالإيميل", mail], ["إعدادات الذكاء الاصطناعي", ai], ["الوكيل الذكي", agent]]],
+      ["الإضافة", [["تحديث الإضافة", upd]]],
+    ];
     const body = {
       account: [me, h("div", { class: "card set-link" }, h("div", {}, h("b", {}, "سيرتي الذاتية"), h("div", { class: "hint" }, "ارفع سيرتك أو حدّثها، وشوف فحص ATS.")), h("button", { class: "btn", type: "button", onclick: () => nav("cv") }, "افتح السيرة ←"))],
       goal: [goal],
@@ -2245,7 +2366,9 @@
         h("div", { class: "set-row" }, h("div", {}, h("b", {}, "المظهر"), h("div", { class: "hint" }, "تلقائي يتبع إعداد جهازك.")), UI.themeSeg()),
         h("div", { class: "set-row" }, h("div", {}, h("b", {}, "جولة «كيف يشتغل»"), h("div", { class: "hint" }, "أربع بطاقات قصيرة تعرّفك على البرنامج.")), h("button", { class: "btn", type: "button", id: "tourAgain", onclick: () => { nav("jobs"); setTimeout(() => tour(true), 300); } }, "شغّل الجولة")))],
       data: [data],
-      adv: [h("p", { class: "hint set-note" }, `${adv.length} أقسام نادراً ما تحتاجها — الافتراضي فيها مناسب لأغلب الناس.`), ...adv],
+      adv: [...adv.map(([label, sections]) => h("section", { class: "settings-group" },
+        h("h3", {}, label), sections.map(([title, card]) => sectionFold(title, card)))),
+        h("a", { class: "btn", href: "#dev" }, "🐞 التشخيص المباشر")],
     };
     const want = location.hash.split("/")[1], first = SET_SECS.some(([k]) => k === want) ? want : "account";
     const panes = {}, menu = h("nav", { class: "set-menu", "aria-label": "أقسام الإعدادات" });
@@ -2256,11 +2379,13 @@
       history.replaceState(null, "", "#settings/" + k); window.scrollTo(0, 0);
     };
     for (const [k, label, ic] of SET_SECS) {
-      menu.append(h("button", { type: "button", "data-sec": k, onclick: () => show(k) }, h("span", { "aria-hidden": "true" }, ic), label, k === "adv" ? h("small", {}, String(adv.length)) : null));
+      menu.append(h("button", { type: "button", "data-sec": k, onclick: () => show(k) }, h("span", { "aria-hidden": "true" }, ic), label));
       panes[k] = h("section", { class: "set-pane", "aria-label": label }, ...body[k]);
     }
     const safe = h("div", { class: "set-safe", role: "note" }, "🛡 ما يكتب كلمات مرور أو رموز تحقق أو أرقام هوية أبداً، وفي LinkedIn أنت تضغط زر الإرسال بنفسك.");
-    wrap.append(h("h1", { class: "set-h" }, "الإعدادات"), safe, h("div", { class: "set-wrap" }, menu, h("div", { class: "set-body" }, ...Object.values(panes))));
+    wrap.append(h("header", { class: "row space page-heading" }, h("h1", {}, "الإعدادات"),
+      h("a", { class: "section-back", href: "#jobs" }, "العودة إلى الوظائف")),
+      safe, h("div", { class: "set-wrap" }, menu, h("div", { class: "set-body" }, ...Object.values(panes))));
     show(first);
   }
   /* searching reads each site in ONE background tab (no windows, no focus); this shows the pages instead, with the green bar and the live card */
@@ -2288,8 +2413,14 @@
     paint();
     return h("div", { class: "card" }, h("h2", {}, "الإشعارات"), box);
   }
-  async function viewSettings() {
-    const wrap = h("div"); $main.replaceChildren(wrap);
+  async function viewSettings(profileSection) {
+    const wrap = h("section", { class: profileSection ? "focused-page" : "settings-page" });
+    $main.replaceChildren(wrap);
+    if (profileSection === "goal") {
+      wrap.append(profileHeading("هدفي الوظيفي"), h("div", { class: "card" },
+        goalsEditor(() => send({ type: "rescore" }).catch(() => {}))));
+      return;
+    }
     const p = S.profile || (S.profile = {}), NI = {}, nameHint = pairHint(() => p, async (fl) => { Object.assign(p, fl); await HA.store.set("profile", p); for (const k in fl) if (NI[k]) NI[k].value = fl[k]; UI.toast("تم تحديث الاسم وحفظه"); }), PH = { firstName: "مثال: إبراهيم، عبدالله", lastName: "مثال: العسيري، الزهراني", firstNameEn: "Example: Ibrahim, Abdullah", lastNameEn: "Example: Alasiri, Alzahrani", email: "اختياري", phone: "اختياري" }, inp = (k, type = "text") => { const i = h("input", { type, value: p[k] || "", placeholder: PH[k] || "", dir: type === "email" || type === "tel" || /En$/.test(k) ? "ltr" : "auto" }); i.addEventListener("change", async () => {
       const v = i.value.trim();
       if (/^(firstName|lastName)$/.test(k) && !HA.names.arabicOnly(v)) { i.value = p[k] || ""; return UI.toast("الاسم العربي لازم يكون بحروف عربية.", 5000); }
@@ -2299,9 +2430,13 @@
     }); NI[k] = i; return i; };
     const citySel = h("select", { id: "cityS" }, h("option", { value: "" }, "— اختر مدينتك —"), HA.CITIES.map((c) => h("option", { value: c[1], selected: p.city === c[1] }, c[0])));
     citySel.addEventListener("change", async () => { p.city = citySel.value; await HA.store.set("profile", p); UI.toast((await addCityToGoals(p.city)) ? "حفظنا مدينتك وأضفناها لأماكن التقديم" : "تم الحفظ"); });
+    const me = h("div", { class: "card" }, h("h2", {}, "بياناتي"), photoBlock(), h("div", { class: "grid g2" }, UI.field("الاسم الأول (عربي)", inp("firstName")), UI.field("الاسم الأخير (عربي)", inp("lastName")), UI.field("First name (English)", inp("firstNameEn")), UI.field("Last name (English)", inp("lastNameEn"))), nameHint.el, h("div", { class: "grid g2" }, UI.field("الإيميل (يفضّل إضافته)", inp("email", "email"), "إضافة الإيميل تمكّن الإضافة من إرسال الرسائل مباشرة لمديري ومسؤولي التوظيف."), UI.field("الجوال (اختياري)", inp("phone", "tel")), UI.field("مدينتك (تُضاف لأماكن التقديم)", citySel)), eduFields(true).el);
+    if (profileSection === "account") {
+      wrap.append(profileHeading("بياناتي"), me);
+      return;
+    }
     const log = await HA.store.get("log", []);
-    const C = [
-      h("div", { class: "card" }, h("h2", {}, "بياناتي"), photoBlock(), h("div", { class: "grid g2" }, UI.field("الاسم الأول (عربي)", inp("firstName")), UI.field("الاسم الأخير (عربي)", inp("lastName")), UI.field("First name (English)", inp("firstNameEn")), UI.field("Last name (English)", inp("lastNameEn"))), nameHint.el, h("div", { class: "grid g2" }, UI.field("الإيميل (يفضّل إضافته)", inp("email", "email"), "إضافة الإيميل تمكّن الإضافة من إرسال الرسائل مباشرة لمديري ومسؤولي التوظيف."), UI.field("الجوال (اختياري)", inp("phone", "tel")), UI.field("مدينتك (تُضاف لأماكن التقديم)", citySel)), eduFields(true).el),
+    const C = [me,
       h("div", { class: "card" }, h("h2", {}, "هدفي الوظيفي"), goalsEditor(() => send({ type: "rescore" }).catch(() => {}))),
       h("div", { class: "card" }, h("h2", {}, "المنصات"), platformsBlock()),
       h("div", { class: "card" }, h("h2", {}, "Gmail"), gmailBlock()),
