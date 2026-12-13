@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>التشخيص — مساعد التوظيف</title>
+  <link rel="stylesheet" href="../fonts/fonts.css" />
+  <link rel="icon" href="../icons/icon32.png" />
+  <link rel="stylesheet" href="../app/app.css" />
+</head>
+<body>
+  <!-- Live Debug lives on its own page, apart from the program -->
+  <header class="top" id="top">
+    <div class="brand"><img src="../icons/icon48.png" alt="" width="30" height="30" /><span>التشخيص المباشر</span></div>
+    <div class="tools"><a class="btn sm" id="dbgBack" href="../app/index.html#jobs">↩ رجوع للبرنامج</a></div>
+  </header>
+  <div class="shell solo" id="shell">
+    <main id="main" class="wrap"></main>
+  </div>
+  <div id="modal-root"></div>
+  <div id="toast" role="status" aria-live="polite"></div>
+
+  <script src="../lib/util.js"></script>
+  <script src="../lib/devlog.js"></script>
+  <script src="../lib/notify.js"></script>
+  <script src="../app/icons.js"></script>
+  <script src="../app/ui.js"></script>
+  <script src="../app/devui.js"></script>
+  <script src="debug.js"></script>
+</body>
+</html>
