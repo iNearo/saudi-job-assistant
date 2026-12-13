@@ -25,8 +25,8 @@
   const h = UI.h;
   /* replaceChildren/append stringify arrays ("[object HTMLDivElement]"): accept nested arrays and skip null/false like h() does */
   for (const m of ["replaceChildren", "append", "prepend"]) { const orig = Element.prototype[m]; Element.prototype[m] = function (...k) { return orig.apply(this, k.flat(9).filter((x) => x != null && x !== false)); }; }
-  /* the version that is REALLY running, in the corner of every page (dashboard + toolbar popup) from the first moment */
-  { const put = () => { if (document.getElementById("verBadge")) return; let v = ""; try { v = HA.ext.runtime.getManifest().version; } catch { /* */ } if (!v) return; document.body.append(h("div", { id: "verBadge", dir: "ltr", title: "رقم إصدار الإضافة المشغّل الحين" }, "v" + v)); };
+  /* the version that is REALLY running, from the first moment: a quiet label in the top bar (dashboard) or at the foot of the page (toolbar popup) — in the flow, never over the content */
+  { const put = () => { if (document.getElementById("verBadge")) return; let v = ""; try { v = HA.ext.runtime.getManifest().version; } catch { /* */ } if (!v) return; const el = h("div", { id: "verBadge", dir: "ltr", title: "رقم إصدار الإضافة المشغّل الحين" }, "v" + v), tools = document.getElementById("tools"); tools ? tools.prepend(el) : document.body.append(el); };
     if (document.body) put(); else document.addEventListener("DOMContentLoaded", put); }
   UI.toast = (t, ms = 3200) => { const el = document.getElementById("toast"); el.replaceChildren(...(HA.icon?.split(String(t)) || [String(t)])); el.classList.add("show"); clearTimeout(UI._t); UI._t = setTimeout(() => el.classList.remove("show"), ms); };
   UI.send = async (m) => { const r = await HA.ext.runtime.sendMessage(m); if (!r) throw new Error("الإضافة ما ردّت. أعد تحميلها."); if (!r.ok) throw new Error(r.error || "خطأ غير معروف"); return r; };
@@ -34,6 +34,22 @@
     const kids = [...btn.childNodes]; btn.disabled = true; btn.classList.add("is-busy"); btn.prepend(HA.icon ? HA.icon("loader-circle", "spin") : "");
     try { return await fn(); } finally { btn.disabled = false; btn.classList.remove("is-busy"); btn.replaceChildren(...kids); }
   };
+  /* AutoAnimate-style motion without a library: new children of a watched container fade / slide in, and an opened <details> unfolds.
+     A full redraw (many children at once) is left still so the page doesn't flicker. Off when the person asked for reduced motion. */
+  const calm = () => { try { return matchMedia("(prefers-reduced-motion: reduce)").matches; } catch { return true; } };
+  const enter = (el) => { if (calm() || !el.animate) return; el.animate([{ opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }], { duration: 220, easing: "cubic-bezier(.2,.8,.2,1)" }); };
+  UI.autoAnimate = (parent, { max = 3 } = {}) => {
+    if (!parent || parent._aa) return parent; parent._aa = true;
+    new MutationObserver((recs) => {
+      const added = recs.flatMap((r) => [...r.addedNodes]).filter((n) => n.nodeType === 1 && n.parentNode === parent), removed = recs.flatMap((r) => [...r.removedNodes]).filter((n) => n.nodeType === 1);
+      if (!added.length || added.length > max) return;
+      const had = new Set(removed.map((n) => n.id).filter(Boolean));          // the same block drawn again (same id) stays still: only what is really new moves
+      added.forEach((n) => { if (n.id ? !had.has(n.id) : added.length > removed.length) enter(n); });
+    }).observe(parent, { childList: true });
+    return parent;
+  };
+  UI.enter = enter;
+  document.addEventListener("toggle", (e) => { const d = e.target; if (d.tagName === "DETAILS" && d.open) [...d.children].filter((c) => c.tagName !== "SUMMARY").forEach(enter); }, true);
   /* icons for elements written in the page HTML (nav): <button data-icon="search"> */
   const iconizeStatic = () => document.querySelectorAll("[data-icon]").forEach((el) => { if (HA.icon && !el.querySelector(":scope > svg.ic")) el.prepend(HA.icon(el.dataset.icon)); });
   document.readyState === "loading" ? document.addEventListener("DOMContentLoaded", iconizeStatic) : iconizeStatic();
@@ -42,7 +58,7 @@
   const THEME_AR = { auto: ["◐", "المظهر: تلقائي (حسب الجهاز)"], light: ["☀", "المظهر: فاتح"], dark: ["☾", "المظهر: داكن"] };
   UI.themeButton = () => {
     const b = h("button", { type: "button", class: "ib", id: "themeBtn" });
-    const paint = (m) => { const [i, t] = THEME_AR[m] || THEME_AR.auto; b.textContent = i; b.title = t + " — اضغط للتغيير"; b.setAttribute("aria-label", t); };
+    const paint = (m) => { const [i, t] = THEME_AR[m] || THEME_AR.auto; b.replaceChildren(...(HA.icon?.split(i) || [i])); b.title = t + " — اضغط للتغيير"; b.setAttribute("aria-label", t); };
     HA.theme.mode().then(paint).catch(() => paint("auto"));
     b.addEventListener("click", async () => { const m = await HA.theme.mode(), nx = HA.theme.MODES[(HA.theme.MODES.indexOf(m) + 1) % 3]; await HA.theme.set(nx); HA.theme.apply(nx); paint(nx); UI.toast(THEME_AR[nx][1]); });
     try { HA.ext.storage.onChanged.addListener((c, area) => { if (area === "local" && c.settings) paint(HA.theme.of(c.settings.newValue)); }); } catch { /* */ }

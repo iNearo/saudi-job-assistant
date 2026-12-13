@@ -245,8 +245,9 @@ input.inl{width:230px;min-height:38px;padding:5px 12px;border-radius:99px;font-s
 .dv-r.k-pause{background:color-mix(in srgb,var(--gold) 22%,transparent);font-weight:600}
 
 /* the running version, always in the bottom-left corner (app/ui.js) */
-#verBadge{position:fixed;left:10px;bottom:10px;z-index:9999;padding:3px 10px;border-radius:99px;background:var(--brand);color:var(--brand-ink);font:600 12px/1.6 ui-monospace,Consolas,monospace;box-shadow:var(--shadow);opacity:.92;pointer-events:none}
-body.pop #verBadge{left:6px;bottom:6px;font-size:11px;padding:1px 8px}
+#verBadge{display:inline-flex;align-items:center;padding:2px 8px;border-radius:99px;border:1px solid var(--line);color:var(--mute);font:600 11.5px/1.6 ui-monospace,Consolas,monospace;white-space:nowrap}
+body.pop #verBadge{display:block;width:max-content;margin:10px auto 4px}
+@media (max-width:640px){#tools #verBadge{display:none}}
 .dv-r.k-test{background:color-mix(in srgb,var(--brand-soft) 70%,transparent)}
 .dv-r.k-heal{background:color-mix(in srgb,var(--info-bg) 60%,transparent)}
 #devView .grid.g2 .dv-dry{margin-bottom:0}#devView .grid.g2{margin-bottom:16px}
@@ -472,3 +473,31 @@ input[type=checkbox][role=switch]:checked::before,.set-row>input[type=checkbox]:
 input[type=checkbox][role=switch]:focus-visible,.set-row>input[type=checkbox]:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
 input[type=checkbox][role=switch]:disabled{opacity:.5;cursor:not-allowed}
 .set-row{transition:background var(--t-fast)}
+/* ===== guided status (dashboard): one chip + one sentence + one next action. idle = جاهز, active = يشتغل, warn = ينتظرك, done = خلص اليوم ===== */
+.nav button[hidden]{display:none}
+.status-box{display:grid;gap:6px;padding:12px 14px;border-radius:var(--r-sm,12px);border:1px solid var(--line);background:var(--field)}
+.status-box p{margin:0;font-size:13.5px;color:var(--ink2);line-height:1.6}
+.status-box.st-active{border-color:color-mix(in srgb,var(--info) 35%,var(--line));background:color-mix(in srgb,var(--info-bg) 55%,var(--card))}
+.status-box.st-warn{border-color:color-mix(in srgb,var(--maybe) 35%,var(--line));background:color-mix(in srgb,var(--maybe-bg) 60%,var(--card))}
+.status-box.st-done{border-color:color-mix(in srgb,var(--good) 30%,var(--line));background:color-mix(in srgb,var(--good-bg) 55%,var(--card))}
+.status-box.changed{animation:st-in .32s var(--ease,ease-out)}
+@keyframes st-in{from{opacity:.2;transform:translateY(4px)}to{opacity:1;transform:none}}
+.status-chip{display:inline-flex;align-items:center;gap:7px;width:max-content;padding:3px 11px 3px 12px;border-radius:99px;font-size:12.5px;font-weight:700;background:var(--line);color:var(--ink2)}
+.status-chip i{width:8px;height:8px;border-radius:50%;background:currentColor;flex:none}
+.status-chip.idle{background:var(--brand-soft);color:var(--brand)}
+.status-chip.active{background:var(--info-bg);color:var(--info)}
+.status-chip.active i{animation:st-pulse 1.4s ease-in-out infinite}
+.status-chip.warn{background:var(--maybe-bg);color:var(--maybe)}
+.status-chip.done{background:var(--good-bg);color:var(--good)}
+@keyframes st-pulse{0%,100%{box-shadow:0 0 0 0 color-mix(in srgb,currentColor 45%,transparent)}50%{box-shadow:0 0 0 5px transparent}}
+/* secondary actions stay one tap away, folded */
+.more-fold{border-top:1px solid var(--line);margin-top:2px;padding-top:6px}
+.more-fold>summary{cursor:pointer;list-style:none;font-size:13px;font-weight:600;color:var(--mute);padding:6px 2px;display:flex;align-items:center;gap:6px;border-radius:8px}
+.more-fold>summary::-webkit-details-marker{display:none}
+.more-fold>summary::after{content:"";width:7px;height:7px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg);margin-inline-start:auto;transition:transform var(--t-fast,.15s)}
+.more-fold[open]>summary::after{transform:rotate(-135deg)}
+.more-fold>summary:hover{color:var(--ink)}
+.more-fold>summary:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+.more-body{display:grid;gap:8px;padding-top:6px}
+.more-body .hint{margin:-4px 0 2px}
+@media (prefers-reduced-motion:reduce){.status-chip.active i,.status-box.changed{animation:none}}
