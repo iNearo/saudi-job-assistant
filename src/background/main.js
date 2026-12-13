@@ -570,8 +570,8 @@
       HA.devlog.auto("info", `[PERF] storage ${when}: ${Math.round(sz.reduce((n, [, b]) => n + b, 0) / 1024)} KB in ${sz.length} keys — ${sz.slice(0, 6).map(([k, b]) => `${k} ${Math.round(b / 1024)} KB`).join(", ")}`, { did: Object.fromEntries(sz.slice(0, 15)) }); } catch { /* */ }
   }
   setTimeout(() => perfStorage("at start"), 8000);
-  async function startApply({ ids, dryRun: dry0, tabId, assist, tailor, agentFirst }) {
-    const test = await HA.devlog.testOn(), dryRun = !!dry0 || test;     // «Stop Before Final Submit» belongs to Live Debug: test runs always stop; normal runs keep their own stops (LinkedIn, review panel, e-mail review)
+  async function startApply({ ids, dryRun: dry0, tabId, assist, tailor, agentFirst, devRun }) {
+    const test = !!devRun, dryRun = !!dry0 || test;                      // `devRun`: started from the diagnostics page — skips the filters and always stops before the final submit; normal runs keep their own stops (LinkedIn switched to manual, review panel, e-mail review)
     const tlog = (id, what) => HA.devlog.test(`filter skipped — a normal run would reject it: ${what}`, jobs[id]);
     const [p, cv, goals, apps, jobs] = [await HA.store.get("profile", null), await HA.store.get("cvFile", null), await getGoals(), await HA.store.get("apps", {}), await HA.store.get("jobs", {})];
     try { HA.auto?.note?.(cv ? `📄 السيرة اللي بتنرسل: «${cv.name || "بدون اسم"}»${(tailor ? " — وبنعدّل نسخة لكل وظيفة" : " — بدون تعديل")}` : "⚠ ما فيه ملف سيرة محفوظ — التقديم بيكون بدون سيرة مرفقة. ارفع سيرتك أول."); } catch { /* */ }
@@ -595,7 +595,7 @@
     if (!queue.length) throw new Error("التقديم معطّل للمنصات اللي اخترت منها الوظائف — فعّله من اللوحة اليمنى.");
     const cap = (await HA.applySettings()).dailyCap;
     if (applying && (await HA.store.get("applyState", null))?.running) throw new Error("فيه تقديم شغّال الحين — أوقفه أولاً أو انتظر ينتهي.");
-    await HA.store.set("applyState", { running: true, queue, idx: 0, warns, dryRun: !!dryRun, assist: !!assist, tailor: !!tailor, agentFirst: !!agentFirst, tabId: tabId || null, results: {}, blocked: [], waits: {}, lanes: {}, startedAt: Date.now(), msg: gateSkipped ? `نبدأ… (استبعدنا ${gateSkipped} لأنها ما تطابق هدفك/مكانك)` : "نبدأ…", cap, gateSkipped });
+    await HA.store.set("applyState", { running: true, devRun: test, queue, idx: 0, warns, dryRun: !!dryRun, assist: !!assist, tailor: !!tailor, agentFirst: !!agentFirst, tabId: tabId || null, results: {}, blocked: [], waits: {}, lanes: {}, startedAt: Date.now(), msg: gateSkipped ? `نبدأ… (استبعدنا ${gateSkipped} لأنها ما تطابق هدفك/مكانك)` : "نبدأ…", cap, gateSkipped });
     HA.devlog.auto("info", `apply run started: ${queue.length} jobs${dryRun ? " (Dry-Run: stops before every final submit)" : " (LIVE: real submissions)"}`, { sees: { queue: queue.slice(0, 40).map((id) => `${jobs[id]?.title || id} — ${jobs[id]?.source || ""}`), skippedByGate: gateSkipped, warnings: Object.keys(warns).length } });
     if (!dryRun) HA.devlog.safety("warn", "Dry-Run is OFF — this run submits applications for real", {});
     if (test) HA.devlog.test(`test run of ${queue.length} jobs: daily / hourly limits and the pause between jobs are not applied; every job stops before its final submit`);
@@ -613,7 +613,7 @@
       per[key] = (per[key] || 0) + 1; ids.push(j.id);
     }
     if (!ids.length) throw new Error("ما فيه وظائف محفوظة تنفع للاختبار — اضغط «بحث فقط» أول.");
-    await startApply({ ids, dryRun: true });
+    await startApply({ ids, dryRun: true, devRun: true });
     HA.devlog.test(`site test run: ${ids.length} jobs, up to ${HA.plan.SITE_MAX} per site — every one stops before its final submit`);
     return { count: ids.length, sites: Object.fromEntries(Object.entries(per).map(([k, n]) => [k === "gmail" ? "Gmail" : k === "other" ? "مواقع الشركات" : PNAME[k] || k, n])) };
   }

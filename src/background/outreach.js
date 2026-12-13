@@ -146,7 +146,7 @@
      perCompany: at most N people from the same company in this batch.  ackGeneric: the person knowingly sends the same text to everyone. */
   async function start({ channel, ids, msg, mode: wantMode, perCompany, ackGeneric }) {
     if (!CHANNELS.includes(channel)) throw new Error("قناة غير معروفة");
-    /* LinkedIn messages always wait for the person; a Live Debug test run sends nothing by itself either */
+    /* a run started from the diagnostics page sends nothing by itself; otherwise the person's chosen mode («تلقائي» / «يدوي») decides */
     if (await HA.devlog?.testOn?.() && wantMode !== "review") { wantMode = "review"; HA.devlog.safety("pause", `${HA.devlog.PAUSE_MSG} (${channel === "li" ? "LinkedIn messages" : "recruiter e-mails"} go to review, not sent)`, {}); }
     const [{ profile, goals, settings, file, gm }, all, cur] = [await context(), await recs(), await getSt(channel)];
     if (cur?.running) throw new Error(`فيه مراسلة ${channel === "li" ? "LinkedIn" : "إيميل"} شغّالة — أوقفها أولاً.`);

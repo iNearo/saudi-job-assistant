@@ -763,7 +763,6 @@ h2{font-family:var(--display);font-weight:800}
 .rpill{display:inline-flex;align-items:center;gap:7px;background:var(--card);border:1px solid var(--band-line);border-radius:var(--pill);padding:5px 13px;font-size:13px;font-weight:600}
 .rdot{width:8px;height:8px;border-radius:50%;background:var(--good);flex:none}.rdot.warn{background:var(--maybe)}.rdot.bad{background:var(--weak)}
 .last-search{margin:0 6px 12px}
-.hero-band .dbg-badge{margin:0 0 10px}
 /* Airbnb-style pill search */
 .jobs-toolbar{border-radius:var(--r);padding:10px 14px}
 .jobs-toolbar-search input[type=search]{border-radius:var(--pill);background:var(--card);border:1px solid var(--line2);padding-inline:20px;min-height:48px;box-shadow:0 3px 12px rgba(0,0,0,.05)}
