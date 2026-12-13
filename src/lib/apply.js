@@ -15,10 +15,124 @@
 
   const waitFor = async (fn, ms = 8000, step = 250) => { const t0 = Date.now(); for (;;) { let v; try { v = fn(); } catch { v = null; } if (v) return v; if (Date.now() - t0 > ms) return null; await HA.sleep(step); } };
   const BTN = "button, a[role=button], [role=button], a.btn, a[class*=btn], a[class*=button], a[href*=\"openSDUIApplyFlow\"], input[type=submit], input[type=button]";
-  const findBtn = (root, re, opts = {}) => deepAll(BTN, root).filter((e) => vis(e) && !e.disabled && e.getAttribute("aria-disabled") !== "true")
-    .find((e) => re.test(`${T(e)} ${e.getAttribute("aria-label") || ""} ${e.value || ""}`) && !(opts.not && opts.not.test(`${T(e)} ${e.getAttribute("aria-label") || ""}`)));
+  /* ---- which button to press: every visible candidate is scored, never just «the first one in the page» ----
+     Signals: its own words (bilingual, short text beats a whole card that happens to contain «Apply»), the aria-label / value / title,
+     a real <button> / type=submit, a «primary» look, where it sits (a page's nav / header / footer is not the form), and whether it is
+     really on top (not covered by a pop-up or cookie banner). A sign-in / sign-up / «Continue with Google» control is never a form step.
+     The choice and its reasons go to Live Debug (kind «click»): findBtn.why(el), and findBtn.miss for «nothing safe to press». */
+  const LBL = (e) => `${T(e)} ${e.getAttribute?.("aria-label") || ""} ${e.value || ""} ${e.getAttribute?.("title") || ""}`.replace(/\s+/g, " ").trim();
+  const NOT_A_STEP = /\b(sign ?in|log ?in|sign ?up|register|create (an |your )?account)\b|continue with (google|linkedin|apple|facebook|microsoft)|تسجيل الدخول|تسجيل دخول|انشاء حساب|إنشاء حساب|حساب جديد/i;
+  const covered = (e) => {
+    try {
+      const r = e.getBoundingClientRect(); if (!r.width || !r.height) return false;
+      const x = r.left + r.width / 2, y = r.top + r.height / 2, w = e.ownerDocument.defaultView;
+      if (y < 0 || x < 0 || y > w.innerHeight || x > w.innerWidth) return false;          // off-screen: we scroll to it before pressing
+      const rt = e.getRootNode(), top = (rt.elementFromPoint ? rt : e.ownerDocument).elementFromPoint(x, y);
+      if (!top || top === e || e.contains(top) || top.contains(e) || /^ha-/.test(top.id || "") || top.closest?.("[id^='ha-']")) return false;
+      return T(top.closest("[role=dialog], dialog, [aria-modal=true], [class*=modal i], [class*=cookie i], [class*=overlay i], [id*=cookie i]") || top).slice(0, 60) || top.tagName.toLowerCase();
+    } catch { return false; }
+  };
+  function scoreBtn(e, re, root) {
+    const t = T(e), aria = e.getAttribute("aria-label") || "", lbl = LBL(e), why = [];
+    let s = 0;
+    if (re.test(t)) { s += t.length <= 30 ? 4 : t.length <= 60 ? 2 : 0; why.push(`text «${t.slice(0, 30)}»`); }
+    if (aria && re.test(aria)) { s += 3; why.push(`aria-label «${aria.slice(0, 30)}»`); }
+    if (e.value && re.test(e.value)) { s += 2; why.push("value"); }
+    if (!s) { s = 1; why.push("words spread over the label"); }
+    if (e.tagName === "BUTTON" || /^(submit|button)$/.test(e.type || "")) { s += 1; why.push(e.type === "submit" ? "type=submit" : "<button>"); }
+    else if (e.getAttribute("role") === "button") { s += 0.5; why.push("role=button"); }
+    if (/primary|cta|main|submit/i.test(`${e.className?.baseVal ?? e.className ?? ""} ${e.getAttribute("data-testid") || ""}`)) { s += 1; why.push("primary"); }
+    if (root !== document && root.contains?.(e)) { s += 1; why.push("inside the form"); }
+    if (knownHere(e)) { s += 2; why.push("worked on this site before"); }
+    if (e.closest("nav, header, footer, [role=navigation], [role=banner], [role=contentinfo]")) { s -= 3; why.push("in the page's nav/header/footer"); }
+    if (t.length > 60) { s -= 2; why.push("long text (a whole card?)"); }
+    const cov = covered(e); if (cov) { s -= 4; why.push(`covered by «${String(cov).slice(0, 40)}»`); }
+    return { s, why, cov };
+  }
+  const findBtn = (root, re, opts = {}) => {
+    const all = deepAll(BTN, root), cand = [], off = [];
+    for (const e of all) {
+      const lbl = LBL(e);
+      if (!re.test(lbl) || (opts.not && opts.not.test(lbl))) continue;
+      if (!vis(e)) { off.push(`«${lbl.slice(0, 24)}» hidden`); continue; }
+      if (e.disabled || e.getAttribute("aria-disabled") === "true") { off.push(`«${lbl.slice(0, 24)}» disabled`); continue; }
+      if (NOT_A_STEP.test(lbl) && !NOT_A_STEP.test(re.source)) { off.push(`«${lbl.slice(0, 24)}» is a sign-in / sign-up control`); continue; }
+      cand.push({ e, lbl, ...scoreBtn(e, re, root) });
+    }
+    cand.sort((a, b) => b.s - a.s);
+    const best = cand[0];
+    if (!best || best.s <= 0) { findBtn.miss = { want: re.source.slice(0, 80), seen: all.filter(vis).map((e) => LBL(e).slice(0, 24)).filter(Boolean).slice(0, 12), off: off.slice(0, 6), low: cand.slice(0, 3).map((c) => `«${c.lbl.slice(0, 24)}» ${c.why.join(", ")}`) }; return null; }
+    WHY.set(best.e, { label: best.lbl.slice(0, 50), score: best.s, why: best.why, rivals: cand.slice(1, 4).map((c) => `«${c.lbl.slice(0, 24)}» ${c.s}`), off: off.slice(0, 4), cov: best.cov });
+    return best.e;
+  };
+  const WHY = new WeakMap();
+  findBtn.why = (e) => WHY.get(e) || null;
+  /* Live Debug: what we pressed and why / why nothing could be pressed */
+  const logPick = (e, purpose = "press") => { const w = WHY.get(e); DL?.push({ src: "APPLY", kind: "click", msg: `[CLICK] ${purpose}: «${(w?.label || LBL(e)).slice(0, 40)}»${w ? ` — score ${w.score}: ${w.why.join(", ")}${w.rivals.length ? ` — other candidates: ${w.rivals.join(" | ")}` : ""}` : ""}`, url: location.href, sees: w ? { off: w.off } : null }); };
+  const logMiss = (purpose, job) => { const m = findBtn.miss; DL?.push({ src: "APPLY", kind: "click", msg: `[CLICK] ${purpose}: no safe button to press${m ? ` (looked for /${m.want}/)` : ""}`, job: job || "", url: location.href, sees: m ? { buttonsOnPage: m.seen, rejected: m.off, weak: m.low } : null }); };
+  /* a «Next / Continue» that really ends the application: in a stop-before-submit run it is treated as the final button */
+  const FINALISH = /\b(submit|send|finish|complete|confirm|apply now|finalize)\b|إرسال|ارسال|تقديم الطلب|اعتماد|إنهاء|انهاء|إتمام|اتمام|تأكيد التقديم|قدّم الآن|قدم الان/i;
+
+  /* ---- «Self-Debug Auto-Heal» as an engineer: a step that fails is not given up on at once. It works like a developer would:
+     Detected (what went wrong) → Diagnosed (the evidence on the page) → Tried fixes one at a time, each one VERIFIED → Resolved, or Escalated to the person.
+     Each fix and its result shows in the live card («🛠») and in Live Debug (Self-Debug filter). What worked on a site (the label of its Next / Apply
+     button) is remembered for the next job on the same site (healMemo). It never touches sign-in, captcha, consent / terms or a final submit —
+     those stay with the person, and a stop-before-submit run still stops there. Settings → Live Debug → «Self-Debug Auto-Heal» switches it off. ---- */
+  let MEMO = {};
+  const host0 = () => location.hostname.replace(/^www\./, "");
+  const loadMemo = async () => { try { MEMO = (await HA.store.get("healMemo", {})) || {}; } catch { MEMO = {}; } };
+  const knownHere = (e) => { const m = MEMO[host0()]; if (!m) return false; const l = LBL(e).slice(0, 60); return !!l && (m.next === l || m.apply === l); };
+  function remember(purpose, el) {
+    const h = host0(), l = LBL(el).slice(0, 60); if (!l || MEMO[h]?.[purpose] === l) return;
+    (MEMO[h] ||= {})[purpose] = l;
+    HA.store.patch("healMemo", (x) => { x[h] = { ...(x[h] || {}), [purpose]: l, at: Date.now() }; const ks = Object.keys(x); if (ks.length > 200) delete x[ks.sort((a, b) => (x[a].at || 0) - (x[b].at || 0))[0]]; return x; }, {}).catch(() => {});
+  }
+  /* pop-ups in the way (cookie bar, newsletter, «download our app»): only their own close / not-now / reject button — never «accept / agree»,
+     never the box the form itself lives in (on LinkedIn that «Dismiss» would throw the application away) */
+  const CLOSE_RE = /^(close|dismiss|×|✕|✖|x|not now|no,? thanks|maybe later|later|skip|reject all|reject|decline|decline all|continue without accepting|إغلاق|اغلاق|لاحقا|لاحقاً|ليس الآن|تخطي|تخطّي|رفض|رفض الكل)$/i;
+  function closeOverlays(keep) {
+    let n = 0;
+    const boxes = deepAll("[role=dialog], dialog[open], [aria-modal=true], [class*=cookie i], [id*=cookie i], [class*=consent i], [id*=consent i], [class*=popup i], [class*=newsletter i], [class*=banner i][class*=fixed i]")
+      .filter((b) => vis(b) && !(keep && (b.contains(keep) || keep.contains?.(b))) && !b.querySelector("input:not([type=hidden]):not([type=checkbox]), select, textarea"));
+    for (const b of boxes) {
+      const x = deepAll(BTN + ", [aria-label]", b).find((e) => vis(e) && !e.disabled && CLOSE_RE.test(LBL(e).trim()));
+      if (x) { try { x.click(); n++; } catch { /* */ } }
+    }
+    return n;
+  }
+  const errorsIn = (root) => [...deepAll('[role=alert], [aria-invalid=true], .artdeco-inline-feedback--error, [class*="error" i], [class*="invalid" i]', root)].filter(vis).map((e) => T(e) || e.getAttribute("aria-label") || e.name || "").filter(Boolean).slice(0, 4);
+  /* fixes: [[Arabic for the card, English for the log, async fn → false when it does not apply here]]; verify → a truthy result when it worked */
+  async function engineer(problem, step, o, evidence, fixes, verify) {
+    if ((await HA.devlog?.healOn?.()) === false) return null;
+    const tried = [];
+    step(`🛠 مشكلة: ${problem.ar} — نشخّص ونجرّب حلول…`);
+    for (const [ar, en, fix] of fixes) {
+      let applies = true; try { applies = (await fix()) !== false; } catch { applies = false; }
+      if (!applies) continue;
+      tried.push(en);
+      let v = null; try { v = await verify(); } catch { v = null; }
+      if (v) {
+        step(`🛠 انحلّت: ${problem.ar} ← ${ar} ✔`);
+        DL?.push({ src: "APPLY", kind: "heal", msg: `[SELF-DEBUG] Detected: ${problem.en} → Diagnosed: ${evidence || "no visible cause"} → Tried: ${tried.join(" → ")} → Verified → Resolved`, url: location.href, job: o.job?.title });
+        return v;
+      }
+    }
+    step(tried.length ? `🛠 جرّبنا ${tried.length} حلول لـ«${problem.ar}» وما زبطت — نرجعها لك` : `🛠 «${problem.ar}»: ما فيه حل آمن نجرّبه — نرجعها لك`);
+    DL?.push({ src: "APPLY", kind: "warn", msg: `[SELF-DEBUG] Detected: ${problem.en} → Diagnosed: ${evidence || "no visible cause"} → Tried: ${tried.join(" → ") || "nothing safe to try"} → Escalated to the person`, url: location.href, job: o.job?.title });
+    return null;
+  }
+  const scrollEnd = async (root) => { try { (root && root !== document ? root : document.scrollingElement).scrollTo?.({ top: 1e6, behavior: "instant" }); window.scrollTo(0, document.body.scrollHeight); } catch { /* */ } await HA.sleep(1500); };
+  const relaxedBtn = (root) => deepAll("button[type=submit], input[type=submit], button:not([type])", root).filter((e) => vis(e) && !e.disabled && !NOT_A_STEP.test(LBL(e)) && !CLOSE_RE.test(LBL(e).trim()) && !/back|previous|cancel|السابق|رجوع|إلغاء|الغاء/i.test(LBL(e))).pop() || null;
+  const scrollTop = async () => { try { window.scrollTo(0, 0); } catch { /* */ } await HA.sleep(1500); };
+  /* the Apply button is not there: pop-ups, a lazy page, a slow page — then look again */
+  const healFind = (o, step, finder) => engineer({ ar: "ما لقينا زر التقديم", en: "no Apply button found" }, step, o,
+    `buttons on the page: ${deepAll(BTN).filter(vis).map((e) => LBL(e).slice(0, 20)).filter(Boolean).slice(0, 8).join(" | ") || "none"}`,
+    [["سكّرنا نافذة منبثقة كانت فوق الصفحة", "closed a pop-up over the page", async () => closeOverlays() > 0 && (await HA.sleep(800), true)],
+     ["نزلنا لآخر الصفحة (أزرار تتحمّل متأخر)", "scrolled to the end (lazy buttons)", () => scrollEnd()],
+     ["رجعنا لأعلى الصفحة وانتظرنا التحميل", "scrolled back to the top and waited", async () => { await scrollTop(); await HA.sleep(2500); }]],
+    () => finder());
   const click = (e) => { e.scrollIntoView?.({ block: "center" }); e.click(); };
-  const gclick = async (e) => { await HA.userGate.wait(); click(e); };       // waits while the person is touching the page
+  const gclick = async (e, purpose) => { await HA.userGate.wait(); logPick(e, purpose); click(e); };       // waits while the person is touching the page
   const captcha = () => !!document.querySelector('iframe[src*="recaptcha"], iframe[src*="hcaptcha"], iframe[src*="captcha"], [class*="captcha" i]:not(script)') || WALL.test(document.body.innerText.slice(0, 3000));
 
   /* LinkedIn's newer layout draws its pop-ups (the Easy Apply form among them) inside a SHADOW ROOT (#interop-outlet) — document.querySelector can't see in there.
@@ -98,6 +212,7 @@
     const need = (reason, extra = {}) => { DL?.[SAFE_WHY.test(reason) ? "safety" : "apply"]("warn", `needs you: ${reason}`, { job: task.job?.title, url: location.href, sees: extra.questions ? { questions: extra.questions.slice(0, 12).map((q) => q.q) } : null }); return { status: "needs_user", reason, ...extra, trace: tr }; };
     const done = (status, extra = {}) => ({ status, ...extra, trace: tr });
     try {
+      await loadMemo();
       const data = await ext.runtime.sendMessage({ type: "fill:data" });
       const o = { ...task, cvInfo: data.cvInfo || null, profile: data.profile, cvFile: data.cvFile, photoFile: data.photoFile, docs: data.docs || [], answers: data.answers || {}, cvText: data.cvText || "", jobText: data.jobText || "", reqCheck: data.reqCheck, reqStrict: data.reqStrict, aiForms: data.aiForms, reviewSecs: data.reviewSecs, liExternal: data.liExternal };
       if (!o.profile) return need("no_profile");
@@ -157,7 +272,7 @@
 
   /* ---------- shared: walk a (possibly multi-step) form until it is submitted ---------- */
   async function walkForm(o, root, step, need, done, cfg) {
-    let lastSig = ""; const nextHealed = new Set();
+    let lastSig = ""; const nextHealed = new Set(); let forced = null, relaxed = null;      // forced: a button the engineer found when the usual words matched none
     for (let i = 0; i < cfg.maxSteps; i++) {
       const cur = cfg.root();
       if (cur) root = cur;
@@ -166,7 +281,8 @@
       { const safe = findBtn(root, /^continue applying$/i); if (safe && /safety|reminder/i.test(T(root).slice(0, 600)) && i < 12) { step("تنبيه أمان من لنكدن — نضغط «Continue applying»"); await gclick(safe); await HA.sleep(1500); continue; } }
       await waitFor(() => realControls(cfg.root() || root) > 0, 20000);         // a step that is still loading is not an empty step (a lone «Dismiss» button does not count)
       await HA.userGate.wait();
-      const r = await HA.autofill.fillIn(root, { profile: o.profile, cvFile: o.cvFile, photoFile: o.photoFile, docs: o.docs, answers: o.answers, cvText: o.cvText, jobText: o.jobText, jobTitle: o.job?.title || "", note: (m) => step("💬 " + m), ...(cfg.fillOpts?.(root) || {}) });
+      const fillArgs = () => ({ profile: o.profile, cvFile: o.cvFile, photoFile: o.photoFile, docs: o.docs, answers: o.answers, cvText: o.cvText, jobText: o.jobText, jobTitle: o.job?.title || "", note: (m) => step("💬 " + m), ...(cfg.fillOpts?.(root) || {}) });
+      const r = await HA.autofill.fillIn(root, fillArgs());
       /* questions with no saved answer: the AI (when the person set an API key) answers them from the CV / profile ONLY — a fact it cannot find stays UNKNOWN and goes back to the person */
       if (r.unknown.length && o.aiForms !== false) {
         const ask = r.unknown.filter((u) => u.q && !HA.SENSITIVE_Q.test(u.q) && !/حقل حساس|موافقتك على شروط/.test(u.why || "")).map((u) => ({ q: u.q, options: u.options || [] }));
@@ -191,11 +307,12 @@
       if (r.stuck?.length) { step(`🛠 Self-Debug: ${r.stuck.length} حقل ما ثبتت قيمته بعد إعادة المحاولة — نسلّمه للوكيل الذكي: ${r.stuck.map((x) => "«" + String(x.q).slice(0, 40) + "»").join("، ")}`); return need("selfheal", { questions: r.stuck.map((x) => ({ q: x.q, why: "Self-Debug: " + x.why })) }); }
       if (r.unknown.length) return need("questions", { questions: r.unknown });
       if (captcha()) return need("captcha");
-      const submit = findBtn(root, cfg.submit);
+      const fin = forced && FINALISH.test(LBL(forced)) ? forced : null; if (fin) forced = null;      // a final-looking button found by the engineer goes through the same final-submit rules
+      const submit = findBtn(root, cfg.submit) || fin;
       if (submit) {
         if (o.dryRun || cfg.userSubmits) return pauseAtFinal(o, submit, step, done, !o.dryRun);
         { const g = await reviewGate(o, step); if (g === "cancel") { step("ألغيت التقديم من لوحة المراجعة — ما أُرسل شي"); return need("cancelled"); } if (g === "edit") { step("أوقفنا قبل الإرسال — عدّل بنفسك واضغط Submit"); return need("review_edit", { keepOpen: true }); } }
-        step(`ضغط «${T(submit).slice(0, 30)}»`); await gclick(submit);
+        step(`ضغط «${T(submit).slice(0, 30)}»`); await gclick(submit, "final submit (confirmed)");
         const ok = await waitFor(() => SUCCESS.test(allText()) || cfg.success?.() || !cfg.root() || /thank|success|confirmation|applied/i.test(location.pathname + location.search), 14000);
         if (ok && (SUCCESS.test(allText()) || cfg.success?.())) { step("تأكد النجاح"); cfg.close?.(cfg.root()); return done("submitted"); }
         const errs = [...deepAll('[role=alert], .artdeco-inline-feedback--error, .error, [class*="error" i]')].filter(vis).map(T).filter(Boolean).slice(0, 4);
@@ -203,30 +320,44 @@
         step(ok ? "اختفى النموذج لكن بدون نص تأكيد" : "ما ظهر تأكيد بعد الإرسال");
         return need("unconfirmed");
       }
-      const nxt = findBtn(root, cfg.next);
+      const nxt = forced || findBtn(root, cfg.next); forced = null;
       if (!nxt) {
         const again = await waitFor(() => { const rr = cfg.root() || root; return findBtn(rr, cfg.submit) || findBtn(rr, cfg.next); }, 8000);       // maybe still drawing: look once more
         if (again) { i--; continue; }
+        {
+          const r0 = cfg.root() || root;
+          const healed = await engineer({ ar: "ما لقينا زر التالي أو الإرسال", en: "no Next / Submit button" }, step, o,
+            `buttons in the form: ${deepAll(BTN, r0).filter(vis).map((e) => LBL(e).slice(0, 20)).filter(Boolean).slice(0, 8).join(" | ") || "none"}${errorsIn(r0).length ? "; errors: " + errorsIn(r0).join(" | ") : ""}`,
+            [["سكّرنا نافذة منبثقة فوق النموذج", "closed a pop-up over the form", async () => closeOverlays(cfg.root() || root) > 0 && (await HA.sleep(800), true)],
+             ["نزلنا لآخر النموذج (الزر كان تحت)", "scrolled to the end of the form", () => scrollEnd(cfg.root() || root)],
+             ["استخدمنا زر الإرسال الأساسي للنموذج (type=submit)", "used the form's own submit-type button", () => { relaxed = relaxedBtn(cfg.root() || root); return !!relaxed; }]],
+            () => { const r1 = cfg.root() || root; return findBtn(r1, cfg.submit) || findBtn(r1, cfg.next) || relaxed; });
+          if (healed) { if (healed === relaxed) forced = relaxed; relaxed = null; i--; continue; }
+        }
         const rr = cfg.root() || root;
         step("ما لقينا زر التالي/الإرسال — الأزرار: " + deepAll(BTN, rr).filter(vis).map((e) => (T(e) || e.getAttribute("aria-label") || "").slice(0, 24)).filter(Boolean).slice(0, 10).join(" | ") + " — نص النافذة: «" + T(rr).slice(0, 160) + "» (" + String(rr.tagName || "").toLowerCase() + "." + String(rr.className || "").toString().slice(0, 40) + ")");
-        return need("no_button");
+        return (logMiss("next / submit", o.job?.title), need("no_button"));
       }
       const sig = T(root).slice(0, 300) + root.querySelectorAll("input,select,textarea").length;
-      /* self-debug for «Next»: the step did not move — retry once with a real browser click before giving up */
-      if (sig === lastSig && i > 0 && !nextHealed.has(sig) && (await HA.devlog?.healOn?.()) !== false) {
+      /* the step did not move: the engineer tries the likely causes one by one (site validation → re-fill; a pop-up over the button → close it; a click the page ignored → real browser click) */
+      if (sig === lastSig && i > 0 && !nextHealed.has(sig)) {
         nextHealed.add(sig);
-        const errs0 = [...root.querySelectorAll('[role=alert], .artdeco-inline-feedback--error, [class*="error" i]')].filter(vis).map(T).filter(Boolean).slice(0, 3);
-        const tc = await trustedClick(nxt); if (!tc?.ok) for (const t of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) nxt.dispatchEvent(new MouseEvent(t, { bubbles: true, cancelable: true, composed: true, view: window }));
         const sigNow = () => { const rr = cfg.root(); return rr ? T(rr).slice(0, 300) + rr.querySelectorAll("input,select,textarea").length : "gone"; };
-        await waitFor(() => sigNow() !== sig, 6000);
-        const moved = sigNow() !== sig;
-        DL?.push({ src: "APPLY", kind: moved ? "heal" : "warn", msg: `[SELF-DEBUG] Detected: «${T(nxt).slice(0, 30)}» did not move the form → Diagnosed: ${errs0.length ? "site validation: " + errs0.join(" | ") : "click ignored (covered / needs a real click)"} → Retried: ${tc?.ok ? "real browser click" : "full mouse-event sequence"} → ${moved ? "Resolved" : "Escalated"}`, url: location.href, job: o.job?.title });
-        if (moved) { await HA.sleep(700); continue; }
+        const press = async () => { if ((o.dryRun || cfg.userSubmits) && FINALISH.test(LBL(nxt))) return false; await gclick(nxt, "next step (retry)"); await waitFor(() => sigNow() !== sig, 5000); };
+        const errs0 = errorsIn(root);
+        const moved = await engineer({ ar: `«${T(nxt).slice(0, 30)}» ما حرّك النموذج`, en: `«${T(nxt).slice(0, 30)}» did not move the form` }, step, o,
+          errs0.length ? "site validation: " + errs0.join(" | ") : "no error shown — the click was ignored (covered / needs a real click)",
+          [["عبّينا الخطوة من جديد ثم ضغطنا", "re-filled this step and pressed again", async () => { if (!errs0.length) return false; const r2 = await HA.autofill.fillIn(root, fillArgs()); if (!r2.filled.length) return false; return press(); }],
+           ["سكّرنا نافذة كانت فوق الزر ثم ضغطنا", "closed a pop-up over the button and pressed again", async () => { if (!closeOverlays(root)) return false; await HA.sleep(600); return press(); }],
+           ["ضغطة متصفح حقيقية", "real browser click", async () => { if ((o.dryRun || cfg.userSubmits) && FINALISH.test(LBL(nxt))) return false; const tc = await trustedClick(nxt); if (!tc?.ok) for (const t of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) nxt.dispatchEvent(new MouseEvent(t, { bubbles: true, cancelable: true, composed: true, view: window })); await waitFor(() => sigNow() !== sig, 6000); }]],
+          () => sigNow() !== sig);
+        if (moved) { remember("next", nxt); await HA.sleep(700); continue; }
       }
       if (sig === lastSig && i > 0) { const errs = [...root.querySelectorAll('[role=alert], .artdeco-inline-feedback--error, [class*="error" i]')].filter(vis).map(T).filter(Boolean).slice(0, 4); step("الخطوة ما تقدمت"); return need("validation", { questions: errs.map((q) => ({ q, why: "الموقع يطلب تصحيحاً" })) }); }
       lastSig = sig;
-      step(`ضغط «${T(nxt).slice(0, 30)}»`); await gclick(nxt);
-      await waitFor(() => { const rr = cfg.root(); return !rr || T(rr).slice(0, 300) + rr.querySelectorAll("input,select,textarea").length !== sig; }, 6000);
+      if ((o.dryRun || cfg.userSubmits) && FINALISH.test(LBL(nxt))) { DL?.safety("pause", `«${LBL(nxt).slice(0, 40)}» looks like the final submit (not a plain Next) — not pressed`, { job: o.job?.title, url: location.href }); return pauseAtFinal(o, nxt, step, done, !o.dryRun); }
+      step(`ضغط «${T(nxt).slice(0, 30)}»`); await gclick(nxt, "next step");
+      if (await waitFor(() => { const rr = cfg.root(); return !rr || T(rr).slice(0, 300) + rr.querySelectorAll("input,select,textarea").length !== sig; }, 6000)) remember("next", nxt);      // it worked: next time on this site this label wins
       await HA.sleep(700);
     }
     return need("too_many_steps");
@@ -292,7 +423,7 @@
         step("التقديم عبر موقع الشركة: " + real.slice(0, 80)); return need("external", { url: real });
       }
       step("ما لقينا زر التقديم — الأزرار الظاهرة: " + deepAll(BTN).filter(vis).map((e) => T(e).slice(0, 22) || (e.getAttribute("aria-label") || "").slice(0, 22)).filter(Boolean).slice(0, 14).join(" | "));
-      return need("no_apply_button");
+      return (logMiss("apply button", o.job?.title), need("no_apply_button"));
     }
     /* does the CV meet what this job asks? (years / degree / required certificates / key skills) — before anything is opened or sent */
     if (o.reqCheck !== false) {
@@ -366,8 +497,10 @@
       const body = document.body.innerText;
       if (ALREADY.test(body)) return done("already");
       if (CLOSED.test(body.slice(0, 4000))) return done("closed");
-      const btn = await waitFor(() => findBtn(document, /apply|تقديم|قدم/i, { not: /alert|share|save/i }), 8000);
-      if (!btn) { step("ما لقينا زر التقديم"); return need("no_apply_button"); }
+      const findApply = () => findBtn(document, /apply|تقديم|قدم/i, { not: /alert|share|save/i });
+
+      const btn = (await waitFor(findApply, 8000)) || (await healFind(o, step, findApply));
+      if (!btn) { step("ما لقينا زر التقديم"); return (logMiss("apply button", o.job?.title), need("no_apply_button")); }
       step(`ضغط «${T(btn).slice(0, 30)}»`);
       const u0 = location.href; await gclick(btn);
       const dlg = await waitFor(() => (location.href !== u0 ? "nav" : document.querySelector('[role="dialog"], .modal.is-open, [class*="modal"][class*="open"]')), 6000);
@@ -391,7 +524,7 @@
       if (loginBtn || /أنت تتصفح كزائر/.test(document.body.innerText)) { step("جدارات: ما فيه جلسة دخول (نفاذ)"); return need("login"); }
       if (ALREADY.test(document.body.innerText)) return done("already");
       if (CLOSED.test(document.body.innerText)) return done("closed");
-      step("ما لقينا زر التقديم — الأزرار الظاهرة: " + [...document.querySelectorAll("button, a.btn, [role=button]")].filter(vis).map((b) => T(b).slice(0, 24)).filter(Boolean).slice(0, 10).join(" | ")); return need("no_apply_button");
+      step("ما لقينا زر التقديم — الأزرار الظاهرة: " + [...document.querySelectorAll("button, a.btn, [role=button]")].filter(vis).map((b) => T(b).slice(0, 24)).filter(Boolean).slice(0, 10).join(" | ")); return (logMiss("apply button", o.job?.title), need("no_apply_button"));
     }
     step(`ضغط «${T(apply)}»`); const u0 = location.href; await gclick(apply);
     await HA.sleep(1800);
@@ -418,8 +551,10 @@
       const body = document.body.innerText;
       if (ALREADY.test(body)) { step("مقدّم مسبقاً"); return done("already"); }
       if (CLOSED.test(body.slice(0, 4000))) { step("الوظيفة مغلقة"); return done("closed"); }
-      const btn = await waitFor(() => findBtn(document, /easy apply|apply now|apply for this job|apply on|^apply$|التقديم السهل|قدم(?:ي)? الآن|قدّم الآن|تقديم الآن|^تقديم$|^التقديم/i, { not: /alert|save|share|حفظ|تنبيه|مشاركة|company site|موقع الشركة/i }), 9000);
-      if (!btn) { step("ما لقينا زر التقديم"); return need("no_apply_button"); }
+      const findApply = () => findBtn(document, /easy apply|apply now|apply for this job|apply on|^apply$|التقديم السهل|قدم(?:ي)? الآن|قدّم الآن|تقديم الآن|^تقديم$|^التقديم/i, { not: /alert|save|share|حفظ|تنبيه|مشاركة|company site|موقع الشركة/i });
+
+      const btn = (await waitFor(findApply, 9000)) || (await healFind(o, step, findApply));
+      if (!btn) { step("ما لقينا زر التقديم"); return (logMiss("apply button", o.job?.title), need("no_apply_button")); }
       const href = btn.tagName === "A" && btn.getAttribute("href") && !/^(javascript|#)/.test(btn.getAttribute("href")) ? btn.href : "";
       if (href && fam(new URL(href).hostname) !== fam(location.hostname)) { step("التقديم عبر موقع خارجي"); return need("external", { url: href }); }
       step(`ضغط «${T(btn).slice(0, 30)}»`);
@@ -433,7 +568,7 @@
     }
     /* a page we were sent to by the apply button (e.g. smartapply.indeed.com, an application form) */
     const root = document.querySelector("form[action*='apply' i], main form, form");
-    if (!root) { step("ما لقينا نموذج تقديم في هذه الصفحة"); return need("no_button"); }
+    if (!root) { step("ما لقينا نموذج تقديم في هذه الصفحة"); return (logMiss("next / submit", o.job?.title), need("no_button")); }
     return walkForm(o, root, step, need, done, gFormCfg(root));
   }
   const gFormCfg = (root) => ({
@@ -465,15 +600,16 @@
     if (CLOSED.test(txt())) { step("الوظيفة مغلقة"); return done("closed"); }
     let root = await waitFor(formOf, 5000);
     if (!root) {
-      const btn = findBtn(document, APPLY_BTN, { not: /alert|save|share|linkedin|حفظ|تنبيه|مشاركة/i }) || findBtn(document, /^apply\b|^قدّم|^تقديم/i, { not: /alert|save|share|حفظ|تنبيه|مشاركة/i });
-      if (!btn) { step("ما لقينا نموذج تقديم ولا زر «Apply» في هذي الصفحة"); return need("no_form"); }
+      const findApply = () => findBtn(document, APPLY_BTN, { not: /alert|save|share|linkedin|حفظ|تنبيه|مشاركة/i }) || findBtn(document, /^apply\b|^قدّم|^تقديم/i, { not: /alert|save|share|حفظ|تنبيه|مشاركة/i });
+      const btn = findApply() || (await healFind(o, step, findApply));
+      if (!btn) { step("ما لقينا نموذج تقديم ولا زر «Apply» في هذي الصفحة"); return (logMiss("apply button", o.job?.title), need("no_form")); }
       const href = btn.tagName === "A" && btn.getAttribute("href") && !/^(javascript|#)/.test(btn.getAttribute("href")) ? btn.href : "";
       step(`ضغط «${T(btn).slice(0, 30)}»`); const u0 = location.href;
       await gclick(btn);
       root = await waitFor(formOf, 9000);
       if (!root && href && location.href === u0) { step("نفتح رابط التقديم مباشرة"); location.assign(href); await HA.sleep(15000); return { status: "navigated", trace: [] }; }
       if (!root && location.href !== u0) return { status: "navigated", trace: [] };
-      if (!root) { step("ما انفتح نموذج بعد الضغط"); return need("no_form"); }
+      if (!root) { step("ما انفتح نموذج بعد الضغط"); return (logMiss("apply button", o.job?.title), need("no_form")); }
     }
     if (root.querySelector('input[type="password"]') || /create (?:an )?account|sign (?:in|up) to apply|log ?in to apply|register to apply|سجّل الدخول للتقديم|إنشاء حساب/i.test(T(root).slice(0, 1500))) { step("الموقع يطلب حساب (تسجيل/دخول) — هذا عليك أنت"); return need("login"); }
     step("لقينا نموذج التقديم — نبدأ التعبئة");
@@ -484,7 +620,7 @@
     });
   }
 
-  HA.apply = { run };
+  HA.apply = { run, findBtn, FINALISH, NOT_A_STEP, heal: { engineer, closeOverlays, relaxedBtn, healFind } };      // findBtn: also for checking a page from the console (HA.apply.findBtn(document, /apply/i) then .why(el))
 
   /* ---------- pick up a task the background opened this tab for ---------- */
   (async () => {

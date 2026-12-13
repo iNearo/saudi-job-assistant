@@ -88,12 +88,49 @@
     return items;
   };
 
+  /* «رموز التحقق من Gmail»: put the code the site e-mailed into the page — one box, or one digit per box. Typed like a person (code widgets often
+     ignore a value that is only set), then checked. Never a postcode / country-code / promo-code field. (from the earlier version, git 1072117) */
+  function typeCode(code) {
+    code = String(code || "").replace(/\D/g, ""); if (!/^\d{4,8}$/.test(code)) return false;
+    const deep = (q, r = document) => { const o = [...r.querySelectorAll(q)]; for (const x of r.querySelectorAll("*")) if (x.shadowRoot) o.push(...deep(q, x.shadowRoot)); return o; };
+    const all = deep("input").filter((i) => vis(i) && !i.disabled && !i.readOnly && !/^(hidden|checkbox|radio|submit|button|password|email|file|search)$/.test(i.type));
+    const label = (i) => [A.labelOf(i), i.getAttribute("aria-label"), i.placeholder, i.name, i.id, i.autocomplete].filter(Boolean).join(" ");
+    const type = (i, text) => {
+      i.focus(); i.select?.();
+      let ok = false; try { ok = document.execCommand("insertText", false, text); } catch { ok = false; }
+      if (!ok || i.value !== text) {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(i, text);
+        for (const ch of text) { i.dispatchEvent(new KeyboardEvent("keydown", { key: ch, bubbles: true })); i.dispatchEvent(new KeyboardEvent("keyup", { key: ch, bubbles: true })); }
+        i.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      i.dispatchEvent(new Event("change", { bubbles: true }));
+    };
+    const boxes = all.filter((i) => i.maxLength === 1 || (i.getBoundingClientRect().width < 70 && /pin|otp|code|digit|verif|رمز/i.test(label(i))));
+    if (boxes.length >= code.length) { boxes.slice(0, code.length).forEach((b, k) => type(b, code[k])); return boxes.slice(0, code.length).map((b) => b.value).join("") === code; }
+    const NOT_IT = /country|post ?code|postal|zip|promo|coupon|discount|referral|voucher|dial|area code|بريدي|الدولة|خصم|ترويج|كوبون|قسيمة/i;
+    const score = (i) => { const l = label(i); if (i.autocomplete === "one-time-code") return 3; if (/verif|otp|one[- ]?time|passcode|التحقق|رمز التحقق|رمز التفعيل/i.test(l)) return 2; return /code|pin|رمز|كود/i.test(l) && !NOT_IT.test(l) ? 1 : 0; };
+    const f = all.map((i) => ({ i, s: score(i) })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s)[0]?.i;
+    if (!f) return false;
+    type(f, code); return f.value.replace(/\s/g, "") === code;
+  }
+  /* sign-up: show the person the password box — the browser offers its own strong password there and saves it (we never see it) */
+  function pwHint() {
+    const pw = [...document.querySelectorAll("input[type=password]")].filter((i) => vis(i) && !i.value);
+    if (!pw.length) return false;
+    for (const i of pw) if (!i.getAttribute("autocomplete") || /^(off|on|current-password)$/i.test(i.getAttribute("autocomplete"))) i.setAttribute("autocomplete", "new-password");   // tells the browser: offer a strong new password here
+    pw[0].scrollIntoView({ block: "center" }); pw[0].focus();
+    try { pw[0].style.outline = "3px solid #f59f00"; pw[0].style.outlineOffset = "2px"; } catch { /* */ }
+    return true;
+  }
   function flags() {
     const pw = [...document.querySelectorAll("input[type=password]")].filter(vis);
     const cap = [...document.querySelectorAll('iframe[src*="recaptcha"],iframe[src*="hcaptcha"],iframe[src*="turnstile"],iframe[src*="captcha"],.g-recaptcha,.h-captcha,.cf-turnstile,[data-sitekey]')].some((e) => { const r = e.getBoundingClientRect(); return r.width >= 100 && r.height >= 40 && vis(e); }) || CAPTXT.test(document.body?.innerText?.slice(0, 4000) || "");
     const otp = [...document.querySelectorAll("input")].some((i) => vis(i) && !i.value && (/one-time-code/.test(i.getAttribute("autocomplete") || "") || /\b(otp|verification code|one.?time)\b|رمز التحقق|رمز التاكيد|رمز التفعيل/.test(N(A.labelOf(i) + " " + (i.name || "") + " " + (i.id || "")))));
     const confirmPw = [...document.querySelectorAll("input")].some((i) => vis(i) && /confirm.{0,6}password|retype|repeat password|تاكيد كلمه المرور|اعاده كلمه المرور/.test(N(A.labelOf(i) + " " + (i.name || ""))));
-    return { captcha: !!cap, otp: !!otp, password: pw.length, passwordEmpty: pw.some((i) => !i.value), register: pw.length >= 2 || confirmPw };
+    const body = String(document.body?.innerText || "").slice(0, 6000);
+    const sms = otp && /\b(sms|text message|mobile|phone)\b|رساله نصيه|رسالة نصية|جوالك|الجوال|هاتفك/i.test(body) && !/e-?mail|inbox|البريد|ايميل|إيميل/i.test(body);           // a code sent to the phone: only the person has it
+    const mailLink = !pw.length && /check your (e-?mail|inbox)|verify your e-?mail|(sent|emailed) (you )?(a|an|the) (verification|confirmation|activation) (e-?mail|link)|activate your account|confirm your e-?mail|تحقق من بريدك|تفقد بريدك|ارسلنا (لك )?(رابط|رسالة)|أرسلنا (لك )?(رابط|رسالة)|فعّل حسابك|فعل حسابك|تأكيد البريد/i.test(body);
+    return { captcha: !!cap, otp: !!otp, otpSms: !!sms, mailLink, password: pw.length, passwordEmpty: pw.some((i) => !i.value), register: pw.length >= 2 || confirmPw };
   }
   const fillable = () => [...document.querySelectorAll("input:not([type=hidden]):not([type=password]):not([type=file]):not([type=checkbox]):not([type=radio]):not([type=submit]):not([type=button]),textarea,select")].filter((e) => vis(e) && !e.disabled && !e.readOnly && !sensitiveEl(e, kindOf(e)));
 
@@ -196,6 +233,8 @@
         case "agent:snapshot": return { ok: true, snap: snapshot() };
         case "agent:act": return await act(m.action || {});
         case "agent:autofill": return await autofill();
+        case "agent:typeCode": return { ok: typeCode(m.code) };
+        case "agent:pwHint": return { ok: pwHint() };
         case "fx:cfg": FX?.cfg(m.cfg); return { ok: true };
         case "fx:frame": FX?.frame(!!m.on); return { ok: true };
         case "fx:panel": FX?.panel(m.panel); return { ok: true };

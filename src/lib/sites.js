@@ -22,6 +22,20 @@
   }
   const clean = (s) => String(s || "").replace(/\s+with verification\s*$/i, "").replace(/\s+/g, " ").trim();
 
+  /* an empty result page: the site said «no results», the page needs a sign-in / human check, it is still loading, or its layout changed (job links
+     are on the page but our reader found no cards). Shown on the search card and in Live Debug (kind «search»). */
+  const NO_RESULTS = /no (matching )?(jobs|results|vacancies|positions)( were)? found|no jobs (match|matching)|we couldn'?t find (any )?(jobs|results)|0 (jobs|results)\b|there are no (jobs|results)|لا توجد (نتائج|وظائف|فرص)|لم يتم العثور على (نتائج|وظائف|أي)|لا يوجد (نتائج|وظائف)|لا تتوفر وظائف|عذرا?ً?،? لا توجد/i;
+  const bodyTop = () => String(document.body?.innerText || "").slice(0, 6000);
+  const JOBLINK = /\/(jobs?|vacanc\w*|career\w*|opportunit\w*|wazaef|وظائف|وظيفة)\/[^?#]*\d{3,}|[?&](jk|jobid|job_id|currentjobid|id)=\w{4,}/i;
+  function emptyWhy() {
+    if (NO_RESULTS.test(bodyTop())) return "الموقع قال «ما فيه نتائج» لهالبحث (مو خطأ) — جرّب كلمات أعم أو مدينة ثانية";
+    if (/login|signin|sign-in|authwall|checkpoint/i.test(location.href)) return "الصفحة تطلب تسجيل دخول";
+    if (document.readyState !== "complete" || document.querySelector('[class*=skeleton i], [class*=loading i][aria-busy=true], [aria-busy=true]')) return "الصفحة ما خلصت تحميل في الوقت — بطيئة؟ نعيد المحاولة الجاية";
+    const links = [...document.querySelectorAll("a[href]")].filter((a) => JOBLINK.test(a.href)).length;
+    if (links >= 3) return `فيه ${links} رابط وظيفة بالصفحة بس ما قدرنا نقرا البطاقات — يمكن الموقع غيّر تصميمه (بلّغنا من التشخيص)`;
+    return "الصفحة ما فيها بطاقات وظائف ولا رسالة «ما فيه نتائج» — افتحها وشوف وش يطلع";
+  }
+
   function scrapeAnchors(re, idFn, mk) {
     const seen = new Map();
     for (const a of document.querySelectorAll("a[href]")) {
@@ -423,7 +437,7 @@
       if (s === "awamir" || s === "ejob3") return { site: s, ready: document.readyState === "complete", loggedIn: true, canApply: !!officialLink() };
       return { site: s, ready: true, loggedIn: false, canApply: false };
     },
-    challenge,
+    challenge, emptyWhy, NO_RESULTS,
     /* before reading or applying: a Jadarat ad kept without its own address is opened from the list first */
     async ready() { if (site() === "jadarat") return gjOpen(); return { ok: true, skip: true }; },
     note: "",
@@ -449,6 +463,7 @@
           for (const j of ad.scrapeList()) all.set(j.url, j);
           if (pg < 3 && !(await ad.nextPage(pg))) break;
         }
+        if (!all.size) HA.sites.note = [HA.sites.note, emptyWhy()].filter(Boolean).join(" — ");
         return [...all.values()];
       }
       if (challenge()) { HA.sites.note = "الموقع طلب اختبار تحقق بشري — افتحه وأكمله بنفسك ثم أعد البحث"; HA.sites.wall = true; return []; }
@@ -460,9 +475,10 @@
             const d = new DOMParser().parseFromString(await r.text(), "text/html"); const rows = gtRows(d, location.href).filter((j) => !all.has(j.url)); if (!rows.length) break; rows.forEach((j) => all.set(j.url, j)); } catch { break; }
           await HA.sleep(700);
         }
+        if (!all.size) HA.sites.note = emptyWhy();
         return [...all.values()];
       }
-      for (let w = 0; w < 12 && !ad.scrapeList().length && !challenge(); w++) await HA.sleep(500);          // the first cards, not a fixed pause (6 s at most)
+      for (let w = 0; w < 24 && !ad.scrapeList().length && !challenge() && !NO_RESULTS.test(bodyTop()); w++) await HA.sleep(500);          // the first cards, not a fixed pause (12 s at most; stops at once on «no results»)
       const all = new Map();
       if (s === "linkedin") { HA.feedPush?.("🔎 نقرأ قائمة LinkedIn العامة لنفس البحث…", "gl"); for (const j of await liGuest()) all.set(j.url, j); HA.feedPush?.(`📥 قائمة LinkedIn: ${all.size} وظيفة`, "gl"); }      // the public job list LinkedIn serves for the same search — read even when the page itself has not drawn its cards
       for (let i = 0; i < 6; i++) {
@@ -473,6 +489,7 @@
         window.scrollBy({ top: 900, behavior: "instant" });
         await HA.sleep(900);
       }
+      if (!all.size && !HA.sites.note) HA.sites.note = emptyWhy();
       return [...all.values()];
     },
     detail() {
