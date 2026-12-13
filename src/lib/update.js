@@ -320,9 +320,9 @@
   /* ---------- the optional automatic check (background): look once a day, tell the person; never install ---------- */
   async function autoCheck() {
     const s = (await HA.store.get("settings", {})).update || {};
-    if (!s.auto || !parseRepo(s.repo)) return null;
+    if (!s.auto || !parseRepo(s.repo || OFFICIAL)) return null;
     let info;
-    try { info = await discover(s.repo); } catch (e) { await HA.store.set("updateInfo", { checkedAt: Date.now(), error: String(e.message || e).slice(0, 140) }); return null; }
+    try { info = await discover(s.repo || OFFICIAL); } catch (e) { await HA.store.set("updateInfo", { checkedAt: Date.now(), error: String(e.message || e).slice(0, 140) }); return null; }
     const cur = ext.runtime.getManifest().version, newer = compareVersions(info.version, cur) > 0;
     const prev = await HA.store.get("updateInfo", null);
     await HA.store.set("updateInfo", { checkedAt: Date.now(), current: cur, latest: info.version, newer, notes: info.notes.slice(0, 600), url: info.url, notified: newer && prev?.latest === info.version ? !!prev.notified : false });
@@ -330,7 +330,7 @@
   }
   async function schedule() {
     const s = (await HA.store.get("settings", {})).update || {};
-    if (s.auto && parseRepo(s.repo)) await ext.alarms.create("ha-update", { delayInMinutes: 1, periodInMinutes: 720 }); else await ext.alarms.clear("ha-update");
+    if (s.auto && parseRepo(s.repo || OFFICIAL)) await ext.alarms.create("ha-update", { delayInMinutes: 1, periodInMinutes: 720 }); else await ext.alarms.clear("ha-update");
   }
 
   HA.update = { OFFICIAL, isOfficial, repoInfo, cloneSelf, fromRepo, discover, readDir, saveTarget, loadTarget, clearTarget, parseRepo, compareVersions, readZip, inspect, applyTo, verifyTarget, latest, download, expectedHash, sha256, crc32, autoCheck, schedule, MANAGED };
