@@ -602,6 +602,21 @@
     await ext.alarms.create("ha-watch", { periodInMinutes: 1 });
     applyLoop();
   }
+  /* Live Debug: up to SITE_MAX saved jobs on every enabled site; every one is filled to its last step and stopped (never sent, never counted) */
+  async function devSiteRun() {
+    const [jobs, apps, pf, gm] = [await HA.store.get("jobs", {}), await HA.store.get("apps", {}), await HA.applySettings(), await HA.gmail.status().catch(() => ({ connected: false }))];
+    const per = {}, ids = [];
+    for (const j of Object.values(jobs).sort((a, b) => (b.score || 0) - (a.score || 0))) {
+      if (!j?.id || DONE_STATES.includes(apps[j.id]?.status)) continue;
+      const key = j.emails?.length && gm.connected && pf.enabled.gmail && pf.preferEmail ? "gmail" : LISTING.includes(j.source) ? (j.applyUrl && routeOf(j.applyUrl)) || "other" : j.source;
+      if (!key || pf.enabled[key] === false || (per[key] || 0) >= HA.plan.SITE_MAX) continue;
+      per[key] = (per[key] || 0) + 1; ids.push(j.id);
+    }
+    if (!ids.length) throw new Error("ما فيه وظائف محفوظة تنفع للاختبار — اضغط «بحث فقط» أول.");
+    await startApply({ ids, dryRun: true });
+    HA.devlog.test(`site test run: ${ids.length} jobs, up to ${HA.plan.SITE_MAX} per site — every one stops before its final submit`);
+    return { count: ids.length, sites: Object.fromEntries(Object.entries(per).map(([k, n]) => [k === "gmail" ? "Gmail" : k === "other" ? "مواقع الشركات" : PNAME[k] || k, n])) };
+  }
   async function stopApply() {
     const tasks = await HA.store.get("applyTasks", {});
     await setApply({ running: false, msg: "تم الإيقاف", waits: {}, waiting: null, lanes: {} }); await HA.store.remove("applyTasks");
@@ -1143,6 +1158,7 @@
     "popup:state": async () => HA.popups.state(),
     "fx:test": async () => { HA.pulse?.burst(4500); return {}; },
     "dev:testUrl": async (m) => devTest(m),
+    "dev:siteRun": async () => devSiteRun(),
     "dev:testStop": async () => { await HA.store.patch("devTest", (x) => ({ ...(x || {}), running: false, status: "stopped" }), null); return {}; },
     "review:skip": async ({ id }) => { if (String(id).startsWith("r:")) await HA.outreachBg.skipReview(id.slice(2)); await removeReview(id); return {}; },
     "gmail:connect": async () => {

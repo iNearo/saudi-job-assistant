@@ -86,6 +86,18 @@
       "", "LAST 40 EVENTS:", ...list.slice(-40).map(line)].join("\n");
   }
 
+  /* «اختبار التقديم»: up to 3 saved jobs on every site, each filled step by step and stopped at its last step (never sent) */
+  function runCard() {
+    const go = h("button", { class: "btn p", id: "dvSiteRun", type: "button" }, "▶ اختبار التقديم — ٣ لكل موقع");
+    const find = h("button", { class: "btn", id: "dvSearch", type: "button" }, "🔍 بحث فقط (بدون تقديم)");
+    const stop = h("button", { class: "btn sm", id: "dvRunStop", type: "button" }, "■ إيقاف");
+    go.addEventListener("click", () => UI.busy(go, async () => { try { const r = await send({ type: "dev:siteRun" }); UI.toast(`بدأ الاختبار على ${r.count} وظيفة (${Object.entries(r.sites).map(([k, n]) => `${k}: ${n}`).join("، ")}) — كل وحدة توقف عند آخر خطوة`, 9000); } catch (e) { UI.toast(e.message, 7000); } }));
+    find.addEventListener("click", () => UI.busy(find, async () => { try { await send({ type: "search:start" }); UI.toast("بدأ البحث — الخطوات تطلع في السجل، وما نقدّم على شي"); } catch (e) { UI.toast(e.message, 6000); } }));
+    stop.addEventListener("click", async () => { await send({ type: "apply:stop" }).catch(() => {}); await send({ type: "search:stop" }).catch(() => {}); UI.toast("وقّفنا الاختبار"); });
+    return h("div", { class: "card", id: "dvRunCard" }, h("h2", {}, "اختبار التقديم على المواقع"),
+      h("p", { class: "hint", style: "margin-top:0" }, "يختار من وظائفك المحفوظة ٣ وظايف لكل موقع مفعّل، ويفتح كل وحدة ويعبّيها ويمشي خطواتها، ويوقف عند آخر خطوة قبل زر الإرسال ويخلي الصفحة مفتوحة تشوفها. ما يرسل أي طلب، وما ينحسب من حد اليوم. ما عندك وظائف محفوظة؟ اضغط «بحث فقط» أول."),
+      h("div", { class: "row" }, go, find, stop));
+  }
   function testBox(t) {
     const inp = h("input", { type: "url", id: "dvUrl", dir: "ltr", placeholder: "https://www.linkedin.com/jobs/view/…", "aria-label": "رابط وظيفة للاختبار" });
     const go = h("button", { class: "btn p", id: "dvRun", type: "button" }, "▶ شغّل اختبار على الرابط");
@@ -117,13 +129,12 @@
     const btn = (id, label, fn, cls = "btn sm") => h("button", { class: cls, id, type: "button", onclick: fn }, label);
     $main.replaceChildren(h("div", { id: "devView" },
       h("h1", {}, "Live Debug"), h("p", { class: "lead" }, "كل خطوة يسويها البرنامج لحظة بلحظة: وش يشوف في الصفحة، وش عبّى، ووش قرر الوكيل. كلمات المرور والرموز وأرقام الهوية والآيبان ما تنحفظ أبداً."),
-      h("div", { class: "grid g2" }, healCard(DL.healOf(settings)), dryCard(DL.dryOf(settings)), testCard(DL.testOf(settings))), testBox(t),
+      h("div", { class: "grid g2" }, healCard(DL.healOf(settings)), dryCard(DL.dryOf(settings)), testCard(DL.testOf(settings))), runCard(), testBox(t),
       h("div", { class: "card dv-log" },
         h("div", { class: "row space dv-bar" },
           h("div", { class: "row" }, h("h2", { style: "margin:0" }, "Live Logs"), h("span", { class: "tag gray", id: "dvCount" }, "")),
           h("div", { class: "row" }, filt,
             h("label", { class: "row", for: "dvFollow", style: "gap:6px;cursor:pointer" }, follow, "تمرير تلقائي"),
-            btn("dvSearch", "🔍 بحث فقط (بدون تقديم)", async (e) => UI.busy(e.currentTarget, async () => { try { await send({ type: "search:start" }); UI.toast("بدأ البحث — الخطوات تطلع في السجل، وما نقدّم على شي"); } catch (err) { UI.toast(err.message, 6000); } })),
             btn("dvCopy", "📋 نسخ تقرير التشخيص", async () => { try { await navigator.clipboard.writeText(report()); UI.toast("نسخنا التقرير — الصقه في المحادثة"); } catch { download(`debug-report-${stamp()}.txt`, report(), "text/plain"); UI.toast("ما سمح المتصفح بالنسخ — نزّلناه كملف"); } }, "btn sm p"),
             btn("dvJson", "تصدير .json", () => download(`devlog-${stamp()}.json`, JSON.stringify(st.list, null, 2), "application/json")),
             btn("dvTxt", "تصدير .txt", () => download(`devlog-${stamp()}.txt`, asTxt(st.list), "text/plain")),

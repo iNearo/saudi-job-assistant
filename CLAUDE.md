@@ -31,7 +31,7 @@ Keep every rule in `src/lib/guard.js`, and the related checks in `lib/autofill.j
 - the final submit / send, unless the user explicitly confirmed it: ticking the auto-apply consent box («فاهم إن الأداة تعبّي الطلبات وتقدّم عني») is that confirmation, so normal runs submit by themselves
 - on LinkedIn: job applications are submitted and recruiter messages are sent automatically by default. The person can switch either off: «LinkedIn: أرسل الطلب عني» (`settings.apply.liSubmit === false`) and «يدوي» for messages (`settings.outreach.li.mode = "review"`). A Live Debug test run always stops before any send
 
-"Stop Before Final Submit" (`settings.dev.dryRun`, ON by default) belongs to Live Debug and test runs only: it is shown only in the Live Debug tab, and only the quick URL test and test-mode runs read it. Normal runs never read it. The Live Debug log (`src/lib/devlog.js`) must never store sensitive values.
+"Stop Before Final Submit" (`settings.dev.dryRun`, ON by default) belongs to Live Debug and test runs only: it is shown only on the separate Live Debug page (`src/debug/index.html`), and only the quick URL test and test-mode runs read it. Normal runs never read it. The Live Debug log (`src/lib/devlog.js`) must never store sensitive values.
 
 ## Before finishing any task
 
