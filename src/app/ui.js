@@ -28,11 +28,11 @@
   /* the version that is REALLY running, in the corner of every page (dashboard + toolbar popup) from the first moment */
   { const put = () => { if (document.getElementById("verBadge")) return; let v = ""; try { v = HA.ext.runtime.getManifest().version; } catch { /* */ } if (!v) return; document.body.append(h("div", { id: "verBadge", dir: "ltr", title: "رقم إصدار الإضافة المشغّل الحين" }, "v" + v)); };
     if (document.body) put(); else document.addEventListener("DOMContentLoaded", put); }
-  /* «وضع التشخيص شغّال»: shown while Live Debug test mode (settings.dev.testAny) is ON — above the version badge, and (UI.debugBadge) above the update button; gone when it is off */
+  /* «اختبار التشخيص شغّال»: shown only while a run started from the diagnostics page is going (applyState.devRun) */
   UI.debugBadge = (id) => {
-    const el = h("div", { id, class: "dbg-badge", role: "status", hidden: true, title: "وضع الاختبار في «التشخيص المباشر» شغّال: التشغيلات تتجاهل الفلاتر وتوقف قبل كل إرسال نهائي. أطفئه من «التشخيص المباشر»." }, h("i", { class: "dbg-dot", "aria-hidden": "true" }), "وضع التشخيص شغّال");
-    const sync = async () => { let on = false; try { on = (await HA.store.get("settings", {}))?.dev?.testAny === true; } catch { /* */ } el.hidden = !on; };
-    sync(); try { HA.ext.storage.onChanged.addListener((c, area) => { if (area === "local" && c.settings) sync(); }); } catch { /* */ }
+    const el = h("div", { id, class: "dbg-badge", role: "status", hidden: true, title: "اختبار من صفحة التشخيص شغّال: يوقف قبل كل إرسال نهائي. أوقفه من صفحة التشخيص." }, h("i", { class: "dbg-dot", "aria-hidden": "true" }), "اختبار التشخيص شغّال");
+    const sync = async () => { let on = false; try { const a = await HA.store.get("applyState", null); on = !!(a?.running && a.devRun); } catch { /* */ } el.hidden = !on; };
+    sync(); try { HA.ext.storage.onChanged.addListener((c, area) => { if (area === "local" && c.applyState) sync(); }); } catch { /* */ }
     return el;
   };
   { const put = () => { if (document.getElementById("dbgBadge") || !document.getElementById("verBadge")) return; document.body.append(UI.debugBadge("dbgBadge")); };

@@ -90,12 +90,12 @@ t('notifications never keep a code or an ID number', async () => {
   for (const [name, p] of [['light', light], ['dark', dark]]) for (const [a, b] of [['ink', 'bg'], ['ink', 'card'], ['ink2', 'card'], ['mute', 'card'], ['mute', 'bg'], ['good', 'good-bg'], ['maybe', 'maybe-bg'], ['weak', 'weak-bg'], ['info', 'info-bg'], ['brand-ink', 'brand'], ['brand', 'card'], ['brand', 'brand-soft']])
     t(`contrast ${name}: ${a} on ${b}`, () => assert.ok(cr(p[a], p[b]) >= 4.5, `${cr(p[a], p[b]).toFixed(2)} < 4.5`));
 }
-t('test mode off by default, and always a dry run', () => { assert.equal(HA.devlog.testOf({}), false); assert.equal(HA.devlog.dryOf({ dev: { dryRun: false, testAny: true } }), true); assert.equal(HA.devlog.dryOf({ dev: { dryRun: false } }), false); });
+t('an old saved test switch changes nothing in the program', () => { assert.equal(HA.devlog.dryOf({ dev: { dryRun: false, testAny: true } }), false); assert.equal(HA.devlog.dryOf({ dev: { dryRun: false } }), false); });
 t('test mode queues filtered-out jobs and says why', () => {
   const jobs = { a: { id: 'a', title: 'Accountant', url: 'u1', source: 'bayt', score: 8, goalOk: true, locOk: true }, b: { id: 'b', title: 'Welder', url: 'u2', source: 'bayt', score: 6, goalOk: false, locOk: true } };
   const base = { jobs, apps: {}, ap: { enabled: {}, dailyCap: 25 }, gm: { connected: false }, goals: {}, sel: { jobs: new Set() }, settings: { apply: { strict: false } } };
-  assert.deepEqual(HA.plan.jobIds(base, 'all').ids, ['a']);
-  const t = HA.plan.jobIds({ ...base, settings: { apply: { strict: false }, dev: { testAny: true } } }, 'all');
+  assert.deepEqual(HA.plan.jobIds(base, 'all').ids, ['a']); assert.deepEqual(HA.plan.jobIds({ ...base, settings: { apply: { strict: false }, dev: { testAny: true } } }, 'all').ids, ['a']);
+  const t = HA.plan.jobIds({ ...base, devRun: true }, 'all');
   assert.deepEqual(t.ids.sort(), ['a', 'b']); assert.equal(t.bypassed.length, 1); assert.match(t.bypassed[0].why, /job types/);
 });
 // career-goal catalogue (the «هدفك الوظيفي» picker): saved goals match by their English value, so none may disappear or repeat
@@ -135,7 +135,7 @@ assert.equal(JSON.parse(await readFile(new URL('data/recruiters.json', src), 'ut
     assert.match(mainJs, /LISTING\.includes\(job\.source\) && lane !== "other" \? lane/); assert.match(mainJs, /patch\.capSite = capKey/);
     assert.equal(HA.plan.usedToday({ x: { status: "applied", appliedAt: Date.now(), source: "awamir", capSite: "bayt" } }, "bayt"), 1);
     assert.doesNotMatch(mainJs + appJs + autoJs, /dailyCap: 25/);
-    assert.match(mainJs, /"dev:siteRun": async \(\) => devSiteRun\(\)/); assert.match(mainJs, /await startApply\(\{ ids, dryRun: true \}\);/); assert.doesNotMatch(appJs, /HA\.devui/);
+    assert.match(mainJs, /"dev:siteRun": async \(\) => devSiteRun\(\)/); assert.match(mainJs, /await startApply\(\{ ids, dryRun: true, devRun: true \}\);/); assert.match(mainJs, /const test = !!devRun, dryRun = !!dry0 \|\| test;/); assert.doesNotMatch(appJs, /HA\.devui/);
   });
   t('LinkedIn: automatic by default, manual when switched off', () => {
     assert.match(applyJs, /maxSteps: 14, root: modalSel, userSubmits: !liSubmit/); assert.match(applyJs, /apply\?\.liSubmit !== false/);

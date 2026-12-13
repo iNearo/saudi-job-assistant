@@ -52,17 +52,6 @@
     return card;
   }
 
-  /* «Test mode»: test runs skip the job filters and log each one; they always stop before the final submit */
-  function testCard(on) {
-    const sw = h("input", { type: "checkbox", id: "dvTestAny", role: "switch", checked: on || undefined });
-    sw.addEventListener("change", async () => { await DL.setTest(sw.checked); UI.toast(sw.checked ? "وضع الاختبار شغّال — نقدّم على أي وظيفة ونوقف قبل الإرسال" : "وضع الاختبار مطفأ — رجعت الفلاتر"); });
-    return h("label", { class: `card dv-dry ${on ? "on" : "off"}`, for: "dvTestAny", id: "dvTestCard" }, sw,
-      h("div", {}, h("b", {}, "Test mode — وضع الاختبار"),
-        h("div", { class: "hint" }, on
-          ? "شغّال: التشغيلات تتجاهل فلاتر المجال والمكان والتكرار والحد اليومي/بالساعة، وكل وظيفة توقف قبل الإرسال النهائي. كل فلتر تخطيناه ينكتب هنا."
-          : "مطفأ: التشغيلات العادية بكل فلاترها.")));
-  }
-
   /* «Self-Debug Auto-Heal»: a value the page threw away is retried (native events), re-found by its label, then handed to the AI agent */
   function healCard(on) {
     const sw = h("input", { type: "checkbox", id: "dvHeal", role: "switch", checked: on || undefined });
@@ -129,7 +118,7 @@
     const btn = (id, label, fn, cls = "btn sm") => h("button", { class: cls, id, type: "button", onclick: fn }, label);
     $main.replaceChildren(h("div", { id: "devView" },
       h("h1", {}, "Live Debug"), h("p", { class: "lead" }, "كل خطوة يسويها البرنامج لحظة بلحظة: وش يشوف في الصفحة، وش عبّى، ووش قرر الوكيل. كلمات المرور والرموز وأرقام الهوية والآيبان ما تنحفظ أبداً."),
-      h("div", { class: "grid g2" }, healCard(DL.healOf(settings)), dryCard(DL.dryOf(settings)), testCard(DL.testOf(settings))), runCard(), testBox(t),
+      h("div", { class: "grid g2" }, healCard(DL.healOf(settings)), dryCard(DL.dryOf(settings))), runCard(), testBox(t),
       h("div", { class: "card dv-log" },
         h("div", { class: "row space dv-bar" },
           h("div", { class: "row" }, h("h2", { style: "margin:0" }, "Live Logs"), h("span", { class: "tag gray", id: "dvCount" }, "")),
@@ -151,7 +140,7 @@
   ext.storage.onChanged.addListener((c, area) => {
     if (area !== "local" || !document.getElementById("devView")) return;
     if (c[DL.KEY]) paint(c[DL.KEY].newValue || []);
-    if (c.settings) { const nv = c.settings.newValue || {}, on = DL.dryOf(nv), card = document.getElementById("dvDryCard"), hon = DL.healOf(nv), hc = document.getElementById("dvHealCard"); if (card && card.classList.contains("on") !== on) card.replaceWith(dryCard(on)); if (hc && hc.classList.contains("on") !== hon) hc.replaceWith(healCard(hon)); const ton = DL.testOf(nv), tc = document.getElementById("dvTestCard"); if (tc && tc.classList.contains("on") !== ton) tc.replaceWith(testCard(ton)); }
+    if (c.settings) { const nv = c.settings.newValue || {}, on = DL.dryOf(nv), card = document.getElementById("dvDryCard"), hon = DL.healOf(nv), hc = document.getElementById("dvHealCard"); if (card && card.classList.contains("on") !== on) card.replaceWith(dryCard(on)); if (hc && hc.classList.contains("on") !== hon) hc.replaceWith(healCard(hon)); }
     if (c.devTest) { const t = c.devTest.newValue, l = document.getElementById("dvTestSt"), s = document.getElementById("dvStop"); if (l) l.textContent = testLine(t); if (s) s.hidden = !t?.running; }
   });
 
