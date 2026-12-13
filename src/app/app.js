@@ -1084,6 +1084,7 @@
     S.view = VIEWS[name] ? name : "jobs";
     /* the long control panel belongs to the dashboard only — settings, CV, applications… open as plain wide pages */
     { const onDash = S.view === "jobs"; document.getElementById("side").hidden = !onDash; document.getElementById("shell").classList.toggle("solo", !onDash); }
+    { const d = document.getElementById("navDev"); if (d) d.hidden = !(S.settings.ui?.devTools || S.view === "dev"); }
     $top.querySelectorAll("#nav button").forEach((b) => b.setAttribute("aria-current", b.dataset.view === S.view ? "page" : "false")); drawNavBadge();
     { const cur = $top.querySelector("#nav button[aria-current=page]"), nav = cur?.parentElement; if (cur && nav.scrollWidth > nav.clientWidth) nav.scrollTo({ left: cur.offsetLeft - (nav.clientWidth - cur.offsetWidth) / 2 }); }          // phone: the menu is one scrolling row — keep the open page in view
     const shown = VIEWS[S.view]();
@@ -1294,11 +1295,12 @@
     const rq = await HA.store.get("reviewQ", []), p = S.profile || {}, photo = await HA.store.get("photoFile", null), st = applyStats(apps), ap = await HA.store.get("applyState", null), oe = await HA.store.get("outreachState:email", null), ol = await HA.store.get("outreachState:li", null), runA = !!ap?.running, run = runA || !!oe?.running || !!ol?.running, cap = S.settings.apply?.dailyCap ?? 25;
     const nameAr = [p.firstName, p.lastName].filter(Boolean).join(" ") || "—", nameEn = [p.firstNameEn, p.lastNameEn].filter(Boolean).join(" ");
     const au = await HA.store.get("autoState", null), autoRun = !!au?.running, nSel = SEL.size + RV.sel.size;
+    const status = statusOf({ run, autoRun, au, ap, rq, st, apps });          // one primary button on screen: the fix when something waits on you, otherwise «ابدأ»
     const ctl = run || autoRun
       ? h("button", { class: "btn danger", style: "width:100%", id: "stopAll", onclick: async (e) => { await UI.busy(e.target, async () => { try { await send({ type: "auto:stop" }); await send({ type: "apply:stop" }); await send({ type: "outreach:stop" }); } catch (er) { UI.toast(er.message, 5000); } }); } }, (autoRun ? (au.mode === "custom" ? "⏸ إيقاف الأتمتة التفصيلية" : "⏸ إيقاف الأتمتة الكاملة") : "⏸ إيقاف الكل"))
       : h("div", { style: "display:grid;gap:8px" },
-        h("button", { class: "btn p", style: "width:100%;font-size:16px;padding:12px", id: "startAll", onclick: () => startHub("all") }, "▶ ابدأ (بحث + تقديم)"),
-        h("button", { class: "btn", style: "width:100%;padding:11px", id: "startCustom", onclick: () => detailedFlow() }, nSel ? `🎛 الأتمتة التفصيلية (${nSel} محدد)` : "🎛 الأتمتة التفصيلية"));
+        h("button", { class: "btn " + (nSel || status.fix ? "" : "p"), style: "width:100%;font-size:16px;padding:12px", id: "startAll", onclick: () => startHub("all") }, "▶ ابدأ (بحث + تقديم)"),
+        nSel ? h("button", { class: "btn p", style: "width:100%;padding:11px", id: "startCustom", onclick: () => detailedFlow() }, `🎛 الأتمتة التفصيلية (${nSel} محدد)`) : null);
     const mx = Math.max(5, ...st.week.map((w) => w.n)), sites = Object.entries(st.bySite).sort((a, b) => b[1] - a[1]);
     return h("div", { class: "card prof" }, h("div", { class: "pc pc1" },
       h("div", { class: "pr-top" }, h("div", { class: "avatar", "aria-hidden": "true" }, photo ? h("img", { src: photoUrl(photo), alt: "" }) : (p.firstName || "؟").trim()[0]),
@@ -1318,8 +1320,29 @@
       h("div", { style: "margin-top:10px" }, HA.autoui.card({ noStop: true })),
       HA.ai.ready({ ...HA.ai.DEFAULTS, ...(S.settings.ai || {}) }) ? null : HA.autoui.aiNotice(HA.autoui.aiState(S.settings.ai), { id: "aiHint", soft: true, why: "يكمّل التقديم المتعثّر ويكيّف سيرتك — أضف مفتاحه من الإعدادات.", onFixed: async () => { S.settings = await HA.store.get("settings", {}); drawSide(); } }),
       null), h("div", { class: "pc pc3" },
-      h("div", { style: "margin-top:2px;display:grid;gap:8px" }, ctl, rq.length ? h("button", { class: "btn", onclick: () => send({ type: "review:open" }) }, `✉ مراجعة ${rq.length} رسالة قبل الإرسال`) : null, h("button", { class: "btn sm", onclick: () => historyModal() }, "سجل التقديم بالأيام"))));
+      h("div", { style: "margin-top:2px;display:grid;gap:8px" }, statusBox(status), status.fix ? h("button", { class: "btn p", style: "width:100%;padding:12px", id: "nextStep", onclick: status.fix.go }, status.fix.label) : null, ctl,
+        h("details", { class: "more-fold", id: "moreOpts" }, h("summary", {}, "خيارات أكثر"),
+          h("div", { class: "more-body" },
+            nSel ? null : h("button", { class: "btn", id: "startCustom", onclick: () => detailedFlow() }, "🎛 الأتمتة التفصيلية"),
+            nSel ? null : h("div", { class: "hint" }, "تختار بنفسك المواقع والوظائف والمسؤولين."),
+            rq.length && status.fix?.id !== "review" ? h("button", { class: "btn", onclick: () => send({ type: "review:open" }) }, `✉ مراجعة ${rq.length} رسالة قبل الإرسال`) : null,
+            h("button", { class: "btn sm", onclick: () => historyModal() }, "سجل التقديم بالأيام"))))));
   }
+  /* the dashboard's one-line status: what is happening now and the ONE thing to do next.
+     idle = جاهز, active = يشتغل, warn = ينتظرك, done = خلص اليوم. Reads state only — starting / stopping stays on the same buttons as before. */
+  function statusOf({ run, autoRun, au, ap, rq, st, apps }) {
+    const busy = run || autoRun, waits = ap?.waiting || (ap?.waits && Object.keys(ap.waits).length) || au?.waiting;
+    if (busy && waits) return { kind: "warn", label: "ينتظرك", text: "التقديم واقف عند خطوة لازم تسويها أنت (دخول أو تحقق) في التبويب المفتوح — بعدها يكمل لحاله." };
+    if (busy) return { kind: "active", label: "يشتغل الحين", text: "نبحث ونقدّم لك — تقدر تسكّر الصفحة وبنرسل لك تنبيه إذا احتجناك." };
+    if (rq.length) return { kind: "warn", label: "ينتظرك", text: `${rq.length} رسالة جاهزة تنتظر مراجعتك قبل الإرسال.`, fix: { id: "review", label: "✉ راجع الرسائل", go: () => send({ type: "review:open" }) } };
+    const qn = waitingOnMe(apps).length;
+    if (qn) return { kind: "warn", label: "ينتظرك", text: `${qn} طلب يحتاج إجاباتك عشان يكمل.`, fix: { id: "answers", label: "جاوب الأسئلة", go: () => nav("apps") } };
+    const en = enabled(), acc = S.accSnap || {}, ok = ACCT.some((a) => a.kind !== "listing" && en[a.id] && (a.id === "gmail" ? S.gm?.connected : acc[a.id]?.loggedIn !== false));          // «not checked yet» is no problem: only accounts known to be signed out are
+    if (!ok) return { kind: "warn", label: "خطوة وحدة باقية", text: "ما فيه حساب مربوط للتقديم — سجّل دخولك في موقع واحد على الأقل (تحت في «حساباتي»).", fix: { id: "accounts", label: "اربط حساباتي", go: () => { const t = document.getElementById("acctToggle"); if (t?.getAttribute("aria-expanded") === "false") t.click(); document.querySelector(".acct-card")?.scrollIntoView({ behavior: "smooth", block: "start" }); } } };
+    if (st.today) return { kind: "done", label: "خلص اليوم", text: `قدّمت على ${st.today} وظيفة اليوم. تقدر تبدأ جولة ثانية أو ترجع بكرة.` };
+    return { kind: "idle", label: "جاهز", text: "اضغط «ابدأ» ونبحث في المواقع اللي اخترتها ونقدّم لك." };
+  }
+  const statusBox = (s) => { const moved = S.lastStatus && S.lastStatus !== s.kind; S.lastStatus = s.kind; return h("div", { class: "status-box st-" + s.kind + (moved ? " changed" : ""), id: "dashStatus", role: "status" }, h("span", { class: "status-chip " + s.kind }, h("i", { "aria-hidden": "true" }), s.label), h("p", {}, s.text)); };
   ext.storage.onChanged.addListener((c, area) => { if (area === "local" && (c.accounts || c.listingState || c.loginWatch)) { clearTimeout(refreshPanels._t); refreshPanels._t = setTimeout(refreshPanels, 150); } });
   ext.storage.onChanged.addListener((c, area) => { if (area === "local" && c.apps && S.view === "jobs") { clearTimeout(drawSide._ta); drawSide._ta = setTimeout(() => { if (!document.activeElement?.closest?.("#siteCaps")) drawSide(); }, 700); } });
   /* the name verdict in the side panel follows the profile / CV (only that line is redrawn — the rest of the panel is left alone) */
@@ -1351,7 +1374,7 @@
     const $side = document.getElementById("side");
     if ($side.hidden) return;
     const [gm, acc, apps0] = [await send({ type: "gmail:status" }).catch(() => ({ connected: false })), await HA.store.get("accounts", {}), await HA.store.get("apps", {})];
-    S.gm = gm;
+    S.gm = gm; S.accSnap = acc;
     const prof = await profileCard(apps0);
     const en = enabled(), hasCid = !!(S.settings.gmail?.clientId || gm.bundledCid);
     en.gmail = !!(en.gmail && gm.connected);          // Gmail is on only once connected (and not switched off by hand)
@@ -1391,9 +1414,8 @@
     tgl.addEventListener("click", () => setOpen(list.hidden));
     const wide = (S.settings.ui ||= {}).wide !== false;
     document.getElementById("shell").classList.toggle("wide", wide);
-    const wideBtn = h("button", { class: "btn sm", id: "wideToggle", type: "button", "aria-pressed": String(wide), title: wide ? "رجّع اللوحة عمود جنب الوظائف" : "اعرض اللوحة بالعرض فوق الوظائف — كل التفاصيل ظاهرة بدون التفاف", onclick: async () => { S.settings.ui.wide = !wide; await saveSettings(); drawSide(); } }, wide ? "↕ عرض جانبي" : "↔ عرض بالعرض");
     const inboxEl = await inboxCard().catch(() => null);
-    $side.replaceChildren(h("div", { class: "row space side-bar" }, h("span"), wideBtn), prof, ...(inboxEl ? [inboxEl] : []), h("div", { class: "card acct-card" },
+    $side.replaceChildren(prof, ...(inboxEl ? [inboxEl] : []), h("div", { class: "card acct-card" },
       h("div", { class: "row space" }, h("h2", {}, "حساباتي"), h("span", { class: "tag " + (ready === need.length ? "good" : ready ? "maybe" : "weak") }, `${ready} من ${need.length} جاهز`)),
       h("div", { class: "sumbar", "aria-hidden": "true" }, need.map((a) => h("i", { class: en[a.id] && stateOf(a) === "on" ? "ok" : "" }))),
       h("div", { class: "row acct-bar", id: "acctChecks" }, tgl,
@@ -1423,7 +1445,7 @@
   let DUPK = new Set();                                   // title|company of every job already applied to (the same job on another site counts as applied)
   async function viewJobs() {
     const wrap = h("div"), prog = h("div"), aprog = h("div"), lbox = h("div", { id: "listingBox" }), list = h("div"), bar = h("div", { class: "selbar", hidden: true });
-    $main.replaceChildren(wrap); wrap.append(prog, aprog, lbox, list, bar);
+    $main.replaceChildren(wrap); wrap.append(prog, aprog, lbox, list, bar); [prog, aprog, lbox].forEach((el) => UI.autoAnimate(el));
     /* board D: one card per running job — title, one status line, a bar, one row per site / lane */
     const runCard = (icon, title, sub, pct, rows, extra = []) => h("div", { class: "card runcard" }, h("div", { class: "rc-h" }, h("b", {}, icon + " " + title), sub ? h("div", { class: "hint", style: "margin:2px 0 0" }, sub) : null),
       pct == null ? null : h("div", { class: "prog" }, h("i", { style: `width:${Math.max(2, Math.min(100, pct))}%` })),
@@ -2243,9 +2265,10 @@
       notify: [notifyCard()],
       look: [h("div", { class: "card" }, h("h2", {}, "المظهر واللغة"),
         h("div", { class: "set-row" }, h("div", {}, h("b", {}, "المظهر"), h("div", { class: "hint" }, "تلقائي يتبع إعداد جهازك.")), UI.themeSeg()),
+        uiSwitch("wideSet", "wide", "لوحة التحكم بالعرض", "مفعّل: اللوحة فوق قائمة الوظائف بكامل العرض. مطفأ: عمود جنب الوظائف.", true),
         h("div", { class: "set-row" }, h("div", {}, h("b", {}, "جولة «كيف يشتغل»"), h("div", { class: "hint" }, "أربع بطاقات قصيرة تعرّفك على البرنامج.")), h("button", { class: "btn", type: "button", id: "tourAgain", onclick: () => { nav("jobs"); setTimeout(() => tour(true), 300); } }, "شغّل الجولة")))],
       data: [data],
-      adv: [h("p", { class: "hint set-note" }, `${adv.length} أقسام نادراً ما تحتاجها — الافتراضي فيها مناسب لأغلب الناس.`), ...adv],
+      adv: [h("p", { class: "hint set-note" }, "أقسام نادراً ما تحتاجها — الافتراضي فيها مناسب لأغلب الناس."), ...adv, devToolsCard()],
     };
     const want = location.hash.split("/")[1], first = SET_SECS.some(([k]) => k === want) ? want : "account";
     const panes = {}, menu = h("nav", { class: "set-menu", "aria-label": "أقسام الإعدادات" });
@@ -2256,12 +2279,23 @@
       history.replaceState(null, "", "#settings/" + k); window.scrollTo(0, 0);
     };
     for (const [k, label, ic] of SET_SECS) {
-      menu.append(h("button", { type: "button", "data-sec": k, onclick: () => show(k) }, h("span", { "aria-hidden": "true" }, ic), label, k === "adv" ? h("small", {}, String(adv.length)) : null));
+      menu.append(h("button", { type: "button", "data-sec": k, onclick: () => show(k) }, h("span", { "aria-hidden": "true" }, ic), label));
       panes[k] = h("section", { class: "set-pane", "aria-label": label }, ...body[k]);
     }
     const safe = h("div", { class: "set-safe", role: "note" }, "🛡 ما يكتب كلمات مرور أو رموز تحقق أو أرقام هوية أبداً، وفي LinkedIn أنت تضغط زر الإرسال بنفسك.");
     wrap.append(h("h1", { class: "set-h" }, "الإعدادات"), safe, h("div", { class: "set-wrap" }, menu, h("div", { class: "set-body" }, ...Object.values(panes))));
     show(first);
+  }
+  /* a settings switch saved under settings.ui (same key as before when it moved here) */
+  function uiSwitch(id, key, title, hint, dflt, after) {
+    const c = h("input", { type: "checkbox", role: "switch", id, checked: ((S.settings.ui || {})[key] ?? dflt) || undefined });
+    c.addEventListener("change", async () => { (S.settings.ui ||= {})[key] = c.checked; await saveSettings(); after?.(c.checked); });
+    return h("label", { class: "set-row", for: id }, h("div", {}, h("b", {}, title), h("div", { class: "hint" }, hint)), c);
+  }
+  /* developer tools: shows the «Live Debug» tab (live log, URL test, Stop Before Final Submit). Hidden by default — everyday use never needs it. */
+  function devToolsCard() {
+    return h("div", { class: "card" }, h("h2", {}, "أدوات المطوّر"),
+      uiSwitch("devTools", "devTools", "اعرض تبويب Live Debug", "السجل الحي واختبار رابط و«Stop Before Final Submit». للمطوّرين والتشخيص فقط.", false, (on) => { const d = document.getElementById("navDev"); if (d) d.hidden = !on; }));
   }
   /* searching reads each site in ONE background tab (no windows, no focus); this shows the pages instead, with the green bar and the live card */
   function searchPagesCard() {
