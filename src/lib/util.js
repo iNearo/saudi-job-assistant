@@ -88,7 +88,7 @@
     const def = Object.fromEntries(["linkedin", "bayt", "jadarat", "gulftalent", "naukrigulf", "indeed", "awamir", "ejob3"].map((id) => [id, chosen.includes(id)]));
     /* Gmail is on only when it is connected (and the person hasn't switched it off); never "on" for an account that was never linked */
     const gm = await (HA.gmail?.status ? HA.gmail.status().catch(() => null) : null);
-    return { preferEmail: true, dailyCap: 25, hourlyCap: 0, delayMode: "auto", delayMin: 20, delayMax: 55, emailMode: "review", ...a, enabled: { ...def, gmail: !!gm?.connected, ...(a.enabled || {}) } };
+    return { preferEmail: true, dailyCap: 3, hourlyCap: 0, delayMode: "auto", delayMin: 20, delayMax: 55, emailMode: "review", ...a, enabled: { ...def, gmail: !!gm?.connected, ...(a.enabled || {}) } };
   };
 
   /* the sites that are really ON: chosen in the goals AND not switched off in «حساباتي والتقديم» — search, the jobs list and apply all use this one answer */
