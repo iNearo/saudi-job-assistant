@@ -679,7 +679,7 @@
       aiBox());
   }
   /* pace and safety of applying: gap between messages, hourly and daily limits, and how e-mails go out */
-  const PACE_DEFAULTS = { preferEmail: true, dailyCap: 25, hourlyCap: 0, delayMode: "auto", delayMin: 20, delayMax: 55, emailMode: "review" };
+  const PACE_DEFAULTS = { preferEmail: true, dailyCap: 3, hourlyCap: 0, delayMode: "auto", delayMin: 20, delayMax: 55, emailMode: "review" };
   const limitsText = (P0) => { const P = { ...PACE_DEFAULTS, ...P0 }; return `⏱ الفاصل بين كل طلب: ${P.delayMode === "custom" ? `${P.delayMin}–${P.delayMax} ثانية` : "تلقائي (20–55 ثانية للمواقع و10–25 للإيميل)"} • الحد: ${P.hourlyCap ? P.hourlyCap + " بالساعة" : "بدون حد ساعي"} و${Math.min(P.dailyCap, HA.plan.SITE_MAX)} باليوم لكل موقع (الأعلى ${HA.plan.SITE_MAX})`; };
   function applyPrefsBlock() {
     const P = { ...PACE_DEFAULTS, ...(S.settings.apply || {}) };
@@ -1083,13 +1083,25 @@
   const flushEdit = () => { try { document.activeElement?.blur?.(); } catch { /* ignore */ } };
   g.addEventListener("pagehide", flushEdit); document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flushEdit(); });
   const nav = (hash) => { if (location.hash === "#" + hash) route(); else location.hash = hash; };
+  /* once: LinkedIn applications and recruiter messages became automatic — say so, and where to switch them off */
+  function liAutoNotice() {
+    if (S.settings.notices?.liAuto || document.querySelector("#modal-root > *")) return;
+    S.settings.notices = { ...(S.settings.notices || {}), liAuto: true }; saveSettings();
+    const close = UI.modal("الإرسال صار تلقائي", h("div", { id: "liAutoNote" },
+      h("p", {}, "طلبات LinkedIn تُرسل بنفسها، ورسائل المسؤولين (LinkedIn والإيميل) تُرسل تلقائياً مع فاصل بين كل رسالة."),
+      h("div", { class: "hint", style: "background:var(--maybe-bg);color:var(--maybe);padding:10px 12px;border-radius:12px;margin:8px 0" }, "تنبيه: LinkedIn يمنع الأتمتة في شروطه وقد يقيّد الحساب."),
+      h("p", { class: "hint" }, "تبغاها يدوي؟ الإعدادات ← المواقع والتقديم: شيل ✓ «LinkedIn: أرسل الطلب عني». وفي صفحة المسؤولين اختر «يدوي»."),
+      h("div", { class: "row", style: "gap:8px;margin-top:10px" },
+        h("button", { class: "btn p", type: "button", onclick: () => close() }, "تمام"),
+        h("button", { class: "btn", type: "button", onclick: () => { close(); nav("settings"); } }, "افتح الإعدادات"))));
+  }
   function route() {
     let [name, arg] = location.hash.replace(/^#/, "").split("/");
     if (name === "review") return viewReview(arg);
     if (name === "start") { history.replaceState(null, "", "#jobs"); name = "jobs"; setTimeout(() => startHub("all"), 500); }       // the toolbar popup's «▶ ابدأ» opens the same start box
     if (name === "detailed") { history.replaceState(null, "", "#jobs"); name = "jobs"; setTimeout(() => detailedFlow(), 400); }       // the toolbar popup's «الأتمتة التفصيلية»
     if (name === "welcome" || !S.onboarded) return wizard(name === "welcome" && S.step ? S.step : firstStep());
-    $top.hidden = false; document.getElementById("shell").classList.remove("solo"); document.getElementById("side").hidden = false; S.refreshJobs = null; drawSide(); autoCheck();
+    $top.hidden = false; document.getElementById("shell").classList.remove("solo"); document.getElementById("side").hidden = false; S.refreshJobs = null; drawSide(); autoCheck(); if (!S.settings.notices?.liAuto) setTimeout(liAutoNotice, 600);
     S.view = VIEWS[name] ? name : "jobs";
     /* the long control panel belongs to the dashboard only — settings, CV, applications… open as plain wide pages */
     { const onDash = S.view === "jobs"; document.getElementById("side").hidden = !onDash; document.getElementById("shell").classList.toggle("solo", !onDash); }
@@ -1183,7 +1195,7 @@
   const applyOff = (j) => enabled()[j.source] === false && !(j.emails?.length && S.gm?.connected && enabled().gmail && (S.settings.apply?.preferEmail ?? true));
   const setEnabled = async (id, on) => {
     if (id === "gmail" && on && !S.gm?.connected) return UI.toast("اربط Gmail أولاً (من «إعداد الربط» أو «ربط Gmail»)، وبعدها يتفعّل التقديم بالإيميل.", 5000);
-    S.settings.apply = { preferEmail: true, dailyCap: 25, ...(S.settings.apply || {}), enabled: { ...((S.settings.apply || {}).enabled || {}), [id]: on } }; await saveSettings(); drawSide(); S.refreshJobs?.();
+    S.settings.apply = { preferEmail: true, dailyCap: 3, ...(S.settings.apply || {}), enabled: { ...((S.settings.apply || {}).enabled || {}), [id]: on } }; await saveSettings(); drawSide(); S.refreshJobs?.();
   };
   const checking = {};
   /* `open` = the person pressed a button: allowed to look in a background tab, and always says what it found (never a silent click) */
@@ -1253,7 +1265,6 @@
   };
   /* ---------- the daily limit PER SITE (with each site's logo) — editable right here; a site with no number of its own uses the general default from the settings ---------- */
   const CAP_SITES = ["linkedin", "jadarat", "bayt", "gulftalent", "naukrigulf", "indeed", "awamir", "ejob3", "gmail"];
-  const cap0 = () => S.settings.apply?.dailyCap ?? 25;
   function siteCapsBlock(st, apps) {
     const en = enabled(), ap = { ...PACE_DEFAULTS, ...(S.settings.apply || {}) };
     const ids = CAP_SITES.filter((id) => en[id] !== false && (id !== "gmail" || en.gmail)), show = ids.length ? ids : ["linkedin"];
@@ -1408,7 +1419,7 @@
           h("div", { class: "sub" }, (isL ? (en[a.id] ? "نفرز إعلاناته ونقدّم عبر الرابط الرسمي لكل إعلان" : "متوقف") : en[a.id] ? (isG ? "التقديم بالإيميل مفعّل" : "التقديم مفعّل") : (isG ? (gm.connected ? "التقديم بالإيميل متوقف" : "ما فيه تقديم بالإيميل قبل ما تربط Gmail") : "التقديم متوقف")) + (!isG && !isL && ac.at ? " • فُحص " + UI.ago(ac.at) : ""))),
         h("div", { class: "swl" }, sw, h("span", {}, en[a.id] ? "مفعّل" : "متوقف")),
         btns.length ? h("div", { class: "btns" }, ...btns) : null,
-        a.id === "linkedin" ? (() => { const c = h("input", { type: "checkbox", id: "liMsgToggle", checked: S.settings.apply?.liMessages !== false || undefined, style: "width:18px;height:18px;min-height:0;flex:none" }); c.addEventListener("change", async () => { S.settings.apply = { preferEmail: true, dailyCap: 25, ...(S.settings.apply || {}), liMessages: c.checked }; await saveSettings(); }); return h("label", { class: "row", for: "liMsgToggle", style: "grid-column:2/-1;gap:8px;cursor:pointer;margin-top:6px;flex-wrap:nowrap;align-items:flex-start" }, c, h("span", { class: "sub", style: "margin:0" }, "راسل مسؤولي التوظيف على LinkedIn (رسائل خاصة) مع التقديم — داخل «الأتمتة الكاملة» أو «الأتمتة التفصيلية» وتفعيل LinkedIn")); })() : null,
+        a.id === "linkedin" ? (() => { const c = h("input", { type: "checkbox", id: "liMsgToggle", checked: S.settings.apply?.liMessages !== false || undefined, style: "width:18px;height:18px;min-height:0;flex:none" }); c.addEventListener("change", async () => { S.settings.apply = { preferEmail: true, dailyCap: 3, ...(S.settings.apply || {}), liMessages: c.checked }; await saveSettings(); }); return h("label", { class: "row", for: "liMsgToggle", style: "grid-column:2/-1;gap:8px;cursor:pointer;margin-top:6px;flex-wrap:nowrap;align-items:flex-start" }, c, h("span", { class: "sub", style: "margin:0" }, "راسل مسؤولي التوظيف على LinkedIn (رسائل خاصة) مع التقديم — داخل «الأتمتة الكاملة» أو «الأتمتة التفصيلية» وتفعيل LinkedIn")); })() : null,
         !isG && st === "off" && a.tip ? h("div", { class: "sub", style: "grid-column:2/-1" }, a.tip) : null);
     });
     const cs = Object.entries(await HA.store.get("companySites", {})).filter(([, v]) => v.has);
@@ -1431,7 +1442,7 @@
       h("div", { class: "row space" }, h("h2", {}, "حساباتي"), h("span", { class: "tag " + (ready === need.length ? "good" : ready ? "maybe" : "weak") }, `${ready} من ${need.length} جاهز`)),
       h("div", { class: "sumbar", "aria-hidden": "true" }, need.map((a) => h("i", { class: en[a.id] && stateOf(a) === "on" ? "ok" : "" }))),
       h("div", { class: "row acct-bar", id: "acctChecks" }, tgl,
-        h("button", { class: "btn sm", id: "checkAll", title: "يفحص إذا حساباتك مربوطة", onclick: () => { setOpen(true); checkPlatforms(SITE_IDS.filter((p) => en[p]), true); } }, "🔄 افحص")),
+        h("button", { class: "btn sm", id: "checkAll", title: "يفحص إذا حساباتك مربوطة", onclick: () => { setOpen(true); checkPlatforms(SITE_IDS.filter((p) => en[p])); } }, "🔄 افحص")),
       list,
       h("p", { class: "hint", style: "margin:10px 0 0" }, "🔒 تسجيل الدخول دائماً منك أنت."));
     /* everyday view: accounts, today's numbers, obstacles. Everything else waits in «أدوات إضافية» (closed until opened; remembered) */
@@ -1486,7 +1497,7 @@
         try { if (run) await send({ type: "search:stop" }); await send({ type: "auto:stop" }).catch(() => {}); await send({ type: "apply:stop" }).catch(() => {}); await send({ type: "outreach:stop" }).catch(() => {}); } catch (err) { UI.toast(err.message, 6000); }
         if (prog.isConnected) drawProg(); }) }, auto?.running ? "■ إيقاف الأتمتة" : run && !busyAny ? "■ إيقاف البحث" : "■ إيقاف الكل");
       const goBtn = h("button", { id: "jobsSearch", type: "button", class: "btn p lg start-go", onclick: () => startHub("all") }, "ابدأ التقديم");
-      const startBox = h("section", { class: "hero-band start-box", id: "jobsStart" }, UI.debugBadge("jobsDbg"),
+      const startBox = h("section", { class: "hero-band start-box", id: "jobsStart" },
         h("div", { class: "hero-row" },
           h("div", { class: "hero-txt" },
             h("div", { class: "eyebrow" }, run ? "البحث شغّال الحين" : busyAny ? "التقديم شغّال الحين" : nFit ? `${nFit} وظيفة تناسبك` : "مساعد التوظيف"),
@@ -1590,7 +1601,7 @@
     };
     S.refreshJobs = drawList; S.refreshListing = drawListing;
     await drawProg(); await drawApplyProg(); await drawListing(); await drawList();
-    const onChange = (c, area) => { if (area !== "local" || S.view !== "jobs") return; if (c.searchState || c.autoState || (c.applyState && !!c.applyState.oldValue?.running !== !!c.applyState.newValue?.running) || c["outreachState:email"] || c["outreachState:li"]) drawProg(); if (c.applyState) drawApplyProg(); if (c.listingState || c.jobs) { clearTimeout(onChange._l); onChange._l = setTimeout(drawListing, 300); } if (c.jobs || c.apps || c.settings) { clearTimeout(onChange._t); onChange._t = setTimeout(drawList, 400); } if (c.settings) { clearTimeout(onChange._s); onChange._s = setTimeout(drawListing, 500); } };
+    const onChange = (c, area) => { if (area !== "local" || S.view !== "jobs") return; if (c.searchState || c.autoState || (c.applyState && !!c.applyState.oldValue?.running !== !!c.applyState.newValue?.running) || c["outreachState:email"] || c["outreachState:li"]) drawProg(); else if (c.accounts || c.jobs || c.profile || c.cvFile) { clearTimeout(onChange._p); onChange._p = setTimeout(() => { if (S.view === "jobs") drawProg(); }, 400); } if (c.applyState) drawApplyProg(); if (c.listingState || c.jobs) { clearTimeout(onChange._l); onChange._l = setTimeout(drawListing, 300); } if (c.jobs || c.apps || c.settings) { clearTimeout(onChange._t); onChange._t = setTimeout(drawList, 400); } if (c.settings) { clearTimeout(onChange._s); onChange._s = setTimeout(drawListing, 500); } };
     if (viewJobs._l) ext.storage.onChanged.removeListener(viewJobs._l);
     viewJobs._l = onChange; ext.storage.onChanged.addListener(onChange);
   }
@@ -1655,7 +1666,7 @@
       h("div", { class: "hint" }, limitsText(P)),
       !gm.connected && sel.some((j) => j.emails?.length) ? h("p", { class: "hint" }, "بعض الوظائف فيها إيميل لكن Gmail غير مربوط — ستُقدَّم عبر الموقع إن أمكن.") : null,
       h("p", {}, "ستفتح الإضافة كل وظيفة في تبويب خلفي، تعبّي النموذج من بياناتك وإجاباتك المحفوظة، وترسل الطلب نيابةً عنك بحسابك المسجّل دخوله. أي شي ما قدرت تجاوب عليه (سؤال جديد، رمز تحقق، كابتشا، تسجيل دخول) توقف عنده وتضعه تحت «تحتاج منك» بدل ما تخمّن."),
-      h("div", { class: "hint", style: "background:var(--maybe-bg);color:var(--maybe);padding:10px 12px;border-radius:12px;margin:8px 0" }, `تنبيه: بعض المنصات (خصوصاً LinkedIn) تمنع التقديم الآلي في شروطها وقد تقيّد الحساب. لذلك نترك 20–55 ثانية بين الطلبات ونتوقف عند ${P.dailyCap} طلباً في اليوم. تأكد أنك مسجّل دخولك في المنصات.`),
+      h("div", { class: "hint", style: "background:var(--maybe-bg);color:var(--maybe);padding:10px 12px;border-radius:12px;margin:8px 0" }, `تنبيه: بعض المنصات (خصوصاً LinkedIn) تمنع التقديم الآلي في شروطها وقد تقيّد الحساب. لذلك نترك 20–55 ثانية بين الطلبات ونتوقف عند ${Math.min(+P.dailyCap || HA.plan.SITE_MAX, HA.plan.SITE_MAX)} طلبات لكل موقع في اليوم. تأكد أنك مسجّل دخولك في المنصات.`),
       nm ? h("div", { class: "warn" }, "⚠ الاسم في سيرتك ما يطابق الاسم في البرنامج — التقديم باسمين مختلفين قد يسبب رفض الطلب.") : null,
       nameAg ? h("label", { class: "row", for: "nameAg", style: "cursor:pointer;margin:8px 0" }, nameAg, h("span", {}, "أتحمّل مسؤولية التقديم مع اختلاف الاسم")) : null,
       h("label", { class: "row", for: "ag", style: "cursor:pointer;margin:8px 0" }, agree, h("b", {}, "أوافق أن تقدّم الإضافة على هذه الوظائف نيابةً عني")),
@@ -2380,7 +2391,6 @@
         h("div", { class: "row", style: "gap:8px;flex-wrap:wrap;align-items:center" }, srcBadge, checkBtn, resetBtn), srcInfo,
         h("p", { class: "hint", style: "margin:6px 0 0" }, `ليش تكتب المستودع؟ عشان البرنامج يتحدّث مباشرة من GitHub بضغطة، بدون ما تنزّل ملف zip وتفكّه بنفسك. وتقدر تغيّره لو تبي تجرّب نسخة ثانية (fork) أو تبدّل بين مستودعات. ننصح بالمستودع الرسمي ${U.OFFICIAL} — هو الافتراضي.`)),
       h("label", { class: "row", style: "gap:8px;align-items:center;margin:8px 0" }, auto, h("span", {}, "فحص تلقائي كل يوم وإشعار لما تنزل نسخة جديدة (ما يثبّت شي لوحده).")),
-      UI.debugBadge("updDbg"),
       h("div", { class: "row" }, fileIn, ghBtn, zipBtn),
       out);
   }
