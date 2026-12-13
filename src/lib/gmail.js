@@ -53,7 +53,44 @@
   const OFFER = /(offer letter|pleased to offer|job offer|عرض وظيفي|يسعدنا ان نعرض|يسعدنا أن نعرض)/i;
   const classify = (txt) => (OFFER.test(txt) ? "offer" : REJECT.test(txt) ? "rejected" : INTERVIEW.test(txt) ? "interview" : "replied");
 
+  /* ---- the code / link a company site e-mails while the person signs up there (Settings → «رموز التحقق من Gmail», off by default).
+     Only an e-mail of these minutes that names the employer or the site — never one that looks like a bank, Nafath / Absher, payment or
+     account-security message (those are never typed into a job site). Nothing is kept; the code never goes to the log.
+     The rules come from the earlier version (git 1072117). Reads with the gmail.readonly scope the person already gave. ---- */
+  const V_WORD = /code|verification|verify|otp|passcode|one[- ]time|confirm|activat|رمز|كود|التحقق|تحقق|تفعيل|تأكيد|تاكيد/i;
+  const V_PRIVATE = /\bbank\b|banking|بنك|مصرف|nafath|نفاذ|absher|أبشر|ابشر|tawakkalna|توكلنا|sadad|سداد|\bmada\b|مدى|stc ?pay|paypal|apple ?id|google account|microsoft account|transaction|payment|purchase|credit card|بطاقة|عملية شراء|الدفع|security alert|sign-?in attempt|new sign-?in|تسجيل دخول جديد/i;
+  const vCode = (t) => { const m = t.match(/(?:code|رمز|كود|otp|passcode|pin)[^0-9]{0,60}?(?<!\d)(\d{4,8})(?!\d)/i) || t.match(/(?<!\d)(\d{4,8})(?!\d)[^0-9]{0,40}(?:is your|هو رمز|رمز التحقق)/i); return m ? m[1] : ""; };
+  const vLink = (hrefs, keys) => hrefs.find((u) => { try { const x = new URL(u); return x.protocol === "https:" && /verif|confirm|activat|validat|register|token=|تفعيل/i.test(x.pathname + x.search) && !/unsubscribe|optout|opt-out|privacy|preferences/i.test(u) && keys.some((k) => x.hostname.toLowerCase().includes(k)); } catch { return false; } }) || "";
+  /* one e-mail (sender + subject + body text, its links) → { code } / { link } / null */
+  function verifyIn(text, hrefs, keys) {
+    const t = String(text || ""), low = t.toLowerCase(), ks = (keys || []).map((k) => String(k).toLowerCase()).filter((k) => k.length >= 3);
+    if (!ks.length || !V_WORD.test(t) || V_PRIVATE.test(t) || !ks.some((k) => low.includes(k))) return null;
+    const code = vCode(t); if (code) return { code };
+    const link = vLink(hrefs || [], ks); return link ? { link } : null;
+  }
+  const b64u = (s) => { try { const b = atob(String(s || "").replace(/-/g, "+").replace(/_/g, "/")); return new TextDecoder().decode(Uint8Array.from(b, (c) => c.charCodeAt(0))); } catch { return ""; } };
+  function partsOf(p, out = { text: "", html: "" }) {
+    if (!p) return out;
+    if (p.mimeType === "text/plain" && p.body?.data) out.text += b64u(p.body.data) + "\n";
+    if (p.mimeType === "text/html" && p.body?.data) out.html += b64u(p.body.data) + "\n";
+    for (const c of p.parts || []) partsOf(c, out);
+    return out;
+  }
   HA.gmail = {
+    verifyIn,
+    /* the newest matching e-mail since `since` (ms) → { code } / { link } (+ from: the sender domain) / null */
+    async findVerify({ keys, since }) {
+      const q = encodeURIComponent("newer_than:1d (code OR verification OR verify OR confirm OR activate OR activation OR otp OR رمز OR تحقق OR تفعيل OR تأكيد)");
+      const l = await api(`/messages?q=${q}&maxResults=10`);
+      for (const { id } of l.messages || []) {
+        const m = await api(`/messages/${id}?format=full`).catch(() => null); if (!m || +m.internalDate < since) continue;
+        const H = (n) => (m.payload?.headers || []).find((x) => x.name.toLowerCase() === n)?.value || "", from = H("from"), body = partsOf(m.payload);
+        const hrefs = [...body.html.matchAll(/href=["']([^"']+)["']/gi)].map((x) => x[1].replace(/&amp;/g, "&")).concat([...body.text.matchAll(/https:\/\/[^\s<>"')]+/g)].map((x) => x[0]));
+        const text = `${from}\n${H("subject")}\n${body.text || body.html.replace(/<style[\s\S]*?<\/style>|<[^>]+>/gi, " ").replace(/&nbsp;/g, " ")}`;
+        const r = verifyIn(text, hrefs, keys); if (r) return { ...r, from: (from.match(/@([\w.-]+)/) || [])[1] || "" };
+      }
+      return null;
+    },
     redirectUrl, bundledClientId, clientIdOf,
     SCOPES,
     classify,

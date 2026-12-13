@@ -7,7 +7,7 @@
 
   /* the optional sign-up preparation: the agent fills the non-secret fields of a sign-up form; the person types the password, accepts the terms and enters the code */
   AUTO.registerRow = (chk, id) => h("label", { class: "card row", for: id, style: "gap:8px;cursor:pointer;margin:8px 0;padding:10px;align-items:flex-start;flex-wrap:nowrap" }, h("span", { style: "flex:none;margin-top:2px" }, chk),
-    h("span", {}, h("b", {}, "📝 لو الموقع يطلب حساب وما عندي: جهّز لي التسجيل"), h("div", { class: "hint", style: "margin:2px 0 0" }, "الوكيل يفتح صفحة التسجيل ويعبّي بياناتك العادية (الاسم والإيميل والجوال). ", h("b", {}, "كلمة المرور وخانة الموافقة على الشروط ورمز التحقق تكتبها أنت"), " — يوقف عندها ويجيك إشعار.")));
+    h("span", {}, h("b", {}, "📝 لو الموقع يطلب حساب وما عندي: جهّز لي التسجيل"), h("div", { class: "hint", style: "margin:2px 0 0" }, "الوكيل يفتح صفحة التسجيل ويعبّي بياناتك العادية (الاسم والإيميل والجوال). ", h("b", {}, "كلمة المرور يقترحها متصفحك ويحفظها (ضغطة منك)، وخانة الموافقة ورمز الجوال عليك. رمز الإيميل نقراه من Gmail بس لو فعّلت «رموز التحقق من Gmail»."), " — يوقف عندها ويجيك إشعار.")));
 
 
   /* «the smart agent is not ready» — says WHY: no key yet (go to settings) or a key that is there but whose AI switch is off (one tap switches it on) */

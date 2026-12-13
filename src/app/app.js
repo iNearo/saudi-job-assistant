@@ -215,6 +215,56 @@
     }
     return { level, major, el: h("div", { class: "grid g2" }, UI.field("المستوى التعليمي", level), UI.field("التخصص (اختياري)", major, "اكتبه إنجليزي ثم | ثم عربي عشان يناسب كل المواقع.")) };
   }
+  /* the facts forms ask beyond level and major (university, graduation, GPA, current role, languages) + «اقترح من سيرتي ووثيقتي»: read the CV and the
+     graduation document (a PDF with text) and offer what they say — nothing changes until the person presses «استخدم». The titles his major and CV
+     point to are offered for his goals («وظايف تناسبك»). */
+  const EDU_MORE = [["eduUni", "الجامعة / الجهة التعليمية", "مثال: King Saud University | جامعة الملك سعود"], ["eduGradDate", "سنة التخرج", "مثال: 2025"],
+    ["eduGpa", "المعدل", "مثال: 4.2/5"], ["curTitle", "المسمى الوظيفي الحالي أو الأخير", "مثال: Accountant | محاسب"],
+    ["curEmployer", "جهة العمل الحالية أو الأخيرة", "مثال: Almarai | المراعي"], ["languages", "اللغات ومستواها", "مثال: Arabic (Native) | English (Fluent)"]];
+  const EDU_NAMES = { eduLevel: "المستوى التعليمي", eduMajor: "التخصص", ...Object.fromEntries(EDU_MORE.map(([k, l]) => [k, l])) };
+  async function eduDocText() {
+    const d = (await HA.store.get("docs", [])).filter((x) => ["grad", "transcript"].includes(x.kind) && !x.noFile).sort((a, b) => (b.at || 0) - (a.at || 0))[0];
+    if (!d) return { text: "", why: "none" };
+    if (d.type !== "application/pdf") return { text: "", why: "image", name: d.title || d.name };
+    try { const b64 = await HA.store.get("docb:" + d.id, ""); const text = await HA._cv.pdfText(HA.fromB64(b64).buffer); return { text, why: text.trim().length > 40 ? "" : "scan", name: d.title || d.name }; }
+    catch { return { text: "", why: "scan", name: d.title || d.name }; }
+  }
+  function eduMore() {
+    const p = S.profile || (S.profile = {}), inputs = {};
+    const save = async () => { for (const [k] of EDU_MORE) S.profile[k] = inputs[k].value.trim(); await HA.store.set("profile", S.profile); UI.toast("تم الحفظ"); };
+    for (const [k, , ph] of EDU_MORE) { inputs[k] = h("input", { type: "text", id: "pf-" + k, value: p[k] || "", placeholder: ph, autocomplete: "off" }); inputs[k].addEventListener("change", save); }
+    const box = h("div", { id: "eduSuggest" });
+    const setField = async (k, v) => {
+      if (inputs[k]) { inputs[k].value = v; S.profile[k] = v; }
+      else { const el = document.getElementById(k); if (el) { el.value = v; el.dispatchEvent(new Event("change")); } S.profile[k] = v; }
+      await HA.store.set("profile", S.profile);
+    };
+    const read = async (quiet) => {
+      const doc = await eduDocText(), sg = HA.eduparse.suggest({ cvText: S.cv?.text || "", docText: doc.text });
+      const rows = Object.entries(EDU_NAMES).filter(([k]) => sg[k] && HA.norm(String(sg[k])) !== HA.norm(String(S.profile[k] || "")));
+      const lvl = (v) => (HA.EDU.find((e) => e.id === v) || {}).ar || v;
+      const note = doc.why === "image" || doc.why === "scan" ? h("div", { class: "hint" }, `«${doc.name}» صورة أو ملف ممسوح ما فيه نص نقدر نقراه — اكتب بياناته بيدك فوق، أو ارفعه PDF فيه نص.`)
+        : doc.why === "none" ? h("div", { class: "hint" }, "ما رفعت «وثيقة تخرج» بعد — ارفعها تحت (PDF) ونقرا منها التخصص والجامعة وسنة التخرج.") : null;
+      const titles = HA.plan.suggestTitles(sg.eduMajor || S.profile.eduMajor, S.cv?.text || ""), has = new Set((S.goals.titles || []).map((t) => (typeof t === "string" ? t : t.en || t.ar || "").toLowerCase()));
+      const fresh = titles.filter((t) => !has.has(t.en));
+      box.replaceChildren(
+        rows.length ? h("div", { class: "card", style: "margin:10px 0;padding:12px" }, h("b", {}, `لقينا في ${doc.text ? "وثيقتك وسيرتك" : "سيرتك"}:`),
+          h("ul", { class: "dv-res" }, rows.map(([k, l]) => h("li", {}, h("span", {}, `${l}: `), h("b", {}, k === "eduLevel" ? lvl(sg[k]) : sg[k]), " ",
+            h("button", { type: "button", class: "btn sm", onclick: async (e) => { await setField(k, sg[k]); e.target.closest("li").remove(); UI.toast("تم الحفظ"); } }, "استخدم")))),
+          h("div", { class: "row", style: "margin-top:6px" }, h("button", { type: "button", class: "btn p sm", id: "eduUseAll", onclick: async () => { for (const [k] of rows) await setField(k, sg[k]); UI.toast("حفظنا الكل — تقدر تعدّل أي خانة"); read(true); } }, "استخدم الكل")))
+          : quiet ? null : h("div", { class: "hint", style: "margin:8px 0" }, "ما لقينا شي جديد غير اللي في ملفك."),
+        note,
+        titles.length ? h("div", { class: "card", style: "margin:10px 0;padding:12px" }, h("b", {}, "💼 وظايف تناسبك (من تخصصك وسيرتك)"),
+          h("div", { class: "row", style: "gap:6px;margin:6px 0" }, titles.map((t) => h("span", { class: `tag ${has.has(t.en) ? "good" : ""}` }, (has.has(t.en) ? "✓ " : "") + t.ar))),
+          fresh.length ? h("button", { type: "button", class: "btn sm", id: "eduAddTitles", onclick: async () => { S.goals = { ...S.goals, titlesAll: false, titles: [...(S.goals.titles || []), ...fresh] }; await saveGoals(); UI.toast(`أضفنا ${fresh.length} وظيفة لأهدافك — تعدّلها من «الأهداف»`); read(true); } }, `أضف ${fresh.length} لأهدافي`)
+            : h("div", { class: "hint" }, "كلها في أهدافك.")) : null);
+    };
+    if (eduMore.on) document.removeEventListener("ha:edu-doc", eduMore.on);       // one listener: the page is drawn again on every visit
+    eduMore.on = () => box.isConnected && read(true); document.addEventListener("ha:edu-doc", eduMore.on);
+    setTimeout(() => read(true), 0);
+    return h("div", {}, h("div", { class: "grid g2" }, EDU_MORE.map(([k, l]) => UI.field(l, inputs[k]))),
+      h("div", { class: "row", style: "margin-top:8px" }, h("button", { type: "button", class: "btn", id: "eduRead", onclick: (e) => UI.busy(e.target, () => read(false)) }, "📄 اقترح من سيرتي ووثيقتي")), box);
+  }
   /* extra documents added later (graduation document, certificates…) — attached only to a matching upload field */
   async function docsBlock() {
     const kindOf = (k) => (HA.DOC_KINDS.find((x) => x[0] === k) || [k, k])[1];
@@ -248,6 +298,7 @@
         await HA.store.set("docb:" + id, HA.toB64(new Uint8Array(await f.arrayBuffer())));
         await HA.store.patch("docs", (L) => [...L, { id, kind: kind.value, title: title.value.trim(), name: f.name, type, size: f.size, at: Date.now() }], []);
         title.value = ""; msg.textContent = ""; msg.className = "hint"; UI.toast("تمت إضافة المستند"); draw();
+        if (["grad", "transcript"].includes(kind.value)) document.dispatchEvent(new Event("ha:edu-doc"));     // a graduation document: read it for the profile suggestions
       } catch (e) { msg.textContent = e.message; msg.className = "hint err"; }
     });
     await draw();
@@ -302,7 +353,7 @@
       S.profile = { ...p, ...v }; await HA.store.set("profile", S.profile); await addCityToGoals(v.city); go(2);
     } }, "التالي ←");
     return h("div", { class: "card" }, h("h2", {}, "عرّفنا على نفسك"), h("p", { class: "lead" }, "نستخدمها لتعبئة نماذج التقديم. تبقى على جهازك فقط."),
-      h("div", { class: "set-safe", role: "note" }, (S.settings.apply?.liSubmit !== false ? "🛡 ما يكتب كلمات مرور أو رموز تحقق أو أرقام هوية." : "🛡 ما يكتب كلمات مرور أو رموز تحقق أو أرقام هوية، وفي LinkedIn أنت تضغط زر الإرسال بنفسك.")),
+      h("div", { class: "set-safe", role: "note" }, (S.settings.apply?.liSubmit !== false ? `🛡 ما يكتب كلمات مرور أو ${(S.settings.agent?.gmailCodes === true ? "رمز الجوال" : "رموز تحقق")} أو أرقام هوية.` : `🛡 ما يكتب كلمات مرور أو ${(S.settings.agent?.gmailCodes === true ? "رمز الجوال" : "رموز تحقق")} أو أرقام هوية، وفي LinkedIn أنت تضغط زر الإرسال بنفسك.`)),
       h("div", { class: "grid g2" }, UI.field("الاسم الأول (عربي)", fn), UI.field("الاسم الأخير (عربي)", ln)),
       h("div", { class: "grid g2" }, UI.field("First name (English)", fne), UI.field("Last name (English)", lne)), nameHint.el,
       UI.field("الإيميل (يفضّل إضافته)", em),
@@ -588,7 +639,7 @@
     return h("div", {}, h("p", { class: "hint", style: "margin-top:0" }, "اختياري. الإضافة تشتغل بالقواعد بدونه. مع المفتاح: «الوكيل الذكي» يتحكم بالمتصفح ويكمّل التقديم المتعثّر، ويكيّف سيرتك للوظيفة (من محتواها الحقيقي فقط)، ويصيغ رسالة التقديم، ويصنّف ردود الإيميل، ويراجع سيرتك. أول ما تحط المفتاح وينجح الاختبار يتفعّل تلقائياً. المفتاح يبقى على جهازك ويُرسل فقط لمزوّد الخدمة الذي تختاره."),
       h("label", { class: "row", for: "ai-en", style: "margin-bottom:8px;cursor:pointer" }, en, h("b", {}, "تفعيل وكيل الذكاء الاصطناعي")),
       h("b", {}, "اختر الوكيل"), seg, fields,
-      (() => { const c = h("input", { type: "checkbox", id: "ai-tailor", checked: S.settings.auto?.tailorCv !== false || undefined }); c.addEventListener("change", async () => { S.settings.auto = { ...(S.settings.auto || {}), tailorCv: c.checked }; await saveSettings(); }); return h("label", { class: "row", for: "ai-tailor", style: "margin-top:10px;cursor:pointer;align-items:flex-start;flex-wrap:nowrap" }, h("span", { style: "flex:none;margin-top:2px" }, c), h("span", {}, h("b", {}, "✂ كيّف سيرتي لكل وظيفة في الأتمتة"), h("div", { class: "hint", style: "margin:2px 0 0" }, "نعيد ترتيب ملخّصك ومهاراتك وبنود خبراتك بحسب الوظيفة من محتوى سيرتك فقط، ونرسلها نسخة .docx نظيفة. ما نضيف خبرة ولا شهادة ولا مهارة ما عندك، وسيرتك الأصلية ما تتغيّر. أطفئه لو تبي ترسل ملفك الأصلي كما هو."))); })(),
+      h("div", { style: "margin-top:10px" }, h("b", {}, "📄 السيرة اللي ترسل في التقديم"), cvChoice("ai-tailor", S.settings.auto?.tailorCv !== false, async (v) => { S.settings.auto = { ...(S.settings.auto || {}), tailorCv: v }; await saveSettings(); })),
       (() => { const c = h("input", { type: "checkbox", id: "auto-general", checked: S.settings.auto?.general === true || undefined }); c.addEventListener("change", async () => { S.settings.auto = { ...(S.settings.auto || {}), general: c.checked }; await saveSettings(); }); return h("label", { class: "row", for: "auto-general", style: "margin-top:10px;cursor:pointer;align-items:flex-start;flex-wrap:nowrap" }, h("span", { style: "flex:none;margin-top:2px" }, c), h("span", {}, h("b", {}, "🧰 لو ما لقينا في تخصصك: وظائف عامة ما تحتاج خبرة عالية"), h("div", { class: "hint", style: "margin:2px 0 0" }, "الأتمتة تبحث أول بتخصصك ثم بمجال سيرتك؛ لو ما طلع شي تقدّم على دعم فني وخدمة عملاء وإدخال بيانات ومساعد إداري واستقبال ومبيعات (خريج/مبتدئ) وتكيّف سيرتك. مطفي = نسألك وقتها."))); })());
   }
 
@@ -607,6 +658,11 @@
       } else { try { await ext.permissions.remove({ origins: ["*://*/*"] }); } catch { /* */ } }
       A().enabled = en.checked; await saveSettings(); UI.toast(en.checked ? "فعّلنا الوكيل" : "أوقفنا الوكيل");
     });
+    const codeBox = h("input", { type: "checkbox", id: "agent-gmailCodes", checked: a.gmailCodes === true || undefined });
+    codeBox.addEventListener("change", async () => {
+      if (codeBox.checked && !(await send({ type: "gmail:status" }).catch(() => ({}))).connected) { codeBox.checked = false; return UI.toast("اربط Gmail أولاً (الإعدادات ← المواقع والتقديم ← Gmail) — نقرا منه رسالة التحقق.", 6000); }
+      A().gmailCodes = codeBox.checked; await saveSettings(); UI.toast(codeBox.checked ? "نقرا رمز التحقق من رسالة الشركة في Gmail ونكتبه" : "رموز التحقق تكتبها أنت");
+    });
     const regBox = h("input", { type: "checkbox", id: "agent-register", checked: a.register || undefined }); regBox.addEventListener("change", async () => { A().register = regBox.checked; await saveSettings(); });
     const radio = (v, t) => { const r = h("input", { type: "radio", name: "agmode", value: v, checked: a.mode === v || undefined }); r.addEventListener("change", async () => { A().mode = v; await saveSettings(); }); return h("label", { class: "row", style: "gap:6px;cursor:pointer" }, r, t); };
     const ask = h("input", { type: "checkbox", checked: a.askMode !== false || undefined }); ask.addEventListener("change", async () => { A().askMode = ask.checked; await saveSettings(); });
@@ -618,8 +674,10 @@
       h("p", { class: "hint", style: "margin-top:0" }, "اختياري. وكيل يفتح موقع الشركة في نافذة وسط الشاشة، يقرأ الصفحة ويعبّي بياناتك ويجاوب الأسئلة من سيرتك، ويسألك لو احتاج شي. يشتغل في متصفحك أنت وبمفتاح الذكاء الاصطناعي حقك (Gemini / Claude / ChatGPT) — فكرته مستوحاة من أداة browser-use لكنه مكتوب داخل الإضافة."),
       h("label", { class: "row", for: "agent-en", style: "margin-bottom:8px;cursor:pointer" }, en, h("b", {}, "تفعيل الوكيل الذكي (يطلب صلاحية «كل المواقع»)")),
       HA.autoui.registerRow(regBox, "agent-register"),
+      h("label", { class: "card row", for: "agent-gmailCodes", style: "gap:8px;cursor:pointer;margin:8px 0;padding:10px;align-items:flex-start;flex-wrap:nowrap" }, h("span", { style: "flex:none;margin-top:2px" }, codeBox),
+        h("span", {}, h("b", {}, "📧 رموز التحقق من Gmail (مقفل افتراضياً)"), h("div", { class: "hint", style: "margin:2px 0 0" }, "لما تنشئ حساب في موقع شركة ويرسل لك رمز أو رابط تفعيل على الإيميل: نقراه من رسالة نفس الشركة اللي وصلت الحين ونكتبه أو نفتحه. ما نحفظ الرمز ولا نكتبه في السجل، وما نلمس رسائل البنوك أو نفاذ/أبشر أو الدفع. رمز الجوال (SMS) والكابتشا وكلمة المرور تبقى عليك.")) ),
       h("ul", { class: "hint", style: "margin:0 0 10px;padding-inline-start:18px" },
-        h("li", {}, "ما يكتب كلمات المرور ولا الرموز ولا رقم الهوية/الجواز/الآيبان، وما يوافق على الشروط عنك، وما يحل الكابتشا — يوقف ويقولك وش تسوي."),
+        h("li", {}, "ما يكتب كلمات المرور ولا رمز الجوال ولا رقم الهوية/الجواز/الآيبان، وما يحل الكابتشا — يوقف ويقولك وش تسوي. رمز الإيميل بس لو فعّلت «رموز التحقق من Gmail». كلمة المرور يقترحها المتصفح ويحفظها لك."),
         h("li", {}, "ما يخرج من الموقع، وما يجهّز نموذج تسجيل إلا لو اخترت «لا، أنشئ لي حساب» أو فعّلت «جهّز لي التسجيل» (وكلمة المرور والموافقة والرمز منك دائماً)."),
         h("li", {}, "زر «إيقاف» ظاهر دايماً في اللوحة اللي تحت الصفحة، وإغلاق النافذة يوقفه.")),
       h("div", { class: "grid g2" },
@@ -630,6 +688,24 @@
       h("p", { class: "hint" }, "أو افتح أي صفحة تقديم، كليك يمين ← «شغّل الوكيل الذكي في هذه الصفحة»."),
       Object.keys(sites).length ? h("div", {}, h("b", {}, "مواقع الشركات اللي حددت حالة حسابك فيها"), h("div", { class: "row", style: "gap:6px;margin:6px 0" }, Object.entries(sites).map(([host, v]) => h("span", { class: "tag " + (v.has ? "good" : "gray") }, `${host} — ${v.has ? "عندي حساب" : "بدون حساب"} `, h("button", { class: "btn sm", "aria-label": "إزالة " + host, style: "padding:0 6px", onclick: async () => { await send({ type: "agent:site", host, has: null }); viewSettings(); } }, "✕"))))) : null,
       log.length ? h("details", { class: "how" }, h("summary", {}, "آخر تشغيلات الوكيل"), h("ul", { class: "hl" }, log.slice(0, 8).map((l) => h("li", {}, h("span", { class: "tm" }, new Date(l.at).toLocaleDateString("ar-SA-u-ca-gregory-nu-latn")), h("span", { class: "tx" }, `${l.host} — ${stT[l.status] || l.status}${l.summary ? ": " + l.summary : ""}`))))) : null);
+  }
+
+  /* «المواقع المسجّل فيها»: the company sites the agent prepared or made an account on (agent.js → portals). Never a password: the browser keeps that. */
+  async function portalsCard() {
+    const ST = { prepared: ["جهّزنا التسجيل — ينتظر كلمة مرورك", "maybe"], verified: ["تم تأكيد الإيميل", "maybe"], registered: ["الحساب جاهز", "good"] };
+    const box = h("div", { class: "card", id: "portalsCard" });
+    const draw = async () => {
+      const L = Object.values(await HA.store.get("portals", {})).sort((a, b) => (b.at || 0) - (a.at || 0));
+      box.replaceChildren(h("h2", {}, "المواقع المسجّل فيها"),
+        h("p", { class: "hint", style: "margin-top:0" }, "مواقع الشركات اللي أنشأنا لك فيها حساب أو جهّزنا التسجيل (من «تقديم خارجي» في LinkedIn وغيره). كلمات المرور ما نحفظها: يحفظها متصفحك."),
+        L.length ? h("ul", { class: "docs", id: "portalList" }, L.map((p) => h("li", {},
+          h("div", {}, h("b", {}, p.name || p.host), " ", h("span", { class: `tag ${(ST[p.status] || [])[1] || ""}` }, (ST[p.status] || [p.status])[0]),
+            h("div", { class: "hint" }, [h("bdi", {}, p.host), p.email ? h("span", {}, "الإيميل: ", h("bdi", {}, p.email)) : null, p.job ? h("span", {}, "أول وظيفة: ", h("bdi", {}, p.job)) : null, h("bdi", {}, new Date(p.at || p.firstAt).toLocaleDateString("en-GB"))].filter(Boolean).flatMap((x, i) => (i ? [" • ", x] : [x])))),
+          h("div", { class: "row", style: "gap:6px" }, p.url ? popLink(p.url, "افتح") : null,
+            h("button", { type: "button", class: "btn sm danger", onclick: async () => { await HA.store.patch("portals", (m) => { delete m[p.host]; return m; }, {}); draw(); } }, "شيل من القائمة")))))
+          : h("div", { class: "hint" }, "ما فيه مواقع للحين — تنضاف هنا تلقائياً أول ما الوكيل يجهّز لك تسجيل في موقع شركة."));
+    };
+    await draw(); return box;
   }
 
   /* saved answers the apply engine uses for application questions */
@@ -1084,6 +1160,17 @@
   g.addEventListener("pagehide", flushEdit); document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flushEdit(); });
   const nav = (hash) => { if (location.hash === "#" + hash) route(); else location.hash = hash; };
   /* once: LinkedIn applications and recruiter messages became automatic — say so, and where to switch them off */
+  /* «السيرة اللي ترسل»: the same CV file as it is, or a copy tailored for each job (that one needs the AI agent). One setting: settings.auto.tailorCv */
+  function cvChoice(name, tailor, set, aiOk = true) {
+    const opt = (v, title, hint) => {
+      const r = h("input", { type: "radio", name, value: v ? "tailor" : "same", checked: v === !!tailor || undefined, disabled: (v && !aiOk) || undefined });
+      r.addEventListener("change", () => { if (r.checked) set(v); });
+      return h("label", { class: "row", style: "gap:8px;cursor:pointer;margin:4px 0;align-items:flex-start;flex-wrap:nowrap" }, h("span", { style: "flex:none;margin-top:2px" }, r), h("span", {}, h("b", {}, title), h("div", { class: "hint", style: "margin:2px 0 0" }, hint)));
+    };
+    return h("div", { role: "radiogroup", "aria-label": "السيرة اللي ترسل" },
+      opt(false, "📄 نفس سيرتي — بدون أي تعديل", "نرسل ملفك الأصلي كما هو في كل طلب."),
+      opt(true, "✂ كيّف سيرتي لكل وظيفة", aiOk ? "نسخة لكل وظيفة نرتّب فيها ملخّصك ومهاراتك من محتوى سيرتك فقط — ما نضيف خبرة ولا شهادة ولا مهارة ما عندك. ملفك الأصلي ما يتغيّر." : "يحتاج وكيل الذكاء الاصطناعي (مفتاح Claude) من الإعدادات."));
+  }
   function liAutoNotice() {
     if (S.settings.notices?.liAuto || document.querySelector("#modal-root > *")) return;
     S.settings.notices = { ...(S.settings.notices || {}), liAuto: true }; saveSettings();
@@ -1796,7 +1883,7 @@
               chk2("saSearch", searchOn, h("b", {}, "🔎 ابحث عن وظائف جديدة في المواقع المحددة"), sitesNow.length ? `نبحث في ${sitesNow.map((x) => PNAME[x]).join("، ")} بأهدافك المحفوظة، وبعدها نقدّم على أفضل المطابقات${selJ.size ? " + اللي حدّدته" : ""}.` : "حدّد موقع واحد على الأقل."),
               chk2("saWiden", widenOn, h("b", {}, "🧭 لو ما طلعت وظائف: عدّل الفلتر والأهداف تلقائياً"), "يطلع لك تنبيه ويعطيك 5 ثواني (تلغي أو تطبّق الحين)، وبعدها يوسّع خطوة خطوة: المستوى ← تخصصك ← مجال سيرتك ← المكان ← المستوى الأعلى ← كل الوظائف ← حد التطابق، ويعيد البحث. وتقدر ترجّع هدفك الأصلي بضغطة."),
               chk2("saGeneral", generalOn, h("b", {}, "🧰 لو ما لقينا في تخصصك: قدّم كمان على وظائف عامة ما تحتاج خبرة عالية"), "مثل الدعم الفني وخدمة العملاء وإدخال البيانات والمساعد الإداري والاستقبال والمبيعات — بمستوى خريج/مبتدئ، ونكيّف سيرتك لكل وظيفة. لو ما علّمتها نسألك وقتها (نعم/لا)."),
-              chk2("saTailor", tailorOn, h("b", {}, "✂ كيّف سيرتي لكل وظيفة"), aiOk ? "يعيد ترتيب سيرتك وملخّصك بحسب الوظيفة من محتواها الحقيقي فقط — ما نضيف خبرة ولا شهادة ولا مهارة ما عندك. سيرتك الأصلية ما تتغيّر." : "يحتاج وكيل الذكاء الاصطناعي (مفتاح Claude)."))); })(),
+              h("div", { style: "margin-top:6px" }, h("b", {}, "📄 السيرة اللي ترسل"), cvChoice("saCv", tailorOn.checked && aiOk, (v) => { tailorOn.checked = v; }, aiOk)))); })(),
         h("div", { class: "card", id: "saAgentCard", style: "margin:8px 0;padding:12px" }, aiOk
           ? h("div", {}, chk2("saAgent", agentOn, h("b", {}, "🤖 الوكيل الذكي يتحكم بالمتصفح ويكمّل اللي ما يقدر السكربت يكمّله"), "موقع بعد موقع، وأنت ما تسوي شي. اللي يقدر عليه السكربت يخلص بدون الوكيل وبسرعة. يطلب صلاحية «كل المواقع» مرة وحدة."), AUTO_REG())
           : HA.autoui.aiNotice(HA.autoui.aiState(S.settings.ai), { id: "saAiNotice", why: "عشان يكمّل التقديم المتعثّر بنفسه (LinkedIn، مواقع الجهات) أضف مفتاح Claude من الإعدادات.", onFixed: async () => { S.settings = await HA.store.get("settings", {}); close(); startAllModal(); } })),
@@ -2122,10 +2209,12 @@
     const head = h("div", { class: "row space" }, h("div", {}, h("b", {}, "📎 " + S.cv.name), h("div", { class: "hint" }, "هذي السيرة المرفقة مع الإيميلات")), h("button", { class: "btn sm", onclick: () => replace.querySelector("input").click() }, "استبدال"));
     const match = h("button", { class: "btn", onclick: () => { const r = HA.ats.analyze(S.cv.text, { jd: kw.value }); if (!r.kw) return kwOut.replaceChildren(h("p", { class: "hint" }, "الصق وصفاً أطول.")); kwOut.replaceChildren(h("p", {}, h("b", {}, `التطابق مع الوظيفة: ${r.kw.pct}%`)), r.kw.miss.length ? h("div", {}, h("div", { class: "hint" }, "كلمات ناقصة في سيرتك (أضفها لو تنطبق عليك فعلاً):"), h("div", { class: "chips" }, r.kw.miss.slice(0, 20).map((k) => h("span", { class: "tag weak" }, k)))) : h("p", { class: "ok" }, "سيرتك تغطي كلمات الوظيفة."), r.kw.hit.length ? h("div", { class: "chips" }, r.kw.hit.slice(0, 20).map((k) => h("span", { class: "tag good" }, k))) : null); } }, "قارن مع الوظيفة");
     const ai = h("button", { class: "btn", onclick: async (e) => { await UI.busy(e.target, async () => { e.target.textContent = "المساعد يراجع…"; try { const r = await send({ type: "ai:reviewCv", cv: S.cv.text, issues: ats.cats.flatMap((c) => c.tips || []), missing: [], score: ats.total }); aiOut.replaceChildren(h("p", {}, r.summary), h("ul", { class: "tips" }, (r.fixes || []).map((x) => h("li", {}, h("b", {}, x.where + ": "), x.problem, h("br"), "← " + x.suggestion)))); } catch (er) { UI.toast(er.message, 6000); } }); } }, "✨ مراجعة المساعد الذكي");
-    const eduCard = h("div", { class: "card" }, h("h2", {}, "مؤهلي ومستنداتي"), eduFields(true).el, h("h3", {}, "مستندات إضافية (شهادات، وثيقة تخرج…)"), await docsBlock());
+    const eduCard = h("div", { class: "card" }, h("h2", {}, "مؤهلي ومستنداتي"), eduFields(true).el, eduMore(), h("h3", {}, "مستندات إضافية (شهادات، وثيقة تخرج…)"), await docsBlock());
     refreshName();
     wrap.append(
-      h("div", { class: "card cv-overview" }, head, nameSlot, h("h3", {}, "فحص ATS"), out),
+      h("div", { class: "card cv-overview" }, head, nameSlot,
+        h("h3", {}, "السيرة اللي ترسل في التقديم"), cvChoice("cvSend", S.settings.auto?.tailorCv !== false && HA.ai.ready({ ...HA.ai.DEFAULTS, ...(S.settings.ai || {}) }), async (v) => { S.settings.auto = { ...(S.settings.auto || {}), tailorCv: v }; await saveSettings(); UI.toast(v ? "نكيّف سيرتك لكل وظيفة" : "نرسل نفس سيرتك بدون أي تعديل"); }, HA.ai.ready({ ...HA.ai.DEFAULTS, ...(S.settings.ai || {}) })),
+        h("h3", {}, "فحص ATS"), out),
       sectionFold("نسخ السيرة", await cvVersionsCard(() => viewCv())),
       sectionFold("السير المعدّلة", await cvTailoredCard(() => viewCv())),
       sectionFold("المؤهل والمستندات", eduCard),
@@ -2451,7 +2540,7 @@
       ["الإضافة", [["تحديث الإضافة", upd]]],
     ];
     const body = {
-      account: [me, h("div", { class: "card set-link" }, h("div", {}, h("b", {}, "سيرتي الذاتية"), h("div", { class: "hint" }, "ارفع سيرتك أو حدّثها، وشوف فحص ATS.")), h("button", { class: "btn", type: "button", onclick: () => nav("cv") }, "افتح السيرة ←"))],
+      account: [me, (() => { const slot = h("div"); portalsCard().then((c) => slot.replaceWith(c)).catch(() => {}); return slot; })(), h("div", { class: "card set-link" }, h("div", {}, h("b", {}, "سيرتي الذاتية"), h("div", { class: "hint" }, "ارفع سيرتك أو حدّثها، وشوف فحص ATS.")), h("button", { class: "btn", type: "button", onclick: () => nav("cv") }, "افتح السيرة ←"))],
       goal: [goal],
       sites: [sites, searchPagesCard(), prefs, gmail],
       notify: [notifyCard()],
@@ -2475,7 +2564,7 @@
       menu.append(h("button", { type: "button", "data-sec": k, onclick: () => show(k) }, h("span", { "aria-hidden": "true" }, ic), label));
       panes[k] = h("section", { class: "set-pane", "aria-label": label }, ...body[k]);
     }
-    const safe = h("div", { class: "set-safe", role: "note" }, (S.settings.apply?.liSubmit !== false ? "🛡 ما يكتب كلمات مرور أو رموز تحقق أو أرقام هوية أبداً." : "🛡 ما يكتب كلمات مرور أو رموز تحقق أو أرقام هوية أبداً، وفي LinkedIn أنت تضغط زر الإرسال بنفسك."));
+    const safe = h("div", { class: "set-safe", role: "note" }, (S.settings.apply?.liSubmit !== false ? `🛡 ما يكتب كلمات مرور أو ${(S.settings.agent?.gmailCodes === true ? "رمز الجوال" : "رموز تحقق")} أو أرقام هوية أبداً.` : `🛡 ما يكتب كلمات مرور أو ${(S.settings.agent?.gmailCodes === true ? "رمز الجوال" : "رموز تحقق")} أو أرقام هوية أبداً، وفي LinkedIn أنت تضغط زر الإرسال بنفسك.`));
     wrap.append(h("header", { class: "row space page-heading" }, h("h1", {}, "الإعدادات"),
       h("a", { class: "section-back", href: "#jobs" }, "العودة إلى الوظائف")),
       safe, h("div", { class: "set-wrap" }, menu, h("div", { class: "set-body" }, ...Object.values(panes))));
@@ -2569,7 +2658,7 @@
   /* ================= boot ================= */
   (async () => {
     await load();
-    document.getElementById("tools")?.append(UI.themeButton(), UI.bell((n) => {    // top bar: Light / Dark / Automatic, and the 🔔 list
+    document.getElementById("tools")?.append(...[UI.floatButton?.()].filter(Boolean), UI.themeButton(), UI.bell((n) => {    // 📌 floating panel (app/float.js)    // top bar: Light / Dark / Automatic, and the 🔔 list
       if (n.target === "review") return send({ type: "review:open" }).catch(() => nav("apps"));
       nav(n.target || "jobs");
     }));

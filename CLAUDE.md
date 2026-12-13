@@ -24,7 +24,7 @@ A browser extension (Chrome / Edge / Firefox, Manifest V3) that helps job seeker
 ## Safety rules (do not weaken)
 
 Keep every rule in `src/lib/guard.js`, and the related checks in `lib/autofill.js`, `lib/apply.js`, `content/agent.js` and `background/agent.js`. The extension never automates any of these:
-- passwords, OTP / verification codes, national ID / Iqama / passport numbers, IBAN / card numbers
+- passwords, OTP / verification codes, national ID / Iqama / passport numbers, IBAN / card numbers. One opt-in exception: «رموز التحقق من Gmail» (`settings.agent.gmailCodes`, off by default) lets the agent read the code or activation link a company site just e-mailed during a sign-up (`HA.gmail.findVerify`: only that employer's / site's e-mail, never a bank, Nafath / Absher, payment or account-security one), type it or open it, and keep nothing. SMS codes never. Passwords are never typed or stored: the agent points the person to the browser's own suggested password
 - consent / terms checkboxes
 - captchas or other human checks
 - account sign-in or sign-up

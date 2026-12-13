@@ -4,11 +4,11 @@
    a one-time code, an ID / Iqama / passport number, an IBAN or a card number is never stored — only «[محجوب]».
    Also holds two switches, both ON unless the person turned them off: «Stop Before Final Submit» (settings.dev.dryRun — Live Debug / test runs only: the quick URL test
    and test-mode runs stop before the final submit; normal runs never read it and submit by themselves, except LinkedIn where the person presses Submit)
-   and «Self-Debug Auto-Heal» (settings.dev.selfHeal — a value the page threw away is retried, re-found, or handed to the AI agent; lib/autofill.js). */
+   and «Self-Debug Auto-Heal» (settings.dev.selfHeal — a value the page threw away is retried, re-found, or handed to the AI agent (lib/autofill.js); a missing Apply / Next button, a step that does not move, a pop-up in the way → the engineer in lib/apply.js tries safe fixes one by one, verifies each, and remembers what worked per site). */
 (function (g) {
   const HA = g.HA, ext = HA.ext;
   const KEY = "devLog", MAX = 300, HIDDEN = "[محجوب]";
-  const SRC = ["AUTO", "APPLY", "FILL", "AGENT", "SAFETY"], KINDS = ["scan", "fill", "agent", "heal", "warn", "error", "info", "pause", "test"];
+  const SRC = ["AUTO", "APPLY", "FILL", "AGENT", "SAFETY"], KINDS = ["scan", "fill", "agent", "heal", "warn", "error", "info", "pause", "test", "click", "search"];      // click: which button was pressed and why (lib/apply.js findBtn); search: what each search page gave
   /* a label that names a secret → the value next to it is dropped */
   const SENS_LABEL = /pass(?:word|code|phrase)?\b|otp|one[- ]?time|verification|verify code|security code|\bpin\b|\bcvv|\bcvc|card number|credit card|iban|swift|bank account|national id|national number|\bid (?:number|no)|iqama|resident id|passport|ssn|social security|رمز|كلمة (?:ال)?(?:مرور|سر)|الرقم السري|هوية|الهويه|اقامة|إقامة|الإقامة|جواز|آيبان|ايبان|الآيبان|حساب بنكي|بطاقة|رقم السجل/i;
   /* values that are secrets whatever their label says */
