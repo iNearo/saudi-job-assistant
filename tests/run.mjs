@@ -135,7 +135,7 @@ assert.equal(JSON.parse(await readFile(new URL('data/recruiters.json', src), 'ut
     assert.match(mainJs, /LISTING\.includes\(job\.source\) && lane !== "other" \? lane/); assert.match(mainJs, /patch\.capSite = capKey/);
     assert.equal(HA.plan.usedToday({ x: { status: "applied", appliedAt: Date.now(), source: "awamir", capSite: "bayt" } }, "bayt"), 1);
     assert.doesNotMatch(mainJs + appJs + autoJs, /dailyCap: 25/);
-    assert.match(mainJs, /"dev:siteRun": async \(\) => devSiteRun\(\)/); assert.match(mainJs, /await startApply\(\{ ids, dryRun: true, devRun: true \}\);/); assert.match(mainJs, /const test = !!devRun, dryRun = !!dry0 \|\| test;/); assert.doesNotMatch(appJs, /HA\.devui/);
+    assert.match(mainJs, /"dev:siteRun": async \(\) => devSiteRun\(\)/); assert.match(mainJs, /await startApply\(\{ ids, dryRun: true, devRun: true \}\);/); assert.match(mainJs, /const test = !!devRun, dryRun = !!dry0 \|\| test;/); assert.doesNotMatch(appJs, /HA\.devui/); assert.match(mainJs, /if \(!st\?\.devRun\) \/\* a diagnostics run writes nothing/); assert.match(mainJs, /if \(cur\?\.running && cur\.devRun\) \{\s+await devRetry\(cur\);/); assert.match(mainJs, /if \(opened && \(quiet \|\| !result\?\.keepOpen\)\)/);
   });
   t('LinkedIn: automatic by default, manual when switched off', () => {
     assert.match(applyJs, /maxSteps: 14, root: modalSel, userSubmits: !liSubmit/); assert.match(applyJs, /apply\?\.liSubmit !== false/);

@@ -75,17 +75,38 @@
       "", "LAST 40 EVENTS:", ...list.slice(-40).map(line)].join("\n");
   }
 
-  /* «اختبار التقديم»: up to 3 saved jobs on every site, each filled step by step and stopped at its last step (never sent) */
+  /* «اختبار بدون تقديم»: up to 3 saved jobs on every site, each filled step by step and stopped at its last step (nothing is sent, nothing goes to «طلباتي»).
+     The ones that did not make it get one more try (smart agent, else the script). The result: per site, how many of 3 reached the last step, and why the others did not. */
+  const RLAB = (r) => (r === "dry_run" ? "✔ وصل لآخر خطوة" : /^needs_user:login/.test(r || "") ? "يحتاج تسجيل دخولك" : /^needs_user:captcha/.test(r || "") ? "كابتشا — تحتاجك" : /^needs_user/.test(r || "") ? "وقف — يحتاجك" : r === "failed" ? "✖ ما نجح" : r ? String(r) : "⏳ ينتظر دوره");
+  async function runResults() {
+    const a = await HA.store.get("applyState", null), box = h("div", { id: "dvRunRes" });
+    if (!a?.devRun || !a.queue?.length) return box;
+    const jobs = await HA.store.get("jobs", {}), by = {}, okOf = (id) => a.results?.[id] === "dry_run" || a.retry?.[id]?.status === "dry_run";
+    for (const id of a.queue) (by[a.siteOf?.[id] || jobs[id]?.source || "?"] ||= []).push(id);
+    const done = a.queue.filter((id) => id in (a.results || {})).length, ok = a.queue.filter(okOf).length;
+    box.append(h("div", { class: "hint", style: "margin:12px 0 6px" }, a.running ? `⏳ شغّال — خلص ${done} من ${a.queue.length}${a.retried ? " • نحاول مرة ثانية على اللي ما نجحت" : ""}` : `النتيجة: ${ok} من ${a.queue.length} وصلت لآخر خطوة`));
+    for (const [k, ids] of Object.entries(by)) {
+      const n = ids.filter(okOf).length;
+      box.append(h("div", { class: "dv-site" },
+        h("div", { class: "row space" }, h("b", {}, a.siteName?.[k] || k), h("span", { class: `tag ${n === ids.length ? "good" : n ? "maybe" : "weak"}` }, `${n} من ${ids.length}`)),
+        h("ul", { class: "dv-res" }, ids.map((id) => { const r = a.results?.[id], rt = a.retry?.[id];
+          return h("li", {}, h("b", {}, String(jobs[id]?.title || id).slice(0, 60)), " — ", RLAB(r),
+            r && r !== "dry_run" && a.why?.[id] && !/^[a-z_]+$/.test(a.why[id]) ? h("div", { class: "hint" }, "السبب: " + a.why[id]) : null,
+            rt ? h("div", { class: "hint" }, `🔁 المحاولة الثانية (${rt.via === "agent" ? "الوكيل الذكي" : "السكربت"}): ${RLAB(rt.status)}${rt.why ? " — " + rt.why : ""}`) : null); }))));
+    }
+    return box;
+  }
   function runCard() {
-    const go = h("button", { class: "btn p", id: "dvSiteRun", type: "button" }, "▶ اختبار التقديم — ٣ لكل موقع");
-    const find = h("button", { class: "btn", id: "dvSearch", type: "button" }, "🔍 بحث فقط (بدون تقديم)");
+    const go = h("button", { class: "btn p", id: "dvSiteRun", type: "button" }, "▶ اختبار بدون تقديم — ٣ لكل موقع");
+    const find = h("button", { class: "btn", id: "dvSearch", type: "button" }, "🔍 بحث فقط");
     const stop = h("button", { class: "btn sm", id: "dvRunStop", type: "button" }, "■ إيقاف");
-    go.addEventListener("click", () => UI.busy(go, async () => { try { const r = await send({ type: "dev:siteRun" }); UI.toast(`بدأ الاختبار على ${r.count} وظيفة (${Object.entries(r.sites).map(([k, n]) => `${k}: ${n}`).join("، ")}) — كل وحدة توقف عند آخر خطوة`, 9000); } catch (e) { UI.toast(e.message, 7000); } }));
+    go.addEventListener("click", () => UI.busy(go, async () => { try { const r = await send({ type: "dev:siteRun" }); UI.toast(`بدأ الاختبار على ${r.count} وظيفة (${Object.entries(r.sites).map(([k, n]) => `${k}: ${n}`).join("، ")}) — ما نرسل شي`, 9000); } catch (e) { UI.toast(e.message, 7000); } }));
     find.addEventListener("click", () => UI.busy(find, async () => { try { await send({ type: "search:start" }); UI.toast("بدأ البحث — الخطوات تطلع في السجل، وما نقدّم على شي"); } catch (e) { UI.toast(e.message, 6000); } }));
     stop.addEventListener("click", async () => { await send({ type: "apply:stop" }).catch(() => {}); await send({ type: "search:stop" }).catch(() => {}); UI.toast("وقّفنا الاختبار"); });
-    return h("div", { class: "card", id: "dvRunCard" }, h("h2", {}, "اختبار التقديم على المواقع"),
-      h("p", { class: "hint", style: "margin-top:0" }, "يختار من وظائفك المحفوظة ٣ وظايف لكل موقع مفعّل، ويفتح كل وحدة ويعبّيها ويمشي خطواتها، ويوقف عند آخر خطوة قبل زر الإرسال ويخلي الصفحة مفتوحة تشوفها. ما يرسل أي طلب، وما ينحسب من حد اليوم. ما عندك وظائف محفوظة؟ اضغط «بحث فقط» أول."),
-      h("div", { class: "row" }, go, find, stop));
+    const res = h("div", { id: "dvRunRes" }); runResults().then((n) => res.replaceWith(n)).catch(() => {});
+    return h("div", { class: "card", id: "dvRunCard" }, h("h2", {}, "اختبار بدون تقديم: كم ينجح من ٣ في كل موقع"),
+      h("p", { class: "hint", style: "margin-top:0" }, "ياخذ من وظائفك المحفوظة ٣ لكل موقع مفعّل، ويعبّي كل وحدة ويمشي خطواتها لين آخر خطوة، ويوقف قبل زر الإرسال ويقفل الصفحة. ما يرسل أي طلب وما يحفظ شي في «طلباتي». اللي ما نجحت يحاول عليها مرة ثانية (بالوكيل الذكي لو مفعّل)، وتطلع لك النتيجة لكل موقع مع السبب. ما عندك وظائف محفوظة؟ اضغط «بحث فقط» أول."),
+      h("div", { class: "row" }, go, find, stop), res);
   }
   function testBox(t) {
     const inp = h("input", { type: "url", id: "dvUrl", dir: "ltr", placeholder: "https://www.linkedin.com/jobs/view/…", "aria-label": "رابط وظيفة للاختبار" });
@@ -141,6 +162,7 @@
     if (area !== "local" || !document.getElementById("devView")) return;
     if (c[DL.KEY]) paint(c[DL.KEY].newValue || []);
     if (c.settings) { const nv = c.settings.newValue || {}, on = DL.dryOf(nv), card = document.getElementById("dvDryCard"), hon = DL.healOf(nv), hc = document.getElementById("dvHealCard"); if (card && card.classList.contains("on") !== on) card.replaceWith(dryCard(on)); if (hc && hc.classList.contains("on") !== hon) hc.replaceWith(healCard(hon)); }
+    if (c.applyState) { clearTimeout(st.rt); st.rt = setTimeout(() => { const old = document.getElementById("dvRunRes"); if (old) runResults().then((n) => old.isConnected && old.replaceWith(n)).catch(() => {}); }, 400); }
     if (c.devTest) { const t = c.devTest.newValue, l = document.getElementById("dvTestSt"), s = document.getElementById("dvStop"); if (l) l.textContent = testLine(t); if (s) s.hidden = !t?.running; }
   });
 
