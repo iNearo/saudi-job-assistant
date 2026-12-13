@@ -46,14 +46,14 @@
     else if (sp) { btn.style.setProperty("--busy-c", getComputedStyle(btn).color); btn.classList.add("ov"); btn.append(sp); }   // no icon: the spinner sits over the label
     try { return await fn(); } finally { btn.disabled = false; btn.classList.remove("is-busy", "ov"); btn.replaceChildren(...kids); }
   };
-  /* open / close with a short slide (only when the person toggles it — a redraw never animates). kind "pop" = a menu that drops down */
+  /* open / close with a short slide (only when the person toggles it — a redraw never animates). kind "pop" = a menu that drops down. Reduced motion: a fade only */
   const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
   UI.fold = (el, on, kind = "fold") => {
     if (!el || on === !el.hidden) return;
     el._anim?.cancel(); el._anim = null;
-    if (still() || !el.animate) { el.hidden = !on; return; }
+    if (!el.animate) { el.hidden = !on; return; }
     if (on) el.hidden = false;
-    const h = el.scrollHeight, frames = kind === "pop"
+    const h = el.scrollHeight, frames = still() ? [{ opacity: 0 }, { opacity: 1 }] : kind === "pop"
       ? [{ opacity: 0, transform: "translateY(-6px) scale(.98)" }, { opacity: 1, transform: "none" }]
       : [{ height: "0px", opacity: 0, overflow: "hidden" }, { height: h + "px", opacity: 1, overflow: "hidden" }];
     const a = el._anim = el.animate(on ? frames : [...frames].reverse(), { duration: on ? 240 : 180, easing: on ? "cubic-bezier(.2,.8,.2,1)" : "ease-in" });
@@ -117,7 +117,8 @@
   UI.empty = (icon, title, line, btn) => h("div", { class: "card empty" }, h("div", { class: "empty-ic", "aria-hidden": "true" }, icon), h("b", {}, title), line ? h("p", {}, line) : null, btn || null);
   UI.modal = (title, body) => {
     const root = document.getElementById("modal-root");
-    const close = () => { root.replaceChildren(); document.removeEventListener("keydown", esc); };
+    /* closing fades out (opening already pops in); a window opened meanwhile is never wiped by it */
+    const close = () => { document.removeEventListener("keydown", esc); if (!m.isConnected || m._out) return; m._out = true; const a = m.animate?.([{ opacity: 1 }, { opacity: 0 }], { duration: 160, easing: "ease-in" }); if (a) a.onfinish = () => { if (root.firstChild === m) root.replaceChildren(); }; else root.replaceChildren(); };
     const esc = (e) => { if (e.key === "Escape") close(); };
     document.addEventListener("keydown", esc);
     const m = h("div", { class: "modal-bg", onclick: (e) => { if (e.target === m) close(); } }, h("div", { class: "modal", role: "dialog", "aria-modal": "true", "aria-label": title }, h("div", { class: "row space" }, h("h2", {}, title), h("button", { class: "btn sm", onclick: close, "aria-label": "إغلاق" }, "✕")), body));
