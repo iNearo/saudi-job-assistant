@@ -210,6 +210,32 @@
 
   /* ---------- GitHub ---------- */
   const API = "https://api.github.com";
+  /* the official source: updates from anywhere else are allowed, but marked «غير موثّق» and need an explicit yes first */
+  const OFFICIAL = "iNearo/saudi-job-assistant";
+  const isOfficial = (repoStr) => { const r = parseRepo(repoStr); return !!r && `${r.owner}/${r.repo}`.toLowerCase() === OFFICIAL.toLowerCase(); };
+  /* who owns the repository, is it a fork (of what), newest release and newest commit — every failure comes back as a clear Arabic message */
+  async function repoInfo(repoStr, opts = {}) {
+    const r = parseRepo(repoStr); if (!r) { const e = new Error("اكتب المستودع بالشكل owner/repo أو رابط GitHub الكامل."); e.code = "input"; throw e; }
+    const f = opts.fetch || fetch, base = `${API}/repos/${r.owner}/${r.repo}`;
+    const get = async (url, soft) => {
+      let res; try { res = await f(url, { headers: { Accept: "application/vnd.github+json" }, cache: "no-store" }); }
+      catch { const e = new Error("ما قدرنا نوصل لـ GitHub — تأكد من الاتصال وجرّب مرة ثانية."); e.code = "network"; throw e; }
+      if (soft && res.status === 404) return null;
+      if (res.status === 404) { const e = new Error("ما لقينا هذا المستودع (أو هو خاص). تأكد من الاسم."); e.code = 404; throw e; }
+      if (res.status === 403 || res.status === 429) {
+        const reset = +res.headers?.get?.("x-ratelimit-reset") || 0, mins = reset ? Math.max(1, Math.ceil((reset * 1000 - Date.now()) / 60000)) : 0;
+        const e = new Error(`GitHub وصل حد الطلبات المسموح${mins ? ` — جرّب بعد ${mins} دقيقة` : " — جرّب بعد شوي"}.`); e.code = "rate"; throw e;
+      }
+      if (!res.ok) { const e = new Error("GitHub ردّ بخطأ (" + res.status + ")."); e.code = res.status; throw e; }
+      return res.json();
+    };
+    const meta = await get(base), branch = meta.default_branch || "main";
+    const [rel, commit] = [await get(`${base}/releases/latest`, true).catch(() => null), await get(`${base}/commits/${encodeURIComponent(branch)}`, true).catch(() => null)];
+    const full = meta.full_name || `${r.owner}/${r.repo}`;
+    return { full, official: full.toLowerCase() === OFFICIAL.toLowerCase(), owner: meta.owner?.login || r.owner, fork: !!meta.fork, parent: meta.parent?.full_name || "", archived: !!meta.archived,
+      url: meta.html_url || `https://github.com/${full}`, branch, release: rel ? { tag: rel.tag_name || "", at: rel.published_at || "" } : null,
+      commit: commit?.sha ? { sha: commit.sha.slice(0, 7), at: commit.commit?.committer?.date || "" } : null };
+  }
   /* latest published release → { version, tag, name, notes, url, published, asset:{name,size,api,url}|null, sums|null } */
   async function latest(repoStr, opts = {}) {
     const r = parseRepo(repoStr); if (!r) throw new Error("اكتب المستودع بالشكل owner/repo أو رابط GitHub الكامل.");
@@ -307,5 +333,5 @@
     if (s.auto && parseRepo(s.repo)) await ext.alarms.create("ha-update", { delayInMinutes: 1, periodInMinutes: 720 }); else await ext.alarms.clear("ha-update");
   }
 
-  HA.update = { cloneSelf, fromRepo, discover, readDir, saveTarget, loadTarget, clearTarget, parseRepo, compareVersions, readZip, inspect, applyTo, verifyTarget, latest, download, expectedHash, sha256, crc32, autoCheck, schedule, MANAGED };
+  HA.update = { OFFICIAL, isOfficial, repoInfo, cloneSelf, fromRepo, discover, readDir, saveTarget, loadTarget, clearTarget, parseRepo, compareVersions, readZip, inspect, applyTo, verifyTarget, latest, download, expectedHash, sha256, crc32, autoCheck, schedule, MANAGED };
 })(globalThis);

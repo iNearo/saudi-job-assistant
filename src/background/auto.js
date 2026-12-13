@@ -40,7 +40,6 @@
     if (mode === "all") { const st = await HA.store.get("searchState", null); plan.search = !jobs.ids.length || !st?.startedAt || Date.now() - st.startedAt > 6 * 3600e3; }
     if (mode === "selected" && !plan.jobs && !plan.email && !plan.li) needs.push({ id: "empty", text: "ما حدّدت شي — علّم وظائف في قائمة «الوظائف» أو مسؤولين في «المسؤولون»، أو استخدم «الأتمتة الكاملة»." });
     if (!c.consent) needs.push({ id: "consent", text: "نحتاج موافقتك مرة وحدة قبل ما نقدّم ونراسل نيابةً عنك." });
-    else if (plan.li && s.O.li.mode === "auto" && !c.liRisk) needs.push({ id: "consent", text: "رسائل LinkedIn التلقائية تحتاج تأكيدك للمخاطر." });
     plan.agent = await agentInfo();
     return { ready: !needs.length, needs, plan, cfg: { dryRun: c.dryRun, countdown: c.countdown, liRisk: c.liRisk, consent: c.consent, runMode: c.runMode === "assist" ? "assist" : "hands", control: c.control === "agent" ? "agent" : "script", order: HA.plan.ORDER(c), flow: c.flow === "parallel" ? "parallel" : "queue", showTabs: c.showTabs !== false, general: c.general === true }, modes: { email: s.O.email.mode, li: s.O.li.mode } };
   }

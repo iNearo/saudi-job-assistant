@@ -691,3 +691,106 @@ summary:focus-visible { outline: 2px solid var(--brand); outline-offset: 3px; }
   margin: 8px 0 0;
 }
 .workspace-controls .side-bar { justify-content: flex-end; }
+/* «عوائق اليوم» (per-site obstacles) */
+.obst{padding:10px 0;border-top:1px solid var(--line)}.obst:first-of-type{border-top:0}
+.obst-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px}
+/* «وضع التشخيص شغّال» badge (Live Debug test mode) */
+.dbg-badge{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:99px;background:#fff4e5;color:#8a4b00;border:1px solid #f5c27a;font:600 12px/1.6 inherit;margin:4px 0 8px}
+.dbg-badge[hidden]{display:none}
+.dbg-dot{width:8px;height:8px;border-radius:50%;background:#e8590c;animation:dbgPulse 1.6s ease-in-out infinite}
+@keyframes dbgPulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.35;transform:scale(.7)}}
+#dbgBadge{position:fixed;left:10px;bottom:40px;z-index:9999;margin:0;box-shadow:var(--shadow);pointer-events:none}
+body.pop #dbgBadge{left:6px;bottom:30px;font-size:11px;padding:1px 8px}
+[data-theme=dark] .dbg-badge{background:#3a2a12;color:#ffd08a;border-color:#7a5520}
+@media (prefers-reduced-motion:reduce){.dbg-dot{animation:none}}
+/* jobs: one start box (mode + one button) and the «أدوات إضافية» fold */
+.start-box{margin:12px 0}.start-row{gap:12px;flex-wrap:wrap;align-items:center}
+.start-seg{flex:1;min-width:240px}.start-seg button{flex:1}
+.start-go{min-width:120px;font-size:16px;padding:11px 22px}
+.side-tools-body{display:grid;gap:8px}
+.empty-acts{justify-content:center;gap:8px;flex-wrap:wrap}
+/* narrow screens: the start box and the jobs come first, the side panel after them */
+@media(max-width:980px){.shell:not(.wide) .side{order:2}}
+
+/* ===== Design v3 — from real DESIGN.md files (github.com/VoltAgent/awesome-design-md)
+   Jobright: mint bands, black pill = main action, one green accent, white big-radius cards, match ring
+   Airbnb: pill search bar · Linear: status circles · Mercury: soft filled secondary buttons
+   Al Jazeera: section label with a short accent bar · Wise: status colours only ===== */
+:root{--display:"Tajawal",var(--font);--band:#ecffe0;--band-line:#d5f2c2;--pill:999px;--r:22px;--r-sm:14px;--bg:#fff;--soft:#f2f4f3;--shadow:none;--act:#0c0f0d;--act-ink:#fff;
+  --good:#1c7a33;--good-bg:#e4f6e8;--maybe:#b86700;--maybe-bg:#fff4d1;--weak:#d03238;--weak-bg:#fdeaea;--info:#1d6fb8;--info-bg:#e6f1fb}
+:root[data-theme=dark]{--band:#13241b;--band-line:#1d3628;--bg:#0b0f0e;--soft:#18201d;--act:#ecf2ef;--act-ink:#0b0f0e}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--band:#13241b;--band-line:#1d3628;--bg:#0b0f0e;--soft:#18201d;--act:#ecf2ef;--act-ink:#0b0f0e}}
+body{background:var(--bg)}
+h1,.display{font-family:var(--display);font-weight:900;letter-spacing:0}
+h2{font-family:var(--display);font-weight:800}
+/* one horizontal top bar on every width (no fixed side rail) */
+.top,.top:not([hidden]){position:sticky;top:0;flex-direction:row;align-items:center;flex-wrap:wrap;inline-size:auto;inset:auto;background:color-mix(in srgb,var(--card) 92%,transparent);border-inline-end:0;border-block-end:1px solid var(--line);padding:10px 28px;gap:22px}
+.top .brand{font-family:var(--display);font-weight:900;font-size:19px}
+.top .nav{display:flex;gap:6px}
+.top .nav button{min-height:40px;padding:7px 18px;border-radius:var(--pill);font-weight:600;color:var(--ink2);border:0;margin:0}
+.top .nav button[aria-current=page]{background:var(--act);color:var(--act-ink)}
+.top .nav button[data-view="settings"]{margin:0;border:0}
+.top .tools{margin-inline-start:auto}
+@media (min-width:1280px){.top:not([hidden]) + .shell{margin-inline-start:0;padding-inline:clamp(20px,2.4vw,40px)}.top .nav{display:flex}.top .nav button{text-align:center}}
+/* buttons: black pill = main action, soft filled pills for the rest */
+.btn{border-radius:var(--pill);border:1px solid transparent;background:color-mix(in srgb,var(--ink) 6%,transparent);box-shadow:none;font-weight:700;padding:9px 20px}
+.btn:hover{background:color-mix(in srgb,var(--ink) 11%,transparent);border-color:transparent}
+.btn.p{background:var(--act);border-color:var(--act);color:var(--act-ink)}
+.btn.p:hover{background:var(--act);filter:none;opacity:.88}
+.btn.lg{min-height:52px;padding:12px 38px;font-size:16.5px}
+.btn.danger{background:var(--weak-bg);color:var(--weak)}
+.btn.sm{border-radius:var(--pill);padding:5px 14px}
+.btn-link{border:0;background:none;color:var(--brand);font-weight:700;font-size:14px;cursor:pointer;padding:6px 4px;text-decoration:underline;text-underline-offset:4px}
+.btn-link:hover{opacity:.8}
+.seg{border:0;background:var(--soft);border-radius:var(--pill);padding:4px;gap:2px}
+.seg button{border-radius:var(--pill);min-height:34px}
+.seg button.on{background:var(--act);color:var(--act-ink)}
+/* cards: white, hairline, big radius, no shadow */
+.card{border-radius:var(--r);box-shadow:none;border-color:var(--line)}
+.tag{border-radius:var(--pill);padding:3px 11px}
+/* page titles sit on a mint band */
+.page-heading{background:var(--band);border-radius:28px;padding:26px 30px;margin-block-end:22px}
+.page-heading h1{font-size:clamp(28px,3.4vw,40px)}
+.page-heading .section-back{color:var(--ink2)}
+/* Jobs hero band */
+.hero-band{background:var(--band);border-radius:28px;padding:30px 32px 24px;margin-block-end:14px}
+.hero-row{display:flex;align-items:flex-end;gap:28px;flex-wrap:wrap}
+.hero-txt{flex:1;min-width:260px}
+.eyebrow{font-size:13px;font-weight:700;color:var(--brand)}
+.hero-band .display{font-size:clamp(32px,4vw,46px);line-height:1.15;margin:4px 0 0}
+.hero-lead{color:var(--ink2);margin:8px 0 0;max-width:620px}
+.hero-act{display:grid;justify-items:center;gap:6px;flex:none}
+.ready-pills{display:flex;flex-wrap:wrap;gap:8px;margin-top:20px}
+.rpill{display:inline-flex;align-items:center;gap:7px;background:var(--card);border:1px solid var(--band-line);border-radius:var(--pill);padding:5px 13px;font-size:13px;font-weight:600}
+.rdot{width:8px;height:8px;border-radius:50%;background:var(--good);flex:none}.rdot.warn{background:var(--maybe)}.rdot.bad{background:var(--weak)}
+.last-search{margin:0 6px 12px}
+.hero-band .dbg-badge{margin:0 0 10px}
+/* Airbnb-style pill search */
+.jobs-toolbar{border-radius:var(--r);padding:10px 14px}
+.jobs-toolbar-search input[type=search]{border-radius:var(--pill);background:var(--card);border:1px solid var(--line2);padding-inline:20px;min-height:48px;box-shadow:0 3px 12px rgba(0,0,0,.05)}
+/* match ring (Jobright) */
+.score.ring{--c:var(--good);--t:var(--good-bg);width:58px;height:58px;border-radius:50%;background:conic-gradient(var(--c) calc(var(--p)*1%),var(--t) 0);display:grid;place-items:center;padding:0}
+.score.ring.maybe{--c:var(--maybe);--t:var(--maybe-bg)}.score.ring.weak{--c:var(--weak);--t:var(--weak-bg)}
+.score.ring > span{width:46px;height:46px;border-radius:50%;background:var(--card);display:grid;place-content:center;font-family:var(--display);font-weight:800;font-size:17px;color:var(--c);line-height:1}
+.score.ring small{font-size:10px;font-weight:700;opacity:.75}
+/* section label with a short accent bar (Al Jazeera) */
+.pending-applications > h2,.application-history > h2,.settings-group > h3,.applications-page > .row > h2{display:flex;align-items:center;gap:10px}
+.pending-applications > h2::before,.application-history > h2::before,.settings-group > h3::before,.applications-page > .row > h2::before{content:"";width:5px;height:1.05em;border-radius:3px;background:var(--brand);flex:none}
+/* status circles on applications (Linear) */
+.app-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.st-dot{width:16px;height:16px;border-radius:50%;border:2px solid var(--mute);flex:none;box-sizing:border-box}
+.st-applied{border-color:var(--good);background:var(--good)}
+.st-replied,.st-interview,.st-offer{border-color:var(--brand);background:var(--brand)}
+.st-needs_user,.st-dry_run{border-color:var(--maybe);background:conic-gradient(var(--maybe) 50%,transparent 0)}
+.st-failed,.st-rejected{border-color:var(--weak);background:var(--weak-bg)}
+.pending-applications .application-row{border-inline-start:4px solid var(--maybe)}
+/* side panel + popup: soft cards */
+.side .card,.side details.card{border-radius:var(--r)}
+.application-counts .card{background:var(--soft);border:0}
+body.pop .popup-heading h1{font-family:var(--display);font-weight:900}
+@media (max-width:640px){.hero-band{padding:22px 18px}.hero-act{width:100%}.hero-act .btn.lg{width:100%}.page-heading{padding:20px}}
+/* only the page title gets the mint band; inner section headers stay plain */
+.page-heading:not(:has(h1)){background:none;border-radius:0;padding:0;margin-block:8px 12px}
+.btn{white-space:nowrap}
+.settings-page .set-safe,.set-safe{background:var(--act);color:var(--act-ink);border:0;border-radius:18px;padding:12px 18px}
+#acctChecks .btn,.acct-bar .btn{white-space:nowrap;padding-inline:12px}

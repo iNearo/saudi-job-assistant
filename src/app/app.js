@@ -302,7 +302,7 @@
       S.profile = { ...p, ...v }; await HA.store.set("profile", S.profile); await addCityToGoals(v.city); go(2);
     } }, "التالي ←");
     return h("div", { class: "card" }, h("h2", {}, "عرّفنا على نفسك"), h("p", { class: "lead" }, "نستخدمها لتعبئة نماذج التقديم. تبقى على جهازك فقط."),
-      h("div", { class: "set-safe", role: "note" }, "🛡 ما يكتب كلمات مرور أو رموز تحقق أو أرقام هوية، وفي LinkedIn أنت تضغط زر الإرسال بنفسك."),
+      h("div", { class: "set-safe", role: "note" }, (S.settings.apply?.liSubmit !== false ? "🛡 ما يكتب كلمات مرور أو رموز تحقق أو أرقام هوية." : "🛡 ما يكتب كلمات مرور أو رموز تحقق أو أرقام هوية، وفي LinkedIn أنت تضغط زر الإرسال بنفسك.")),
       h("div", { class: "grid g2" }, UI.field("الاسم الأول (عربي)", fn), UI.field("الاسم الأخير (عربي)", ln)),
       h("div", { class: "grid g2" }, UI.field("First name (English)", fne), UI.field("Last name (English)", lne)), nameHint.el,
       UI.field("الإيميل (يفضّل إضافته)", em),
@@ -453,12 +453,12 @@
       const acc = await HA.store.get("accounts", {}), ls = await HA.store.get("listingState", {});
       const row = (id) => {
         const ac = acc[id] || {}, on = ac.loggedIn === true, off = ac.loggedIn === false;
-        const txt = checking[id] ? "نفحص الحساب…" : on ? "✔ الحساب مربوط" : off ? "غير مربوط — اضغط «سجّل دخول»" : "ما انفحص بعد — اضغط «تحقق»، أو «سجّل دخول» إذا ما سجّلت";
+        const txt = checking[id] ? "نفحص الحساب… (قد ينفتح تبويب بالخلفية)" : on ? "✔ الحساب مربوط" : off ? "غير مربوط — اضغط «سجّل دخول»" : ac.why || "ما انفحص بعد — اضغط «تحقق»، أو «سجّل دخول» إذا ما سجّلت";
         return h("div", { class: "acct", "data-p": id }, h("div", { class: "mark m-" + id, "aria-hidden": "true" }, logoEl(id)),
           h("div", {}, h("b", {}, PNAME[id]), h("div", { class: "st " + (checking[id] ? "unk" : on ? "on" : off ? "off" : "unk") }, txt)),
           h("div", { class: "btns" },
             on ? null : h("button", { class: "btn sm p", type: "button", "data-act": "login", onclick: async () => { try { await send({ type: "account:login", platform: id }); UI.toast(`فتحنا صفحة الدخول في ${PNAME[id]} — سجّل دخولك بنفسك وبنكتشف ذلك تلقائياً`, 5000); } catch (er) { UI.toast(er.message, 5000); } } }, "سجّل دخول"),
-            h("button", { class: "btn sm", type: "button", "data-act": "check", disabled: checking[id] || undefined, onclick: () => checkPlatforms([id]) }, on ? "إعادة فحص" : "تحقق")));
+            h("button", { class: "btn sm", type: "button", "data-act": "check", disabled: checking[id] || undefined, onclick: () => checkPlatforms([id], true) }, on ? "إعادة فحص" : "تحقق")));
       };
       const lrow = (id) => {
         const s = ls[id] || {}, n = s.count;
@@ -680,7 +680,7 @@
   }
   /* pace and safety of applying: gap between messages, hourly and daily limits, and how e-mails go out */
   const PACE_DEFAULTS = { preferEmail: true, dailyCap: 25, hourlyCap: 0, delayMode: "auto", delayMin: 20, delayMax: 55, emailMode: "review" };
-  const limitsText = (P0) => { const P = { ...PACE_DEFAULTS, ...P0 }; return `⏱ الفاصل بين كل طلب: ${P.delayMode === "custom" ? `${P.delayMin}–${P.delayMax} ثانية` : "تلقائي (20–55 ثانية للمواقع و10–25 للإيميل)"} • الحد: ${P.hourlyCap ? P.hourlyCap + " بالساعة" : "بدون حد ساعي"} و${P.dailyCap} باليوم`; };
+  const limitsText = (P0) => { const P = { ...PACE_DEFAULTS, ...P0 }; return `⏱ الفاصل بين كل طلب: ${P.delayMode === "custom" ? `${P.delayMin}–${P.delayMax} ثانية` : "تلقائي (20–55 ثانية للمواقع و10–25 للإيميل)"} • الحد: ${P.hourlyCap ? P.hourlyCap + " بالساعة" : "بدون حد ساعي"} و${Math.min(P.dailyCap, HA.plan.SITE_MAX)} باليوم لكل موقع (الأعلى ${HA.plan.SITE_MAX})`; };
   function applyPrefsBlock() {
     const P = { ...PACE_DEFAULTS, ...(S.settings.apply || {}) };
     const warnBox = h("div"), sum = h("div", { class: "hint" });
@@ -692,19 +692,22 @@
     };
     const save = async (patch) => { Object.assign(P, patch); S.settings.apply = { ...P }; await saveSettings(); show(); };
     const em = h("input", { type: "checkbox", checked: P.preferEmail || undefined, id: "pe" }); em.addEventListener("change", () => save({ preferEmail: em.checked }));
+    const li = h("input", { type: "checkbox", checked: P.liSubmit !== false || undefined, id: "liSubmit" }); li.addEventListener("change", () => save({ liSubmit: li.checked }));
     const radio = (name, value, on, label, onChange) => { const r = h("input", { type: "radio", name, value, checked: on || undefined }); r.addEventListener("change", () => r.checked && onChange(value)); return h("label", { class: "radio" }, r, h("span", {}, label)); };
     const dmin = h("input", { type: "number", min: "10", max: "900", value: P.delayMin, style: "max-width:100px", dir: "ltr", id: "delayMin" }), dmax = h("input", { type: "number", min: "10", max: "900", value: P.delayMax, style: "max-width:100px", dir: "ltr", id: "delayMax" });
     const setCustomEnabled = () => { dmin.disabled = dmax.disabled = P.delayMode !== "custom"; };
     const fixDelay = () => { const a = num(dmin.value, 10, 900, 20), b = Math.max(a, num(dmax.value, 10, 900, 55)); dmin.value = a; dmax.value = b; save({ delayMin: a, delayMax: b }); };
     dmin.addEventListener("change", fixDelay); dmax.addEventListener("change", fixDelay);
     const hourly = h("input", { type: "number", min: "0", max: "100", value: P.hourlyCap, style: "max-width:110px", dir: "ltr", id: "hourlyCap" }); hourly.addEventListener("change", () => { const n = num(hourly.value, 0, 100, 0); hourly.value = n; save({ hourlyCap: n }); });
-    const daily = h("input", { type: "number", min: "1", max: "200", value: P.dailyCap, style: "max-width:110px", dir: "ltr", id: "dailyCap" }); daily.addEventListener("change", () => { const n = num(daily.value, 1, 200, 25); daily.value = n; save({ dailyCap: n }); });
-    const suggest = h("button", { type: "button", class: "btn sm", id: "pacePick", onclick: () => { hourly.value = 10; daily.value = 25; save({ hourlyCap: 10, dailyCap: 25, delayMode: "auto" }); document.querySelector('input[name="delayMode"][value="auto"]').checked = true; setCustomEnabled(); UI.toast("طبّقنا المقترح"); } }, "استخدم المقترح");
+    const daily = h("input", { type: "number", min: "1", max: String(HA.plan.SITE_MAX), value: Math.min(P.dailyCap, HA.plan.SITE_MAX), style: "max-width:110px", dir: "ltr", id: "dailyCap", title: `الحد الأعلى ${HA.plan.SITE_MAX} طلبات لكل موقع باليوم` }); daily.addEventListener("change", () => { const n = num(daily.value, 1, HA.plan.SITE_MAX, HA.plan.SITE_MAX); daily.value = n; save({ dailyCap: n }); });
+    const suggest = h("button", { type: "button", class: "btn sm", id: "pacePick", onclick: () => { hourly.value = 10; daily.value = HA.plan.SITE_MAX; save({ hourlyCap: 10, dailyCap: HA.plan.SITE_MAX, delayMode: "auto" }); document.querySelector('input[name="delayMode"][value="auto"]').checked = true; setCustomEnabled(); UI.toast("طبّقنا المقترح"); } }, "استخدم المقترح");
     setCustomEnabled(); show();
     const delayAuto = radio("delayMode", "auto", P.delayMode !== "custom", "كما هو (تلقائي): 20–55 ثانية بين طلبات المواقع، و10–25 ثانية بين الإيميلات", (v) => { save({ delayMode: v }); setCustomEnabled(); });
     const delayCustom = radio("delayMode", "custom", P.delayMode === "custom", "أحدّد الفاصل بنفسي (بالثواني):", (v) => { save({ delayMode: v }); setCustomEnabled(); });
     return h("div", {},
       h("label", { class: "row", for: "pe", style: "cursor:pointer;margin-bottom:10px" }, em, h("span", {}, "إذا الوظيفة فيها إيميل تواصل: قدّم بالإيميل (Gmail) بدل نموذج الموقع")),
+      h("label", { class: "row", for: "liSubmit", style: "cursor:pointer;margin-bottom:4px" }, li, h("span", {}, h("b", {}, "LinkedIn: أرسل الطلب عني"), " — نعبّي ونضغط «Submit application» بدل ما نوقف لك عنده")),
+      h("p", { class: "hint", style: "margin:0 0 12px" }, "⚠ LinkedIn يمنع الأتمتة في شروطه وقد يقيّد الحسابات اللي تقدّم تلقائياً بكثرة — حدّ ٣ طلبات باليوم يقلّل الخطر. رسائل المسؤولين في LinkedIn تبقى للمراجعة."),
       h("h4", { class: "sub" }, "الإيميلات: كيف تنرسل؟"),
       radio("emailMode", "review", P.emailMode !== "direct", "أراجع الرسالة قبل الإرسال — تظهر لك نافذة منبثقة تعدّل فيها وترسل (أو تحفظها مسودة في Gmail)", (v) => save({ emailMode: v })),
       radio("emailMode", "direct", P.emailMode === "direct", "أرسل مباشرة بدون مراجعة — تنرسل من Gmail لمسؤولي التوظيف حسب القالب", (v) => save({ emailMode: v })),
@@ -803,8 +806,9 @@
 
   /* «how it works»: 4 cards pointing at the real controls. Esc / «تخطَّ» closes; shown once after setup, again from Settings. */
   const TOUR = [
-    [".workspace-controls > summary", "الحسابات وأدوات التقديم", "هنا تلقى حساباتك والأتمتة. تسجيل الدخول دائماً منك أنت."],
-    ["#jobsSearch", "ابدأ البحث", "ابحث في المواقع التي اخترتها، ثم راجع النتائج هنا."],
+    ["#jobsStart", "ابدأ من هنا", "اضغط «ابدأ التقديم» (نعرض لك ملخص وتأكيد قبل البداية)، أو «بحث فقط بدون تقديم». حالة التشغيل تظهر تحته مباشرة."],
+    [".acct-card", "حساباتي", "حساباتك وزر «افحص». تسجيل الدخول دائماً منك أنت."],
+    ["#sideTools > summary", "أدوات إضافية", "الأتمتة التفصيلية وسجل التقديم — لما تحتاجها."],
     ['#nav [data-view="apps"]', "طلباتي", "كل طلب وحالته وردود الشركات في مكان واحد."],
     ["#bellBtn", "نخبرك لما نحتاجك", "تسجيل دخول، سؤال، أو طلب LinkedIn جاهز تضغط إرساله بنفسك — تلقاها هنا."],
   ];
@@ -979,7 +983,7 @@
           h("button", { class: "btn", onclick: async () => { if (!confirm("يستبدل نص الرسالة بالقالب الجاهز. متأكد؟")) return; const lang = li ? "en" : HA.isArabic(bodyT.value) ? "en" : "ar"; if (li) liT.value = HA.outreach.TPL.en.li; else { subj.value = HA.outreach.TPL[lang].subject; bodyT.value = HA.outreach.TPL[lang].body; } await saveMsg(); } }, li ? "قالب جاهز (إنجليزي)" : "قالب جاهز (عربي ⇄ إنجليزي)")),
         aiBox,
         h("div", { class: "grid g2", style: "margin-top:8px" },
-          h("div", {}, h("b", {}, "طريقة الإرسال"), li ? h("p", { class: "hint", style: "margin:4px 0 0" }, "نكتب الرسالة وأنت تضغط «إرسال» في LinkedIn — ما نضغطه عنك أبداً.") : [modeRadio("email", "review", "يدوي — كل رسالة تنفتح لك تراجعها وترسلها"), modeRadio("email", "direct", "تلقائي — نرسلها كلها بفاصل بين كل رسالة")]),
+          h("div", {}, h("b", {}, "طريقة الإرسال"), li ? [modeRadio("li", "auto", "تلقائي — نرسلها بنفسنا بفاصل بين كل رسالة"), modeRadio("li", "review", "يدوي — نكتب الرسالة وأنت تضغط «إرسال»")] : [modeRadio("email", "direct", "تلقائي — نرسلها كلها بفاصل بين كل رسالة"), modeRadio("email", "review", "يدوي — كل رسالة تنفتح لك تراجعها وترسلها")]),
           h("div", {}, li ? h("p", { class: "hint", style: "margin:0" }, "في LinkedIn نفتح ملف كل شخص في نافذة وسط الشاشة (وحدة وحدة)، وإذا ما كان بينكم تواصل نرسل دعوة مع ملاحظة قصيرة.") : (() => { const a = h("input", { type: "checkbox", checked: o.email.attachCv || undefined }); a.addEventListener("change", async () => { O().email.attachCv = a.checked; await saveSettings(); }); return h("label", { class: "row", style: "gap:6px;cursor:pointer" }, a, "أرفق سيرتي الذاتية"); })())),
         h("details", { class: "how" }, h("summary", {}, "حدود وفواصل (متقدم)"), h("div", { class: "row", style: "margin-top:8px;gap:14px" },
           h("label", { class: "row", style: "gap:6px" }, "الحد اليومي", num(li ? "li" : "email", "dailyCap", 1, li ? 40 : 100)), h("label", { class: "row", style: "gap:6px" }, "فاصل بين الرسائل (ثانية) من", num(li ? "li" : "email", "delayMin", 5, 900)), h("label", { class: "row", style: "gap:6px" }, "إلى", num(li ? "li" : "email", "delayMax", 5, 1800))),
@@ -1000,10 +1004,10 @@
       const ids = () => (per ? HA.outreach.limitPerCompany(ids0, all, 1) : ids0);
       const msgNow = () => (li ? { text: liT.value } : { subject: subj.value, body: bodyT.value });
       const warn = () => HA.outreach.guard(ch, ids().map((i) => all[i]), S.profile, S.goals, o, msgNow());
-      const risk = h("input", { type: "checkbox" }), ackBox = h("input", { type: "checkbox", id: "ackGen" });
+      const ackBox = h("input", { type: "checkbox", id: "ackGen" });
       const go = h("button", { class: "btn p", id: "recGo", onclick: async (e) => { await UI.busy(e.target, async () => { try { const L = ids(); close(); const r = await send({ type: "outreach:start", channel: ch, ids: L, mode: li ? (mode === "auto" ? "auto" : "review") : mode, msg: msgNow(), perCompany: per ? 1 : 0, ackGeneric: ackBox.checked }); RV.sel.clear(); UI.toast(r.mode === "review" && !li ? `جهّزنا ${r.queued} رسالة — تنفتح لك وحدة وحدة للمراجعة` : `بدأنا مع ${r.queued} مسؤول`, 6000); viewRecruiters(); } catch (er) { UI.toast(er.message, 9000); } }); } }, "ابدأ");
       const body = h("div");
-      const gate = () => { go.disabled = (li && mode === "auto" && !risk.checked) || (!!warn() && !ackBox.checked) || !ids().length; };
+      const gate = () => { go.disabled = (!!warn() && !ackBox.checked) || !ids().length; };
       function draw() {
         const L = ids(), w = warn(), shown = L.slice(0, 3).map((i) => { const r = all[i], m = HA.outreach.build(ch, r, S.profile, S.goals, o, msgNow()), t = li ? m.text : m.body, g = String(r.name || "").split(/\s+/)[0]; return { r, line: (t.split("\n").find((x) => g && x.includes(g)) || t.split("\n").find((x) => x.trim()) || "").trim().slice(0, 100) }; });
         body.replaceChildren(
@@ -1013,9 +1017,9 @@
           (() => { const c = h("input", { type: "checkbox", id: "perCo", checked: per || undefined }); c.addEventListener("change", () => { per = c.checked; RV.per = per; draw(); }); return h("label", { class: "row", for: "perCo", style: "gap:6px;cursor:pointer;margin:4px 0" }, c, h("span", {}, `مسؤول واحد فقط لكل جهة${ids0.length !== L.length || per ? ` (${ids0.length} محدد ← ${L.length})` : ""} — ما نرسل لكل موظفي نفس الجهة`)); })(),
           w ? h("div", { class: "warn", style: "margin:6px 0" }, w, h("label", { class: "row", for: "ackGen", style: "gap:6px;cursor:pointer;margin-top:6px" }, ackBox, h("span", {}, "أكّد: أبي نفس النص يروح للكل"))) : null,
           h("ul", { class: "hint", style: "padding-inline-start:18px" }, !li && mode === "direct" ? h("li", {}, `نرسل واحد واحد بفاصل ${o.email.delayMin}–${o.email.delayMax} ثانية، وبحد أقصى ${cap} اليوم (الباقي تكمله بكرة).`) : null, li ? h("li", {}, `حد أقصى ${cap} يومياً وبينهم فاصل — وتقدر توقف في أي لحظة.`) : null, h("li", {}, "اللي راسلتهم قبل ما يتكرر لهم الإرسال.")),
-          li && mode === "auto" ? h("label", { class: "row", style: "gap:6px;cursor:pointer" }, risk, "فاهم إن الأتمتة على LinkedIn تخالف شروطهم وقد تقيّد حسابي، وأتحمّل ذلك.") : null,
+          li && mode === "auto" ? h("p", { class: "hint", style: "margin:6px 0" }, "⚠ LinkedIn يمنع الأتمتة في شروطه وقد يقيّد الحساب — الحد اليومي والفاصل بين الرسائل يقلّلون الخطر. تقدر تحوّلها «يدوي» أي وقت.") : null,
           h("div", { class: "row", style: "margin-top:10px" }, go, h("button", { class: "btn", onclick: () => close() }, "إلغاء")));
-        risk.onchange = gate; ackBox.onchange = gate; gate();
+        ackBox.onchange = gate; gate();
       }
       const close = UI.modal("تأكيد المراسلة", body); draw();
     }
@@ -1182,11 +1186,16 @@
     S.settings.apply = { preferEmail: true, dailyCap: 25, ...(S.settings.apply || {}), enabled: { ...((S.settings.apply || {}).enabled || {}), [id]: on } }; await saveSettings(); drawSide(); S.refreshJobs?.();
   };
   const checking = {};
-  async function checkPlatforms(list) {
+  /* `open` = the person pressed a button: allowed to look in a background tab, and always says what it found (never a silent click) */
+  async function checkPlatforms(list, open = false) {
     for (const pl of list) {
       if (checking[pl]) continue;
       checking[pl] = true; drawSide(); refreshPanels();
-      try { await send({ type: "accounts:check", platform: pl }); } catch (e) { UI.toast(e.message, 5000); }
+      try {
+        const r = await Promise.race([send({ type: "accounts:check", platform: pl, open }), HA.sleep(70000).then(() => { throw new Error(`فحص ${PNAME[pl]} طوّل — جرّب «سجّل دخول» وكمّل الدخول بنفسك`); })]);
+        const ac = r?.accounts?.[pl] || {};
+        if (open) UI.toast(ac.loggedIn === true ? `✔ ${PNAME[pl]}: حسابك مربوط` : ac.loggedIn === false ? `${PNAME[pl]}: غير مسجّل دخول — اضغط «سجّل دخول»` : `${PNAME[pl]}: ${ac.why || "ما قدرنا نتأكد"}`, 6000);
+      } catch (e) { UI.toast(e.message, 6000); }
       checking[pl] = false; drawSide(); refreshPanels();
     }
   }
@@ -1251,22 +1260,23 @@
     const nm = (id) => (id === "gmail" ? "Gmail" : PNAME[id] || id);
     const rows = show.map((id) => {
       const used = HA.plan.usedToday(apps, id), capv = HA.plan.capOf(ap, id), own = ap.siteCaps && ap.siteCaps[id] != null && ap.siteCaps[id] !== "";
-      const cnt = h("div", { class: "cnt", id: `capCnt-${id}` }, `اليوم ${used} من ${capv}`);
+      const MAX = HA.plan.SITE_MAX, full = (n) => n > 0 && used >= n, cntTx = (n) => (full(n) ? `✔ وصل حدّه اليوم (${used} من ${n}) — يكمل بكرة` : `اليوم ${used} من ${n}`);
+      const cnt = h("div", { class: "cnt", id: `capCnt-${id}`, role: "status" }, cntTx(capv));
       const bar = h("i", { style: `width:${capv ? Math.min(100, Math.round((used / capv) * 100)) : 100}%` });
-      const inp = h("input", { type: "number", min: "0", max: "200", value: String(capv), id: `capIn-${id}`, dir: "ltr", "aria-label": `الحد اليومي لـ ${nm(id)}`, title: own ? "حد خاص بهالموقع" : "الحد العام (غيّره لو تبي حد خاص)" });
+      const inp = h("input", { type: "number", min: "0", max: String(MAX), value: String(capv), id: `capIn-${id}`, dir: "ltr", "aria-label": `الحد اليومي لـ ${nm(id)}`, title: own ? "حد خاص بهالموقع" : "الحد العام (غيّره لو تبي حد خاص)" });
       const set = async (v) => {
-        const n = Math.max(0, Math.min(200, Math.round(Number(v)) || 0)); inp.value = String(n);
+        const n = Math.max(0, Math.min(MAX, Math.round(Number(v)) || 0)); inp.value = String(n);
         S.settings.apply = { ...PACE_DEFAULTS, ...(S.settings.apply || {}), siteCaps: { ...((S.settings.apply || {}).siteCaps || {}), [id]: n } }; await saveSettings();
-        cnt.textContent = `اليوم ${used} من ${n}`; bar.style.width = (n ? Math.min(100, Math.round((used / n) * 100)) : 100) + "%"; row.classList.toggle("full", n > 0 && used >= n);
-        UI.toast(`حدّ ${nm(id)} اليومي صار ${n}`, 2500);
+        cnt.textContent = cntTx(n); bar.style.width = (n ? Math.min(100, Math.round((used / n) * 100)) : 100) + "%"; row.classList.toggle("full", n > 0 && used >= n);
+        UI.toast(Number(v) > MAX ? `الحد الأعلى ${MAX} طلبات لكل موقع باليوم — ${nm(id)} صار ${n}` : `حدّ ${nm(id)} اليومي صار ${n}`, 3500);
       };
       inp.addEventListener("change", () => set(inp.value));
       const stp = (t, d, label) => h("button", { class: "stp", type: "button", id: `capStep${d > 0 ? "Up" : "Dn"}-${id}`, title: label, "aria-label": label, onclick: () => set(Number(inp.value || 0) + d) }, t);
       const row = h("div", { class: "capr" + (capv > 0 && used >= capv ? " full" : ""), "data-site": id }, h("div", { class: "mark m-" + id, "aria-hidden": "true" }, logoEl(id)), h("div", { class: "cn" }, h("b", {}, nm(id)), cnt, h("div", { class: "bar" }, bar)),
-        h("div", { class: "stepper" }, stp("−", -5, `نقّص الحد 5`), inp, stp("+", 5, `زِد الحد 5`)));
+        h("div", { class: "stepper" }, stp("−", -1, `نقّص الحد 1`), inp, stp("+", 1, `زِد الحد 1`)));
       return row;
     });
-    return h("div", { class: "caps", id: "siteCaps" }, h("div", { class: "caps-h" }, h("b", {}, "🎚 حد التقديم اليومي لكل موقع"), h("div", { class: "hint", style: "margin:2px 0 0" }, "تقدر ترفع الحد أو تنزّله من هنا: اضغط + أو − أو اكتب الرقم (يتطبّق فورًا).")), ...rows);
+    return h("div", { class: "caps", id: "siteCaps" }, h("div", { class: "caps-h" }, h("b", {}, "🎚 حد التقديم اليومي لكل موقع"), h("div", { class: "hint", style: "margin:2px 0 0" }, `بحد أقصى ${HA.plan.SITE_MAX} طلبات لكل موقع باليوم. تقدر تنزّله من هنا (يتطبّق فورًا).`)), ...rows);
   }
   const weekMsg = (st, apps) => {
     const room = HA.plan.roomTotal(apps, { ...PACE_DEFAULTS, ...(S.settings.apply || {}) }, Object.keys(enabled()).filter((k) => enabled()[k] !== false && CAP_SITES.includes(k)));
@@ -1299,12 +1309,6 @@
   async function profileCard(apps) {
     const rq = await HA.store.get("reviewQ", []), p = S.profile || {}, photo = await HA.store.get("photoFile", null), st = applyStats(apps), ap = await HA.store.get("applyState", null), oe = await HA.store.get("outreachState:email", null), ol = await HA.store.get("outreachState:li", null), runA = !!ap?.running, run = runA || !!oe?.running || !!ol?.running, cap = S.settings.apply?.dailyCap ?? 25;
     const nameAr = [p.firstName, p.lastName].filter(Boolean).join(" ") || "—", nameEn = [p.firstNameEn, p.lastNameEn].filter(Boolean).join(" ");
-    const au = await HA.store.get("autoState", null), autoRun = !!au?.running, nSel = SEL.size + RV.sel.size;
-    const ctl = run || autoRun
-      ? h("button", { class: "btn danger", style: "width:100%", id: "stopAll", onclick: async (e) => { await UI.busy(e.target, async () => { try { await send({ type: "auto:stop" }); await send({ type: "apply:stop" }); await send({ type: "outreach:stop" }); } catch (er) { UI.toast(er.message, 5000); } }); } }, (autoRun ? (au.mode === "custom" ? "⏸ إيقاف الأتمتة التفصيلية" : "⏸ إيقاف الأتمتة الكاملة") : "⏸ إيقاف الكل"))
-      : h("div", { style: "display:grid;gap:8px" },
-        h("button", { class: "btn p", style: "width:100%;font-size:16px;padding:12px", id: "startAll", onclick: () => startHub("all") }, "▶ ابدأ (بحث + تقديم)"),
-        h("button", { class: "btn", style: "width:100%;padding:11px", id: "startCustom", onclick: () => detailedFlow() }, nSel ? `🎛 الأتمتة التفصيلية (${nSel} محدد)` : "🎛 الأتمتة التفصيلية"));
     const mx = Math.max(5, ...st.week.map((w) => w.n)), sites = Object.entries(st.bySite).sort((a, b) => b[1] - a[1]);
     return h("div", { class: "card prof" }, h("div", { class: "pc pc1" },
       h("div", { class: "pr-top" }, h("div", { class: "avatar", "aria-hidden": "true" }, photo ? h("img", { src: photoUrl(photo), alt: "" }) : (p.firstName || "؟").trim()[0]),
@@ -1321,10 +1325,9 @@
       sites.length ? h("div", { class: "row", style: "gap:6px;margin:8px 0 0" }, sites.slice(0, 6).map(([l, n]) => h("span", { class: "tag gray" }, `${l} ${n}`))) : null)),
       h("div", { class: "pc pc2" },
       run ? runLines(ap, oe, ol) : null,
-      h("div", { style: "margin-top:10px" }, HA.autoui.card({ noStop: true })),
       HA.ai.ready({ ...HA.ai.DEFAULTS, ...(S.settings.ai || {}) }) ? null : HA.autoui.aiNotice(HA.autoui.aiState(S.settings.ai), { id: "aiHint", soft: true, why: "يكمّل التقديم المتعثّر ويكيّف سيرتك — أضف مفتاحه من الإعدادات.", onFixed: async () => { S.settings = await HA.store.get("settings", {}); drawSide(); } }),
       null), h("div", { class: "pc pc3" },
-      h("div", { style: "margin-top:2px;display:grid;gap:8px" }, ctl, rq.length ? h("button", { class: "btn", onclick: () => send({ type: "review:open" }) }, `✉ مراجعة ${rq.length} رسالة قبل الإرسال`) : null, h("button", { class: "btn sm", onclick: () => historyModal() }, "سجل التقديم بالأيام"))));
+      rq.length ? h("button", { class: "btn", style: "width:100%", onclick: () => send({ type: "review:open" }) }, `✉ مراجعة ${rq.length} رسالة قبل الإرسال`) : null));
   }
   ext.storage.onChanged.addListener((c, area) => { if (area === "local" && (c.accounts || c.listingState || c.loginWatch)) { clearTimeout(refreshPanels._t); refreshPanels._t = setTimeout(refreshPanels, 150); } });
   ext.storage.onChanged.addListener((c, area) => { if (area === "local" && c.apps && S.view === "jobs") { clearTimeout(drawSide._ta); drawSide._ta = setTimeout(() => { if (!document.activeElement?.closest?.("#siteCaps")) drawSide(); }, 700); } });
@@ -1353,6 +1356,31 @@
       gm.connected && !hasStar ? h("div", { class: "row", style: "gap:6px;margin-top:6px" }, h("button", { class: "btn sm", type: "button", onclick: async (e) => { await UI.busy(e.target, async () => { try { await send({ type: "inbox:grantStar" }); UI.toast("تم — بننجّم المهم في Gmail نفسه"); drawSide(); } catch (er) { UI.toast(er.message, 6000); } }); } }, "☆ نجّم المهم في Gmail أيضاً"), h("span", { class: "hint" }, "يطلب إذن تعديل النجوم فقط. بدونه النجمة داخل البرنامج.")) : null,
       h("p", { class: "hint", style: "margin:6px 0 0" }, "رسائل LinkedIn تنكشف عن طريق إشعارات LinkedIn اللي توصل إيميلك (فعّلها من إعدادات LinkedIn)."));
   }
+  /* ---------- «عوائق اليوم»: per site, what stopped it today (limit reached, sign-in, captcha / blocking pop-up, form changed, a safety stop) — read-only ---------- */
+  const OBST_UI = {
+    cap: ["⛔", "وصل حد اليوم", "يكمل بكرة تلقائياً.", "gray"],
+    login: ["🔒", "يحتاج تسجيل دخولك", "سجّل دخولك في الموقع (الإضافة ما تكتب كلمات المرور)، ثم اضغط «افحص» في «حساباتي».", "weak"],
+    captcha: ["🛡", "تحقق بشري أو حد طلبات", "كابتشا أو نافذة تمنع المتابعة أو الموقع حدّ الطلبات — حلّها بنفسك من الصفحة، أو انتظر شوي.", "weak"],
+    form: ["🧩", "النموذج تغيّر أو ناقص", "حقل أو زر ما لقيناه، أو سؤال ما عرفنا جوابه — جاوبه مرة في «إجاباتي الجاهزة» أو كمّله بنفسك.", "maybe"],
+    guard: ["✋", "وقفة أمان", "قاعدة أمان أوقفت الخطوة (رمز، هوية، موافقة، أو زر الإرسال في LinkedIn / وضع الاختبار) — هذا مقصود.", "info"],
+    other: ["ℹ", "أسباب ثانية", "وظيفة مغلقة، صلاحية ناقصة، أو رابط خارجي.", "gray"],
+  };
+  async function obstaclesCard(apps) {
+    const ap = { ...PACE_DEFAULTS, ...(S.settings.apply || {}) }, [ss, as] = [await HA.store.get("searchState", null), await HA.store.get("applyState", null)];
+    const O = HA.plan.obstacles(apps, ap, { loginBlocked: [...new Set([...(ss?.blocked || []), ...(as?.blocked || [])])], capped: as?.capped || [] });
+    const sites = Object.keys(O).sort((a, b) => Object.keys(O[b].kinds).length - Object.keys(O[a].kinds).length);
+    if (!sites.length) return null;
+    const nm = (id) => (id === "gmail" ? "Gmail" : PNAME[id] || id), ORD = ["login", "captcha", "form", "cap", "guard", "other"];
+    return h("div", { class: "card", id: "obstCard" },
+      h("div", { class: "row space" }, h("h2", { style: "margin:0" }, "🚧 عوائق اليوم"), h("span", { class: "tag maybe" }, `${sites.length} موقع`)),
+      h("p", { class: "hint", style: "margin:2px 0 6px" }, "اللي وقّف كل موقع اليوم. البرنامج ما يتخطّى أي قاعدة أمان — بعضها يحتاجك."),
+      sites.map((id) => h("div", { class: "obst", "data-site": id },
+        h("div", { class: "row space", style: "gap:6px" }, h("b", {}, nm(id)), h("span", { class: "hint", style: "margin:0" }, `اليوم ${O[id].used} من ${O[id].cap}`)),
+        h("div", { class: "obst-row" }, ORD.filter((k) => O[id].kinds[k]).map((k) => { const [ic, t, , tone] = OBST_UI[k], x = O[id].kinds[k];
+          return h("span", { class: "tag " + tone, "data-kind": k, title: x.title ? "مثال: " + x.title : "" }, `${ic} ${t}${k !== "cap" && x.n > 1 ? " × " + x.n : ""}`); })))),
+      h("details", { class: "how", id: "obstFix" }, h("summary", {}, "وش أسوي؟"), h("ul", { class: "tips", style: "margin:6px 0 0" },
+        ORD.filter((k) => sites.some((id) => O[id].kinds[k])).map((k) => h("li", {}, h("b", {}, OBST_UI[k][1] + ": "), OBST_UI[k][2])))));
+  }
   async function drawSide() {
     const $side = document.getElementById("side");
     if ($side.hidden) return;
@@ -1373,7 +1401,7 @@
         else btns.push(h("button", { class: "btn sm p", onclick: () => { location.hash = "settings"; UI.toast("أضف Client ID في قسم Gmail ثم اربط"); } }, "إعداد الربط"));
       } else if (!isL) {
         if (st !== "on") btns.push(h("button", { class: "btn sm p", onclick: async () => { try { await send({ type: "account:login", platform: a.id }); UI.toast(`فتحنا صفحة الدخول — سجّل دخولك بنفسك وبنكتشف ذلك تلقائياً`, 5000); } catch (er) { UI.toast(er.message, 5000); } } }, "سجّل دخول"));
-        btns.push(h("button", { class: "btn sm", disabled: checking[a.id] || undefined, onclick: () => checkPlatforms([a.id]) }, st === "on" ? "إعادة فحص" : "تحقق"));
+        btns.push(h("button", { class: "btn sm", disabled: checking[a.id] || undefined, onclick: () => checkPlatforms([a.id], true) }, st === "on" ? "إعادة فحص" : "تحقق"));
       }
       return h("div", { class: "acct" }, h("div", { class: "mark m-" + a.id, "aria-hidden": "true" }, logoEl(a.id)),
         h("div", {}, h("b", {}, a.ar), h("div", { class: "st " + (checking[a.id] ? "unk" : st) }, text),
@@ -1398,22 +1426,24 @@
     const wide = S.settings.ui?.wide === true;
     document.getElementById("shell").classList.toggle("wide", wide);
     const wideBtn = h("button", { class: "btn sm", id: "wideToggle", type: "button", "aria-pressed": String(wide), title: wide ? "رجّع اللوحة عمود جنب الوظائف" : "اعرض اللوحة بالعرض فوق الوظائف — كل التفاصيل ظاهرة بدون التفاف", onclick: async () => { S.settings.ui.wide = !wide; await saveSettings(); drawSide(); } }, wide ? "↕ عرض جانبي" : "↔ عرض بالعرض");
-    const inboxEl = await inboxCard().catch(() => null);
+    const inboxEl = await inboxCard().catch(() => null), obstEl = await obstaclesCard(await HA.store.get("apps", {})).catch(() => null);
     const accountCard = h("div", { class: "card acct-card" },
       h("div", { class: "row space" }, h("h2", {}, "حساباتي"), h("span", { class: "tag " + (ready === need.length ? "good" : ready ? "maybe" : "weak") }, `${ready} من ${need.length} جاهز`)),
       h("div", { class: "sumbar", "aria-hidden": "true" }, need.map((a) => h("i", { class: en[a.id] && stateOf(a) === "on" ? "ok" : "" }))),
       h("div", { class: "row acct-bar", id: "acctChecks" }, tgl,
-        h("button", { class: "btn sm", id: "checkAll", title: "يفحص إذا حساباتك مربوطة", onclick: () => { setOpen(true); checkPlatforms(SITE_IDS.filter((p) => en[p])); } }, "🔄 افحص")),
+        h("button", { class: "btn sm", id: "checkAll", title: "يفحص إذا حساباتك مربوطة", onclick: () => { setOpen(true); checkPlatforms(SITE_IDS.filter((p) => en[p]), true); } }, "🔄 افحص")),
       list,
       h("p", { class: "hint", style: "margin:10px 0 0" }, "🔒 تسجيل الدخول دائماً منك أنت."));
-    const running = !!prof.querySelector("#stopAll");
-    const wasOpen = $side.querySelector(".workspace-controls")?.open;
-    const controls = sectionFold("الحسابات وأدوات التقديم", [
-      h("div", { class: "row side-bar" }, wideBtn), running ? null : prof, accountCard,
-    ]);
-    controls.classList.add("workspace-controls");
-    controls.open = wasOpen ?? wide;
-    $side.replaceChildren(running ? prof : null, inboxEl, controls);
+    /* everyday view: accounts, today's numbers, obstacles. Everything else waits in «أدوات إضافية» (closed until opened; remembered) */
+    const nSel = SEL.size + RV.sel.size, toolsOpen = S.settings.ui?.toolsOpen === true;
+    const tools = h("details", { class: "card section-fold side-tools", id: "sideTools", open: toolsOpen || undefined, ontoggle: (e) => { const on = e.target.open; if (!!S.settings.ui?.toolsOpen !== on) { (S.settings.ui ||= {}).toolsOpen = on; saveSettings(); } } },
+      h("summary", {}, "🧰 أدوات إضافية"),
+      h("div", { class: "section-fold-body side-tools-body" },
+        h("button", { class: "btn", type: "button", id: "startCustom", onclick: () => detailedFlow() }, nSel ? `🎛 الأتمتة التفصيلية (${nSel} محدد)` : "🎛 الأتمتة التفصيلية"),
+        h("p", { class: "hint", style: "margin:-2px 0 4px" }, "تختار بنفسك المواقع والوظائف والمسؤولين بدل الاختيار التلقائي."),
+        h("button", { class: "btn", type: "button", id: "historyBtn", onclick: () => historyModal() }, "🗓 سجل التقديم بالأيام"),
+        wideBtn));
+    $side.replaceChildren(inboxEl, accountCard, obstEl, prof, tools);
   }
   const applyMoved = (ch) => { const o = ch?.oldValue || {}, n = ch?.newValue || {}; return !!o.running !== !!n.running || Object.keys(o.results || {}).length !== Object.keys(n.results || {}).length || !!o.waiting !== !!n.waiting; };
   ext.storage.onChanged.addListener((c, area) => {
@@ -1437,34 +1467,35 @@
   let DUPK = new Set();                                   // title|company of every job already applied to (the same job on another site counts as applied)
   async function viewJobs() {
     const wrap = h("div"), prog = h("div"), aprog = h("div"), lbox = h("div", { id: "listingBox" }), list = h("div"), bar = h("div", { class: "selbar", hidden: true });
-    $main.replaceChildren(wrap); wrap.append(prog, aprog, lbox, list, bar);
+    const acard = HA.autoui.card({ noStop: true });          // the live automation status, made ONCE (it redraws itself) and kept right under the start box
+    $main.replaceChildren(wrap); wrap.append(prog, acard, aprog, lbox, list, bar);
     /* board D: one card per running job — title, one status line, a bar, one row per site / lane */
     const runCard = (icon, title, sub, pct, rows, extra = []) => h("div", { class: "card runcard" }, h("div", { class: "rc-h" }, h("b", {}, icon + " " + title), sub ? h("div", { class: "hint", style: "margin:2px 0 0" }, sub) : null),
       pct == null ? null : h("div", { class: "prog" }, h("i", { style: `width:${Math.max(2, Math.min(100, pct))}%` })),
       rows.length ? h("div", { class: "rc-rows" }, rows.map(([a, b, c]) => h("div", { class: "rc-row" }, h("b", {}, a), h("span", {}, b), h("em", {}, c || "")))) : null, ...extra);
     const drawProg = async () => {
-      const [st, auto] = await Promise.all([HA.store.get("searchState", null), HA.store.get("autoState", null)]);
-      const run = !!st?.running, hidden = S.settings.auto?.showSearch !== true;
-      const searchAction = h("button", {
-        id: "jobsSearch", type: "button", class: run ? "btn danger" : "btn p", disabled: !!auto?.running,
-        onclick: async (e) => {
-          const button = e.currentTarget;
-          await UI.busy(button, async () => {
-            try {
-              const current = await HA.store.get("searchState", null);
-              const automation = await HA.store.get("autoState", null);
-              if (automation?.running || !!current?.running !== run) return;
-              await send({ type: run ? "search:stop" : "search:start" });
-            } catch (err) { UI.toast(err.message, 6000); }
-          });
-          if (prog.isConnected) drawProg();
-        },
-      }, run ? "إيقاف البحث" : "🔎 ابدأ البحث");
+      const [st, auto, ap0, oe0, ol0, acc0, jobs0] = await Promise.all(["searchState", "autoState", "applyState", "outreachState:email", "outreachState:li", "accounts", "jobs"].map((k) => HA.store.get(k, null)));
+      const run = !!st?.running, hidden = S.settings.auto?.showSearch !== true, busyAny = !!(auto?.running || ap0?.running || oe0?.running || ol0?.running);
+      /* ONE main action: «ابدأ التقديم» (search + apply, with the usual confirmation), and a quiet «بحث فقط» link — it becomes «إيقاف» while anything runs */
+      const nFit = Object.values(jobs0 || {}).filter((j) => fits(j) && j.status !== "dismissed").length, en0 = enabled();
+      const ready = [S.profile?.firstName && S.cv ? ["ok", "ملفك جاهز"] : ["warn", "كمّل ملفك"],
+        ...SITE_IDS.filter((p) => en0[p] && (S.goals.platforms || []).includes(p)).map((p) => { const a = (acc0 || {})[p] || {}; return a.loggedIn === true ? ["ok", PNAME[p] + " مربوط"] : a.loggedIn === false ? ["bad", PNAME[p] + ": سجّل دخولك"] : ["warn", PNAME[p] + ": اضغط «تحقق»"]; })];
+      const pills = h("div", { class: "ready-pills" }, ready.slice(0, 6).map(([k, t]) => h("span", { class: "rpill" }, h("i", { class: "rdot " + k }), t)));
+      const searchOnly = h("button", { type: "button", class: "btn-link", id: "jobsSearchOnly", onclick: (e) => UI.busy(e.currentTarget, async () => { try { const cur = await HA.store.get("searchState", null); if (!cur?.running) await send({ type: "search:start" }); } catch (err) { UI.toast(err.message, 6000); } if (prog.isConnected) drawProg(); }) }, "بحث فقط بدون تقديم");
+      const stopAny = h("button", { id: "jobsSearch", type: "button", class: "btn danger start-go", onclick: (e) => UI.busy(e.currentTarget, async () => {
+        try { if (run) await send({ type: "search:stop" }); await send({ type: "auto:stop" }).catch(() => {}); await send({ type: "apply:stop" }).catch(() => {}); await send({ type: "outreach:stop" }).catch(() => {}); } catch (err) { UI.toast(err.message, 6000); }
+        if (prog.isConnected) drawProg(); }) }, auto?.running ? "■ إيقاف الأتمتة" : run && !busyAny ? "■ إيقاف البحث" : "■ إيقاف الكل");
+      const goBtn = h("button", { id: "jobsSearch", type: "button", class: "btn p lg start-go", onclick: () => startHub("all") }, "ابدأ التقديم");
+      const startBox = h("section", { class: "hero-band start-box", id: "jobsStart" }, UI.debugBadge("jobsDbg"),
+        h("div", { class: "hero-row" },
+          h("div", { class: "hero-txt" },
+            h("div", { class: "eyebrow" }, run ? "البحث شغّال الحين" : busyAny ? "التقديم شغّال الحين" : nFit ? `${nFit} وظيفة تناسبك` : "مساعد التوظيف"),
+            h("h1", { class: "display" }, "الوظائف"),
+            h("p", { class: "hero-lead", id: "startNext" }, run || busyAny ? "التفاصيل تحت — تقدر توقف أي وقت." : "نبحث في مواقعك ونقدّم على المطابق فقط — ٣ طلبات لكل موقع باليوم. أي شي يحتاجك نوقف ونعلّمك.")),
+          h("div", { class: "hero-act" }, run || busyAny ? stopAny : [goBtn, searchOnly])),
+        pills);
       const pct = st?.plan?.length ? Math.round(((st.phase === "search" ? st.idx : st.plan.length) / st.plan.length) * (st.phase === "enrich" ? 85 : 80) + (st.phase === "enrich" && st.enrich?.length ? (st.eidx / st.enrich.length) * 15 : 0)) : 0;
-      const head = h("header", { class: "row space page-heading" },
-        h("div", {}, h("h1", {}, "الوظائف"), !run ? h("p", { class: "hint" },
-          st?.msg ? "آخر بحث: " + st.msg + (st.finishedAt ? " • " + UI.ago(st.finishedAt) : "") : "اعثر على الوظائف المناسبة في المواقع التي اخترتها.") : null),
-        searchAction);
+      const head = h("div", {}, startBox, !run && st?.msg ? h("p", { class: "hint last-search" }, "آخر بحث: " + st.msg + (st.finishedAt ? " • " + UI.ago(st.finishedAt) : "")) : null);
       const errs = st?.errors?.length ? h("ul", { class: "hint err", style: "margin:10px 0 0;padding:0 18px" }, [...new Set(st.errors)].slice(-4).map((x) => h("li", {}, x))) : null;
       if (!run) return prog.replaceChildren(h("div", {}, head, errs));          // idle: a plain section title, not another card
       const bySite = {}; (st.plan || []).forEach((p, i) => { const k = p.platform || "?"; (bySite[k] ||= { n: 0, done: 0 }).n++; if (st.phase !== "search" || i < st.idx) bySite[k].done++; });
@@ -1526,7 +1557,14 @@
             h("button", { class: "btn sm", onclick: () => { pickable.slice(0, 60).forEach((j) => SEL.add(j.id)); drawList(); } }, "حدّد الكل"),
             h("button", { class: "btn sm" + (F.showAll ? " p" : ""), title: "الوظائف اللي تطابق هدفك ومكانك فقط تظهر وتُقدَّم. هذا الزر للاطلاع فقط.", onclick: () => { F.showAll = !F.showAll; drawList(); } }, F.showAll ? "إخفاء غير المطابقة" : `اعرض غير المطابقة (${jobs.length - matching})`),
             offN ? h("button", { class: "btn sm" + (F.showOff ? " p" : ""), id: "showOff", title: "وظائف مواقع مطفّاة من «حساباتي والتقديم» — ما تُقدَّم ولا تُبحث", onclick: () => { F.showOff = !F.showOff; drawList(); } }, F.showOff ? `إخفاء وظائف المواقع المطفّاة (${offN})` : `مخفي ${offN} وظيفة من مواقع مطفّاة — أظهرها`) : null)));
-      list.replaceChildren(jobs.length ? filters : "", pass.length ? pass.slice(0, 200).map((j) => jobCard(j, apps[j.id], drawList, drawBar)) : !jobs.length ? UI.empty("🔎", "ما فيه وظائف بعد", "تظهر نتائج البحث هنا.") : h("div", { class: "card empty" }, jobs.length ? (matching ? "ما فيه وظائف بهذه الفلاتر. خفّف التقييم الأدنى أو غيّر المسار." : "ما فيه وظائف تطابق هدفك ومكانك بعد. وسّع هدفك أو أماكنك من «هدفي»، أو اعرض غير المطابقة للاطلاع.") : `لسا ما فيه وظائف. اضغط «ابدأ البحث» ليفتح الإضافة صفحات البحث في ${(S.goals.platforms || []).length ? (S.goals.platforms || []).map((id) => PNAME[id] || id).join("، ") : "المنصات اللي تختارها"}، أو افتح أي وظيفة في أي منصة من منصاتك وأضفها بزر الإضافة العائم.`));
+      list.replaceChildren(jobs.length ? filters : "", pass.length ? pass.slice(0, 200).map((j) => jobCard(j, apps[j.id], drawList, drawBar)) : emptyState(jobs.length, matching));
+      function emptyState(total, matching) {          /* short message + the buttons that fix it, right in the card */
+        const b = (id, t, on, p) => h("button", { class: "btn sm" + (p ? " p" : ""), type: "button", id, onclick: on }, t);
+        if (!total) return UI.empty("🔎", "ما فيه وظائف بعد", "اضغط «ابدأ التقديم» أو «بحث فقط» فوق ونجيب لك الوظائف من مواقعك.", h("div", { class: "row empty-acts" }, b("emptyGoal", "🎯 هدفي ومكاني", () => { location.hash = "#settings/goal"; })));
+        if (matching) return UI.empty("🎛", "ما فيه وظائف بهذه الفلاتر", "", h("div", { class: "row empty-acts" }, b("emptyReset", "↺ امسح الفلاتر", () => { Object.assign(F, { track: "all", platform: "all", place: "all", min: 5, q: "" }); drawList(); }, true)));
+        return UI.empty("🎯", "ما فيه وظائف تطابق هدفك ومكانك", `لقينا ${total} وظيفة بس ما تطابق.`, h("div", { class: "row empty-acts" },
+          b("emptyGoal", "✎ عدّل هدفي ومكاني", () => { location.hash = "#settings/goal"; }, true), b("emptyShowAll", "👁 اعرض غير المطابقة", () => { F.showAll = true; drawList(); })));
+      }
       if (caret && search.isConnected) {
         search.focus({ preventScroll: true });
         search.setSelectionRange(...caret);
@@ -1552,11 +1590,11 @@
     };
     S.refreshJobs = drawList; S.refreshListing = drawListing;
     await drawProg(); await drawApplyProg(); await drawListing(); await drawList();
-    const onChange = (c, area) => { if (area !== "local" || S.view !== "jobs") return; if (c.searchState || c.autoState) drawProg(); if (c.applyState) drawApplyProg(); if (c.listingState || c.jobs) { clearTimeout(onChange._l); onChange._l = setTimeout(drawListing, 300); } if (c.jobs || c.apps || c.settings) { clearTimeout(onChange._t); onChange._t = setTimeout(drawList, 400); } if (c.settings) { clearTimeout(onChange._s); onChange._s = setTimeout(drawListing, 500); } };
+    const onChange = (c, area) => { if (area !== "local" || S.view !== "jobs") return; if (c.searchState || c.autoState || (c.applyState && !!c.applyState.oldValue?.running !== !!c.applyState.newValue?.running) || c["outreachState:email"] || c["outreachState:li"]) drawProg(); if (c.applyState) drawApplyProg(); if (c.listingState || c.jobs) { clearTimeout(onChange._l); onChange._l = setTimeout(drawListing, 300); } if (c.jobs || c.apps || c.settings) { clearTimeout(onChange._t); onChange._t = setTimeout(drawList, 400); } if (c.settings) { clearTimeout(onChange._s); onChange._s = setTimeout(drawListing, 500); } };
     if (viewJobs._l) ext.storage.onChanged.removeListener(viewJobs._l);
     viewJobs._l = onChange; ext.storage.onChanged.addListener(onChange);
   }
-  function scoreBadge(j) { return h("div", { class: "score " + (j.score >= 7 ? "good" : j.score >= 5 ? "maybe" : "weak"), title: "تقييم الملاءمة من 10" }, j.score, h("small", {}, "من 10")); }
+  function scoreBadge(j) { return h("div", { class: "score ring " + (j.score >= 7 ? "good" : j.score >= 5 ? "maybe" : "weak"), style: `--p:${Math.max(0, Math.min(10, +j.score || 0)) * 10}`, title: "تقييم الملاءمة من 10", "aria-label": `ملاءمة ${j.score} من 10` }, h("span", {}, j.score, h("small", {}, "/10"))); }
   function jobCard(j, app, redraw, redrawBar) {
     const track = HA.TRACKS.find((t) => t.id === j.trackId);
     const why = [...(j.why || []), j.aiNote ? "المساعد: " + j.aiNote : null, j.skip && Date.now() - (j.skip.at || 0) < 7 * 864e5 ? "تخطّتها الأتمتة: " + j.skip.why : null].filter(Boolean).slice(0, 4);
@@ -1675,7 +1713,7 @@
       return { ids: ids0.slice(0, room), eligible: explicit ? ids0.length : au.n, room, used, explicit, base };
     };
     const sample = (ch, ids) => ids.slice(0, 3).map((id) => { const r = recMap[id], m = HA.outreach.build(ch, r, S.profile, S.goals, O()), t = ch === "li" ? m.text : m.body, g = String(r.name || "").split(/\s+/)[0]; const line = t.split("\n").find((l) => g && l.includes(g)) || t.split("\n").find((l) => l.trim()) || ""; return { r, line: line.trim().slice(0, 90) }; });
-    const on = { jobs: jobList.length > 0, email: false, li: false }, ack = { email: false, li: false }, risk = { li: false };
+    const on = { jobs: jobList.length > 0, email: false, li: false }, ack = { email: false, li: false };
     const nm = nameChk().status === "mismatch" && !nameAcked();
     const agree = h("input", { type: "checkbox", id: "saAgree" }), nameAg = nm ? h("input", { type: "checkbox", id: "saName" }) : null;
     const box = h("div"), go = h("button", { class: "btn p", id: "saGo", disabled: true }, opts.pickOnly ? "✔ اعتمد الاختيار" : "ابدأ الأتمتة التفصيلية");
@@ -1699,8 +1737,7 @@
     function gate() {
       const any = on.jobs || on.email || on.li || searchOn.checked, pe = pick("email"), pl = pick("li");
       const needAck = (on.email && guardOf("email", pe.ids) && !ack.email) || (on.li && guardOf("li", pl.ids) && !ack.li);
-      const needRisk = on.li && O().li.mode === "auto" && !risk.li;
-      go.disabled = !any || !agree.checked || (nameAg && !nameAg.checked) || needAck || needRisk || (on.jobs && !searchOn.checked && !jobList.length) || (on.email && !pe.ids.length) || (on.li && !pl.ids.length);
+      go.disabled = !any || !agree.checked || (nameAg && !nameAg.checked) || needAck || (on.jobs && !searchOn.checked && !jobList.length) || (on.email && !pe.ids.length) || (on.li && !pl.ids.length);
     }
     const guardOf = (ch, ids) => (ids.length >= 2 ? HA.outreach.guard(ch, ids.map((i) => recMap[i]), S.profile, S.goals, O()) : "");
     function recRow(ch, title, icon) {
@@ -1758,7 +1795,7 @@
           h("div", { class: "hint", style: "margin-top:4px" }, "الرسالة هي اللي كتبتها في تبويب «المسؤولون» — ", h("a", { href: "#recruiters", onclick: () => { close(); } }, "عدّلها من هنا"))),
         recRow("email", "إيميل لمسؤولي التوظيف", "✉"),
         recRow("li", "رسائل LinkedIn لمسؤولي التوظيف", "💬"),
-        on.li && O().li.mode === "auto" ? h("label", { class: "row", for: "saRisk", style: "gap:6px;cursor:pointer;margin:6px 0" }, (() => { const c = h("input", { type: "checkbox", id: "saRisk", checked: risk.li || undefined }); c.addEventListener("change", () => { risk.li = c.checked; gate(); }); return c; })(), h("span", { class: "err" }, "فاهم إن الأتمتة على LinkedIn تخالف شروطهم وقد تقيّد حسابي، وأتحمّل ذلك.")) : null,
+        on.li && O().li.mode === "auto" ? h("p", { class: "hint", style: "margin:6px 0" }, "⚠ LinkedIn يمنع الأتمتة في شروطه وقد يقيّد الحساب — الحد اليومي والفاصل بين الرسائل يقلّلون الخطر. تقدر تحوّلها «يدوي» أي وقت.") : null,
         nm ? h("div", { class: "warn" }, "⚠ الاسم في سيرتك ما يطابق الاسم في البرنامج.") : null,
         nameAg ? h("label", { class: "row", for: "saName", style: "cursor:pointer;margin:6px 0" }, nameAg, h("span", {}, "أتحمّل مسؤولية التقديم مع اختلاف الاسم")) : null,
         h("label", { class: "row", for: "saAgree", style: "cursor:pointer;margin:8px 0" }, agree, h("b", {}, "أوافق أن تقدّم الإضافة وترسل نيابةً عني")));
@@ -1983,7 +2020,7 @@
           h("div", { class: "hint", style: "margin:4px 0" }, "جاوب الأسئلة مرة وحدة (من الوظيفة نفسها أو من «إعدادات ← إجاباتي الجاهزة») وتنحفظ لكل الوظايف الجاية. الأسئلة المطلوبة:"),
           h("ul", { style: "margin:4px 0;padding-inline-start:20px" }, qs.map((x) => h("li", {}, x))),
           h("div", { class: "hint" }, "تاريخ الميلاد ومكان الميلاد والجنس والحالة الاجتماعية: تقدر تضيفها مرة وحدة في «الإعدادات ← إجاباتي الجاهزة ← بيانات شخصية»."))); } }
-    const applicationCard = (r) => h("div", { class: "card application-row" }, h("div", { class: "row space" }, h("div", {}, h("h3", { style: "margin:0" }, r.job?.title || r.title || "وظيفة"), h("div", { class: "meta muted" }, [r.job?.company || r.company, UI.fmtDate(r.appliedAt), r.via === "email" ? "بالإيميل" : r.via === "site" ? "من الموقع" : "يدوي", cvLabel(r)].filter(Boolean).join(" • "))),
+    const applicationCard = (r) => h("div", { class: "card application-row" }, h("div", { class: "row space" }, h("div", { class: "app-head" }, h("i", { class: "st-dot st-" + r.status, "aria-hidden": "true" }), h("h3", { style: "margin:0" }, r.job?.title || r.title || "وظيفة"), h("div", { class: "meta muted" }, [r.job?.company || r.company, UI.fmtDate(r.appliedAt), r.via === "email" ? "بالإيميل" : r.via === "site" ? "من الموقع" : "يدوي", cvLabel(r)].filter(Boolean).join(" • "))),
         h("select", { style: "width:auto", "aria-label": "الحالة", onchange: async (e) => { await send({ type: "app:set", id: r.id, status: e.target.value, via: r.via, note: "تعديل يدوي" }); viewApps(); } }, Object.entries(STATUS_AR).map(([v, l]) => h("option", { value: v, selected: v === r.status }, l)))),
         r.lastReply ? h("p", { class: "hint", style: "margin:8px 0 0" }, "آخر رد: " + r.lastReply) : null,
         r.tailored ? tailoredNote(r) : null,
@@ -2122,7 +2159,7 @@
   const fmtN = (n) => Number(n || 0).toLocaleString("en-US");
   /* ---------- update: a GitHub release or a .zip file; your data is never part of an update ---------- */
   function updateCard() {
-    const cfg = () => (S.settings.update = { repo: "", auto: false, ...(S.settings.update || {}) });
+    const cfg = () => (S.settings.update = { repo: HA.update.OFFICIAL, auto: false, ...(S.settings.update || {}) });
     const cur = ext.runtime.getManifest(), U = HA.update, canWrite = typeof g.showDirectoryPicker === "function";
     const out = h("div", { id: "updOut", role: "status", "aria-live": "polite" });
     const repoIn = h("input", { id: "updRepo", type: "text", dir: "ltr", value: cfg().repo, placeholder: "owner/repo  أو  https://github.com/owner/repo", autocomplete: "off" });
@@ -2144,7 +2181,46 @@
       if (v && !r) return UI.toast("المستودع لازم يكون بالشكل owner/repo أو رابط GitHub.", 5000);
       const c = cfg(); c.repo = r ? `${r.owner}/${r.repo}` : ""; if (!r) c.auto = false; repoIn.value = c.repo; auto.disabled = !r; auto.checked = !!c.auto;
       await saveSettings(); send({ type: "update:schedule" }).catch(() => {}); UI.toast(r ? "تم حفظ مصدر التحديث" : "تم مسح مصدر التحديث");
+      drawSrc(); if (r) checkSrc();
     };
+    /* ---- is the update source the official repository? ---- */
+    const srcBadge = h("span", { id: "updSrcBadge", class: "tag" }), srcInfo = h("div", { id: "updSrcInfo", class: "hint", role: "status", "aria-live": "polite", style: "margin:4px 0 0" });
+    const resetBtn = h("button", { class: "btn sm", id: "updResetRepo", type: "button", onclick: async () => { repoIn.value = U.OFFICIAL; await saveRepo(); checkSrc(); } }, "↩ استعادة المستودع الأصلي");
+    const drawSrc = () => {
+      const v = cfg().repo, off = U.isOfficial(v);
+      srcBadge.className = "tag " + (!v ? "gray" : off ? "good" : "maybe");
+      srcBadge.textContent = !v ? "بدون مصدر" : off ? "✔ رسمي · موثّق" : "⚠ مصدر مخصّص · غير موثّق";
+      resetBtn.hidden = off;
+    };
+    const fmtD = (t) => { try { return new Date(t).toLocaleDateString("ar-SA-u-nu-latn", { year: "numeric", month: "short", day: "numeric" }); } catch { return ""; } };
+    const checkSrc = async (btn) => {
+      drawSrc(); const v = cfg().repo; if (!v) { srcInfo.textContent = ""; return null; }
+      const go = async () => {
+        srcInfo.textContent = "نتحقق من المصدر في GitHub…";
+        try {
+          const i = await viaGithub(() => U.repoInfo(v));
+          const ver = [i.release ? `آخر إصدار ${i.release.tag}${i.release.at ? " (" + fmtD(i.release.at) + ")" : ""}` : "بدون إصدارات منشورة", i.commit ? `آخر تعديل ${i.commit.sha}${i.commit.at ? " (" + fmtD(i.commit.at) + ")" : ""}` : ""].filter(Boolean).join(" • ");
+          srcInfo.replaceChildren(i.official ? `✔ هذا المستودع الرسمي ${i.full}. ${ver}`
+            : `⚠ المالك: ${i.owner}${i.fork ? ` — نسخة متفرّعة (fork) من ${i.parent || "مستودع ثاني"}` : " — مو نسخة من المستودع الرسمي"}${i.archived ? " — مؤرشف" : ""}. ${ver}. نطلب تأكيدك قبل أي تحديث منه.`);
+          return i;
+        } catch (er) { srcInfo.textContent = "⛔ " + er.message; return null; }
+      };
+      return btn ? UI.busy(btn, go) : go();
+    };
+    const checkBtn = h("button", { class: "btn sm", id: "updCheckSrc", type: "button", onclick: (e) => checkSrc(e.currentTarget) }, "🔍 تحقق من المصدر");
+    /* updates from a custom source: say what it is and wait for an explicit yes */
+    const askCustom = (repo) => new Promise((done) => {
+      let ok = false;
+      const close = UI.modal("تحديث من مصدر غير موثّق", h("div", { id: "updCustomAsk" },
+        h("p", {}, "المستودع ", h("code", { dir: "ltr" }, repo), " مو المستودع الرسمي (", h("code", { dir: "ltr" }, U.OFFICIAL), "). أي أحد يقدر يرفع ملفات فيه، فثبّت منه بس لو تعرف صاحبه وتثق فيه."),
+        h("p", { class: "hint" }, "نفحص الحزمة بنفس الطريقة (نفس الإضافة، مسارات آمنة، وتنبيه لأي صلاحيات جديدة)، ونحفظ نسخة احتياطية قبل الكتابة."),
+        h("div", { class: "row", style: "gap:8px;flex-wrap:wrap" },
+          h("button", { class: "btn p", type: "button", id: "updCustomNo", onclick: () => close() }, "إلغاء"),
+          h("button", { class: "btn", type: "button", id: "updCustomOfficial", onclick: async () => { close(); repoIn.value = U.OFFICIAL; await saveRepo(); checkSrc(); } }, "↩ استخدم الرسمي"),
+          h("button", { class: "btn danger", type: "button", id: "updCustomYes", onclick: () => { ok = true; close(); } }, "أفهم المخاطرة — كمّل"))));
+      const root = document.getElementById("modal-root"), mo = new MutationObserver(() => { if (!root.childElementCount) { mo.disconnect(); done(ok); } });
+      mo.observe(root, { childList: true });
+    });
     auto.addEventListener("change", async () => { const c = cfg(); c.auto = auto.checked && !!U.parseRepo(c.repo); await saveSettings(); send({ type: "update:schedule" }).catch(() => {}); UI.toast(c.auto ? "فعّلنا الفحص التلقائي اليومي (إشعار فقط — التثبيت دائماً بموافقتك)" : "أوقفنا الفحص التلقائي", 5000); });
 
     /* ---- the extension's own folder: linked ONCE (verified), then every update is «choose the file → done» ---- */
@@ -2264,6 +2340,8 @@
     const ghBtn = h("button", { class: "btn p", id: "updGh", type: "button", style: "font-size:16px;padding:12px 18px", onclick: (e) => UI.busy(e.target, async () => {
       const repo = cfg().repo;
       if (!U.parseRepo(repo)) { repoIn.focus(); return say(h("div", { class: "hint err" }, "اكتب مستودع GitHub في الخانة فوق (مثل owner/repo) واضغط «حفظ» أول.")); }
+      if (repoIn.value.trim() && U.parseRepo(repoIn.value) && repoIn.value.trim() !== repo) { repoIn.focus(); return say(h("div", { class: "hint err" }, "غيّرت المستودع وما حفظته — اضغط «حفظ» أول.")); }
+      if (!U.isOfficial(repo) && !(await askCustom(repo))) return say(h("div", { class: "hint" }, "ما حدّثنا — المصدر غير موثّق ولم تؤكّد."));
       say(h("div", { class: "hint" }, "نفحص آخر نسخة في GitHub…"));
       try {
         const info = await viaGithub(() => U.discover(repo)), newer = U.compareVersions(info.version, cur.version) > 0;
@@ -2287,7 +2365,7 @@
     const zipBtn = h("button", { class: "btn", id: "updFile", type: "button", onclick: () => fileIn.click() }, "📦 أو من ملف zip…");
     const cloneBtn = canWrite ? h("button", { class: "btn p", id: "updCloneBtn", type: "button", onclick: () => cloneFlow() }, "🚚 جهّز مجلد ثابت (الأسهل)") : null;
     const linkBtn = canWrite ? h("button", { class: "btn", id: "updLinkBtn", type: "button", onclick: async () => { const d = await pickTarget(); if (d) say(h("div", { class: "ok" }, `✔ تم ربط مجلد الإضافة «${d.name}» — من الحين أي تحديث ينطبق مباشرة.`)); } }, "🔗 اربط مجلد الإضافة") : null;
-    refreshLink();
+    refreshLink(); drawSrc();
     return h("div", { class: "card", id: "updateCard" }, h("h2", {}, "تحديث البرنامج"),
       h("p", { class: "hint" }, "إصدارك الحالي: ", h("b", { id: "updVer", dir: "ltr" }, cur.version), ". بياناتك محفوظة في المتصفح بهوية الإضافة — تبقى مع أي تحديث. الشي الوحيد اللي يمسحها هو «إزالة» الإضافة، ولهذا نحفظ لك نسخة تلقائية ترجّعها بضغطة."),
       h("div", { class: "card", id: "updEasy", style: "background:var(--panel2,rgba(43,185,141,.08));margin:8px 0" }, h("b", {}, "الطريقة الأسهل (بدون أي ربط مجلدات):"),
@@ -2298,7 +2376,11 @@
           h("li", {}, "لو رفضت أو قالت «موجودة»: اضغط «إزالة» على القديمة، اسحب الملف مرة ثانية، وبعدها في أول شاشة اضغط ", h("b", {}, "«↩ عندي نسخة احتياطية»"), " وكل بياناتك ترجع.")),
         h("div", { class: "row" }, h("button", { class: "btn p", type: "button", id: "updBackupNow", onclick: async (e) => { await UI.busy(e.target, async () => { const env = await HA.backup.collect({ includeKeys: true }); UI.download(`tawzeef-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(env)); await HA.store.patch("settings", (st) => ({ ...st, autoBackupAt: Date.now() }), {}); UI.toast("حفظنا نسخة احتياطية في التنزيلات — احتفظ فيها قبل أي إزالة", 5000); }); } }, "⬇ احفظ نسخة احتياطية الحين"), h("span", { class: "hint", style: "margin:0" }, "(فيها إعداداتك ومفاتيح الـAPI — الملف سرّي، لا ترسله لأحد). نسوي نسخة تلقائية كل يومين وإنت فاتح الإضافة."))),
       h("div", { class: "grid g2" }, UI.field("مستودع GitHub (عام)", h("div", { class: "row", style: "flex-wrap:nowrap" }, h("div", { style: "flex:1;min-width:0" }, repoIn), h("button", { class: "btn", id: "updSave", type: "button", onclick: saveRepo }, "حفظ")), "المستودع اللي فيه ملفات الإضافة نفسها (محتوى المجلد المفكوك: manifest.json وبقية الملفات). ما تحتاج zip ولا Release — نقرأ الملفات مباشرة.")),
+      h("div", { id: "updSrc", style: "margin:4px 0 8px" },
+        h("div", { class: "row", style: "gap:8px;flex-wrap:wrap;align-items:center" }, srcBadge, checkBtn, resetBtn), srcInfo,
+        h("p", { class: "hint", style: "margin:6px 0 0" }, `ليش تكتب المستودع؟ عشان البرنامج يتحدّث مباشرة من GitHub بضغطة، بدون ما تنزّل ملف zip وتفكّه بنفسك. وتقدر تغيّره لو تبي تجرّب نسخة ثانية (fork) أو تبدّل بين مستودعات. ننصح بالمستودع الرسمي ${U.OFFICIAL} — هو الافتراضي.`)),
       h("label", { class: "row", style: "gap:8px;align-items:center;margin:8px 0" }, auto, h("span", {}, "فحص تلقائي كل يوم وإشعار لما تنزل نسخة جديدة (ما يثبّت شي لوحده).")),
+      UI.debugBadge("updDbg"),
       h("div", { class: "row" }, fileIn, ghBtn, zipBtn),
       out);
   }
@@ -2382,7 +2464,7 @@
       menu.append(h("button", { type: "button", "data-sec": k, onclick: () => show(k) }, h("span", { "aria-hidden": "true" }, ic), label));
       panes[k] = h("section", { class: "set-pane", "aria-label": label }, ...body[k]);
     }
-    const safe = h("div", { class: "set-safe", role: "note" }, "🛡 ما يكتب كلمات مرور أو رموز تحقق أو أرقام هوية أبداً، وفي LinkedIn أنت تضغط زر الإرسال بنفسك.");
+    const safe = h("div", { class: "set-safe", role: "note" }, (S.settings.apply?.liSubmit !== false ? "🛡 ما يكتب كلمات مرور أو رموز تحقق أو أرقام هوية أبداً." : "🛡 ما يكتب كلمات مرور أو رموز تحقق أو أرقام هوية أبداً، وفي LinkedIn أنت تضغط زر الإرسال بنفسك."));
     wrap.append(h("header", { class: "row space page-heading" }, h("h1", {}, "الإعدادات"),
       h("a", { class: "section-back", href: "#jobs" }, "العودة إلى الوظائف")),
       safe, h("div", { class: "set-wrap" }, menu, h("div", { class: "set-body" }, ...Object.values(panes))));
