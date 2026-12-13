@@ -751,17 +751,18 @@
   };
   const setAccount = (pl, patch) => HA.store.patch("accounts", (a) => ({ ...a, [pl]: { ...(a[pl] || {}), ...patch, at: Date.now() } }), {});
   /* signed in? true / false / null (couldn't tell). Read-only: opens a background tab and looks at the page. */
-  async function checkAccount(pl) {
+  /* `open`: the person pressed «تحقق» — when the page text can't tell (Jadarat is drawn by JavaScript), look at it in a background tab instead of giving up silently */
+  async function checkAccount(pl, open = false) {
     let r;
     if (!PROBE_URL[pl]) { await setAccount(pl, { loggedIn: true, why: "لا يحتاج حساب" }); return; }
-    try { r = await probe(PROBE_URL[pl], pl, { allowTab: false }); } catch (e) { await setAccount(pl, { loggedIn: null, why: String(e.message || e).slice(0, 80) }); return; }
+    try { r = await probe(PROBE_URL[pl], pl, { allowTab: !!open }); } catch (e) { await setAccount(pl, { loggedIn: null, why: String(e.message || e).slice(0, 80) }); return; }
     let host = ""; try { host = new URL(r.url).hostname; } catch { /* empty */ }
     let loggedIn = r.ready ? !!r.loggedIn : null, why = "";
     if (/^chrome-error:|^about:neterror/.test(r.url || "")) { loggedIn = null; why = "تعذّر فتح الموقع (تحقق من الاتصال)"; }
     else if (host && !HOST_RE[pl].test(host)) { loggedIn = false; why = "حوّلنا الموقع لصفحة دخول"; }
     else if (r.wall) { loggedIn = null; why = "الموقع طلب اختبار تحقق بشري — أكمله بنفسك ثم أعد الفحص"; }
     else if (r.ready === undefined) why = "الصفحة ما استجابت";
-    else if (!r.ready) why = pl === "jadarat" ? "جدارات ما تنفحص بالخلفية — بنتأكد وقت التقديم، أو اضغط «سجّل دخول» وبنكتشفها" : "ما قدرنا نتأكد بدون فتح صفحات — اضغط «سجّل دخول» أو قدّم وبنتأكد وقتها";
+    else if (!r.ready) why = open ? "فتحنا الصفحة وما قدرنا نحدد — اضغط «سجّل دخول» وكمّل الدخول بنفسك، وبنكتشفه تلقائياً" : pl === "jadarat" ? "جدارات ما تنفحص بالخلفية — اضغط «تحقق» أو «سجّل دخول»" : "ما قدرنا نتأكد بدون فتح صفحات — اضغط «تحقق» أو «سجّل دخول»";
     await setAccount(pl, { loggedIn, why });
     if (loggedIn) loginOk[pl] = Date.now(); else delete loginOk[pl];
   }
@@ -1029,7 +1030,7 @@
       const ORDER = ["linkedin", "jadarat", "bayt", "gulftalent", "naukrigulf", "indeed", "awamir", "ejob3"];
       const list = [...ORDER.map((id) => { const P = HA.PLATFORMS.find((x) => x.id === id); return { id, ar: P.ar, kind: P.kind }; }), { id: "gmail", ar: "Gmail", kind: "gmail" }].map((a) => ({ ...a, on: a.id === "gmail" ? !!(gm.connected && ap.enabled.gmail !== false) : ap.enabled[a.id] !== false && !!ap.enabled[a.id], state: a.kind === "listing" ? "na" : a.id === "gmail" ? (gm.connected ? "on" : "off") : accounts[a.id]?.loggedIn === true ? "on" : accounts[a.id]?.loggedIn === false ? "off" : "unk", logo: logos[a.id]?.d || "" }));
       const aiReady = HA.ai.ready(await HA.ai.cfg());
-      return { aiReady, onboarded, ready: !!(profile?.firstName && profile?.lastName && cvFile && goals.tracks?.length), profile: profile ? { firstName: profile.firstName, lastName: profile.lastName, firstNameEn: profile.firstNameEn, lastNameEn: profile.lastNameEn } : null, photo: photo?.b64 ? { type: photo.type, b64: photo.b64 } : null, stats: HA.plan.stats(apps), cap: ap.dailyCap, accounts: list, selected: { jobs: (sel.jobs || []).length, recs: (sel.recs || []).length }, liMessages: (await HA.store.get("settings", {})).apply?.liMessages !== false, review: rq.length, gmail: gm.connected ? gm.email : "" };
+      return { aiReady, onboarded, ready: !!(profile?.firstName && profile?.lastName && cvFile && goals.tracks?.length), profile: profile ? { firstName: profile.firstName, lastName: profile.lastName, firstNameEn: profile.firstNameEn, lastNameEn: profile.lastNameEn } : null, photo: photo?.b64 ? { type: photo.type, b64: photo.b64 } : null, stats: HA.plan.stats(apps), cap: Object.keys(ap.enabled || {}).filter((k) => ap.enabled[k] !== false).reduce((n, k) => n + HA.plan.capOf(ap, k), 0) || HA.plan.capOf(ap, ""), accounts: list, selected: { jobs: (sel.jobs || []).length, recs: (sel.recs || []).length }, liMessages: (await HA.store.get("settings", {})).apply?.liMessages !== false, review: rq.length, gmail: gm.connected ? gm.email : "" };
     },
     "apply:liMessages": async ({ on }) => { await HA.store.patch("settings", (s) => { s.apply = { preferEmail: true, dailyCap: 25, ...(s.apply || {}), liMessages: !!on }; return s; }, {}); return {}; },
     /* jobs the person applied to OUTSIDE the program: links (one per line) or «title | company» — we never apply to them again */
@@ -1097,7 +1098,7 @@
     "apply:here": async ({ id, dryRun }, sender) => { await startApply({ ids: [id], dryRun, tabId: sender.tab?.id }); return {}; },
     "apply:stop": async () => { await stopApply(); return {}; },
     "apply:check": async () => readiness(),
-    "accounts:check": async ({ platform }) => { for (const pl of platform ? [platform] : SITE_PLATFORMS) await checkAccount(pl); return { accounts: await HA.store.get("accounts", {}) }; },
+    "accounts:check": async ({ platform, open }) => { for (const pl of platform ? [platform] : SITE_PLATFORMS) await checkAccount(pl, open); return { accounts: await HA.store.get("accounts", {}) }; },
     "account:login": async ({ platform }) => startLoginWatch(platform),
     "apply:force": async ({ platform }) => { await HA.store.patch("applyState", (x) => ({ ...x, force: [...new Set([...(x.force || []), platform])] }), {}); return {}; },
     "apply:skip": async ({ platform }) => { await HA.store.patch("applyState", (x) => ({ ...x, skip: [...new Set([...(x.skip || []), platform])] }), {}); return {}; },
