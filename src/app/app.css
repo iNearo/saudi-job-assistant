@@ -806,3 +806,14 @@ details[open]>*:not(summary){animation:none}
 .btn.ov{position:relative;color:transparent!important}
 .btn.ov>svg.spin{position:absolute;inset:0;margin:auto;color:var(--busy-c)}
 @media (prefers-reduced-motion:reduce){details::details-content{transition:none}}
+
+/* ---- Fit on screen ---- */
+/* the 🔔 list opens toward the page (the bell sits on the left in Arabic), never past the edge */
+.bell-drop,.top .bell-drop{inset-inline:auto;left:0;right:auto;max-width:calc(100vw - 24px)}
+/* phones: the four sections fit in one row (no half-cut «الوظائف»), and the settings sections wrap instead of running off the side */
+@media (max-width:560px){
+  #nav{overflow:visible}
+  #nav button{flex:1;justify-content:center;padding:7px 6px;font-size:13px;gap:4px}
+  #nav button svg.ic{display:none}
+  .set-menu{flex-wrap:wrap;overflow:visible}
+}

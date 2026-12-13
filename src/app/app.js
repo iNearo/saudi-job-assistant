@@ -1027,7 +1027,7 @@
   }
   ext.storage.onChanged.addListener((c, area) => { if (area !== "local" || S.view !== "recruiters" || !(c.recruiters || c["outreachState:email"] || c["outreachState:li"])) return; clearTimeout(viewRecruiters._t); viewRecruiters._t = setTimeout(() => { const f = document.activeElement; if (f && /^(INPUT|TEXTAREA|SELECT)$/.test(f.tagName) && document.getElementById("main")?.contains(f)) return; viewRecruiters(); }, 800); });
 
-  const VIEWS = { jobs: viewJobs, apps: viewApps, recruiters: viewRecruiters, profile: viewProfile, cv: viewCv, settings: viewSettings, dev: () => HA.devui.view() };
+  const VIEWS = { jobs: viewJobs, apps: viewApps, recruiters: viewRecruiters, profile: viewProfile, cv: viewCv, settings: viewSettings };
   const firstStep = () => (!(S.profile?.firstName && S.profile?.lastName) ? 1 : !S.cv ? 2 : !(S.goals.tracks.length && goalsDone()) ? 3 : 4);
   /* external pages open as a popup in the middle of the screen, one at a time (a middle-click still opens a normal tab) */
   const popLink = (url, label, cls = "btn sm") => h("a", { class: cls, href: url, target: "_blank", rel: "noopener", onclick: (e) => { e.preventDefault(); send({ type: "popup:open", url }).catch(() => window.open(url, "_blank", "noopener")); } }, label);
@@ -1099,6 +1099,7 @@
     let [name, arg] = location.hash.replace(/^#/, "").split("/");
     if (name === "review") return viewReview(arg);
     if (name === "start") { history.replaceState(null, "", "#jobs"); name = "jobs"; setTimeout(() => startHub("all"), 500); }       // the toolbar popup's «▶ ابدأ» opens the same start box
+    if (name === "dev") { history.replaceState(null, "", "#settings/adv"); name = "settings"; g.open(ext.runtime.getURL("debug/index.html"), "_blank"); }   // Live Debug is its own page now
     if (name === "detailed") { history.replaceState(null, "", "#jobs"); name = "jobs"; setTimeout(() => detailedFlow(), 400); }       // the toolbar popup's «الأتمتة التفصيلية»
     if (name === "welcome" || !S.onboarded) return wizard(name === "welcome" && S.step ? S.step : firstStep());
     $top.hidden = false; document.getElementById("shell").classList.remove("solo"); document.getElementById("side").hidden = false; S.refreshJobs = null; drawSide(); autoCheck(); if (!S.settings.notices?.liAuto) setTimeout(liAutoNotice, 600);
@@ -2460,7 +2461,7 @@
       data: [data],
       adv: [...adv.map(([label, sections]) => h("section", { class: "settings-group" },
         h("h3", {}, label), sections.map(([title, card]) => sectionFold(title, card)))),
-        h("a", { class: "btn", href: "#dev" }, "🐞 التشخيص المباشر")],
+        h("a", { class: "btn", href: ext.runtime.getURL("debug/index.html"), target: "_blank", id: "openDebug" }, "🐞 افتح صفحة التشخيص")],
     };
     const want = location.hash.split("/")[1], first = SET_SECS.some(([k]) => k === want) ? want : "account";
     const panes = {}, menu = h("nav", { class: "set-menu", "aria-label": "أقسام الإعدادات" });
