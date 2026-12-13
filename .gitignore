@@ -11,4 +11,4 @@ release/
 .env.*
 
 # debug bridge log (personal: what the extension did in your runs)
-debug/
+/debug/
