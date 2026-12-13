@@ -2,7 +2,7 @@
    running entirely inside the client's own browser with the client's own AI key (Gemini / Claude / ChatGPT).
    It is optional (Settings → switch on), opens its work in a popup in the middle of the screen, shows a wave frame + highlighted element + a control panel on the page,
    and is bounded by hard rules enforced here AND in content/agent.js:
-     • never types passwords / one-time codes / ID / passport / IBAN / card / birth-date; never ticks consent or terms boxes; never solves captchas;
+     • never types passwords / SMS codes / ID / passport / IBAN / card / birth-date (an e-mailed sign-up code only with «رموز التحقق من Gmail» on — mailVerify); never ticks consent or terms boxes; never solves captchas;
      • prepares a registration form (never its password / terms / verification) only after the person chose «ما عندي حساب» or switched on «جهّز لي التسجيل» in the automation; submits an application only in «تقديم فوري» mode or after the person presses the button in the panel;
      • never leaves the site (links to other sites are refused); page text is treated as untrusted data;
      • stops at once from the panel's Stop button, when the popup is closed, after 45 steps, or when it keeps repeating itself.
@@ -27,6 +27,7 @@
     const s = await HA.store.get("settings", {});
     const a = { enabled: false, mode: "review", askMode: true, ...(s.agent || {}) };
     a.register = !!a.register;
+    a.gmailCodes = a.gmailCodes === true;                                      // «رموز التحقق من Gmail»: off unless the person switched it on
     if (a.mode === "auto") { a.askMode = false; }                           // full automatic control: no questions before the work — it only stops for what the person must do himself
     return { ...a, fx: { icon: true, frame: true, highlight: true, ripple: true, ...(s.fx || {}) } };
   }
@@ -43,6 +44,44 @@
     await HA.sleep(900);
     for (let i = 0; i < 60; i++) { const t = await ext.tabs.get(tabId).catch(() => null); if (!t) return; if (t.status === "complete") break; await HA.sleep(300); }
     await HA.sleep(500);
+  }
+
+  /* ---------- company-site accounts: «المواقع المسجّل فيها» (site, address, how far the sign-up got, the e-mail used, when). Never a password. ---------- */
+  const PORTALS = "portals", PRANK = { prepared: 1, verified: 2, registered: 3 };
+  async function portal(run, status) {
+    const host = run.host; if (!host) return;
+    let origin = ""; try { origin = new URL(run.lastUrl || run.url).origin; } catch { /* */ }
+    const email = (await HA.store.get("profile", {}))?.email || (await HA.gmail?.status?.().catch(() => ({})))?.email || "";
+    await HA.store.patch(PORTALS, (m) => { const o = m[host] || {}; m[host] = { host, name: run.jobCompany || o.name || host, url: o.url || origin, email: o.email || email, job: run.jobTitle || o.job || "", status: (PRANK[o.status] || 0) >= PRANK[status] ? o.status : status, firstAt: o.firstAt || Date.now(), at: Date.now() }; return m; }, {});
+  }
+  /* «رموز التحقق من Gmail» (off by default): the code / activation link this site just e-mailed while the person signs up — read from his Gmail
+     (HA.gmail.findVerify: only the employer's / site's own e-mail of these minutes, never a bank / Nafath / payment one), typed in or opened, never kept or logged. */
+  const ATS_WORDS = /^(www|careers?|jobs?|apply|join|recruit\w*|talent|hr|myworkdayjobs|myworkday|workday|wd\d+|greenhouse|boards|lever|taleo|successfactors|oraclecloud|smartrecruiters|icims|jobvite|bamboohr|zohorecruit|workable|teamtailor|com|net|org|sa|co|gov|edu)$/i;
+  async function mailVerify(run, key, want) {
+    if (!(await cfg()).gmailCodes || !(await HA.gmail.status().catch(() => ({}))).connected) return false;
+    const keys = [...new Set([...String(run.jobCompany || "").split(/[\s,.()&|/-]+/), ...String(run.host || "").split(".")].map((x) => x.trim().toLowerCase()).filter((x) => x.length >= 4 && !ATS_WORDS.test(x)))];
+    if (!keys.length) return false;
+    const since = (run.regAt || run.startedAt || Date.now()) - 3 * 60e3;
+    await panel(run, { tone: "run", status: want === "code" ? "ندوّر على رمز التحقق في Gmail…" : "ندوّر على رابط التفعيل في Gmail…", body: "من رسالة الشركة اللي وصلت الحين فقط — ما نحفظ الرمز ولا نكتبه في السجل." });
+    for (let i = 0; i < 9; i++) {
+      await HA.sleep(i ? 8000 : 4000);
+      if (!(await alive(run))) return false;
+      let got = null;
+      try { got = await HA.gmail.findVerify({ keys, since }); } catch (e) { HA.devlog?.agent("warn", `[GMAIL] could not read the mail: ${clip(e.message, 120)}`, { url: run.lastUrl || run.url, job: run.jobTitle }); return false; }
+      if (want === "code" && got?.code) {
+        const r = await toTab(run.tabId, { type: "agent:typeCode", code: got.code });
+        HA.devlog?.agent(r?.ok ? "agent" : "warn", `[GMAIL] verification code from ${got.from || "the employer"} ${r?.ok ? "typed into the page" : "found, but the page did not take it"}`, { url: run.lastUrl || run.url, job: run.jobTitle });
+        if (!r?.ok) return false;
+        run.ack[key + ":otp"] = true; run.history.push({ n: run.step, t: "gmail", res: "the verification code the site e-mailed is now typed into the page — press its Verify / Continue button" });
+        await setRun(run); await portal(run, "verified"); return true;
+      }
+      if (got?.link) {
+        HA.devlog?.agent("agent", `[GMAIL] opened the account activation link from ${got.from || "the employer"}`, { url: run.lastUrl || run.url, job: run.jobTitle });
+        run.ack[key + ":otp"] = run.ack[key + ":mail"] = true; run.history.push({ n: run.step, t: "gmail", res: "opened the account activation link the site e-mailed; continue the application (sign in if the site asks — the person types the password)" });
+        await setRun(run); await ext.tabs.update(run.tabId, { url: got.link }).catch(() => {}); await settle(run.tabId); await inject(run.tabId); await portal(run, "verified"); return true;
+      }
+    }
+    return false;
   }
 
   /* ---------- run lifecycle ---------- */
@@ -78,6 +117,10 @@
     log.unshift({ at: Date.now(), host: run.host, url: run.url, status, summary: run.result.summary, steps: run.step, job: run.jobTitle, jobId: run.jobId });
     await HA.store.set(LOGK, log.slice(0, 20));
     const ok = status === "submitted", ready = status === "ready_to_submit";
+    if ((ok || ready) && run.host && (run.regAt || run.account === "none")) {       // the account made here works: list it, and next time this site is «عندي حساب»
+      await portal(run, "registered");
+      await HA.store.patch(SITES, (m) => { m[run.host] = { ...(m[run.host] || {}), has: true, name: run.jobCompany || run.host, at: Date.now() }; return m; }, {});
+    }
     if (ok && run.jobId) await HA.agent.setApp?.(run.jobId, { status: "applied", via: "site", site: "company", appliedAt: Date.now(), title: run.jobTitle, company: run.jobCompany, url: run.url }, "قدّم الوكيل الذكي على موقع الشركة");
     await toTab(run.tabId, { type: "fx:frame", on: false });
     await panel(run, {
@@ -281,7 +324,9 @@ ${run.hands ? `9. HANDS-OFF: the candidate is NOT watching and must not be inter
 
         /* 3) things only the person can do */
         if (f.captcha && !run.ack[key + ":captcha"]) return void (await need(run, "في تحقق «أنا لست روبوت» بالصفحة — حلّه أنت ثم اضغط كمّل.", { why: "captcha" }));
-        if (f.otp && !run.ack[key + ":otp"]) return void (await need(run, "الموقع يطلب رمز تحقق (OTP/إيميل/جوال) — اكتبه أنت ثم اضغط كمّل.", { why: "otp" }));
+        if (f.otp && !f.otpSms && !run.ack[key + ":otp"] && (await mailVerify(run, key, "code"))) continue;      // a code sent by SMS is never looked for
+        if (f.mailLink && !f.otp && !run.ack[key + ":mail"]) { run.ack[key + ":mail"] = true; await setRun(run); if (await mailVerify(run, key, "link")) continue; }
+        if (f.otp && !run.ack[key + ":otp"]) return void (await need(run, "الموقع يطلب رمز تحقق (OTP/إيميل/جوال) — اكتبه أنت ثم اضغط كمّل." + ((await cfg()).gmailCodes ? " (ما لقينا رسالة الشركة في Gmail.)" : "") + "", { why: "otp" }));
         const sigF = HA.hash(snap.elements.filter((e) => ["input", "textarea", "select"].includes(e.kind)).map((e) => e.label).join("|"));
 
         /* 4) cheap and deterministic first: the profile form-filler (no model call) */
@@ -294,7 +339,8 @@ ${run.hands ? `9. HANDS-OFF: the candidate is NOT watching and must not be inter
           await HA.sleep(500); continue;
         }
         if (f.passwordEmpty && !run.ack[key + ":pw"]) {
-          return void (await need(run, f.register || run.account === "none" ? "عبّينا بياناتك — اكتب كلمة المرور بنفسك (وحدد خانة الموافقة على الشروط إن وُجدت) ثم اضغط كمّل." : "سجّل دخولك بنفسك (كلمة المرور ورمز التحقق) ثم اضغط كمّل.", { why: "pw" }));
+          if (f.register || run.account === "none") { run.regAt ||= Date.now(); await setRun(run); await portal(run, "prepared"); await toTab(run.tabId, { type: "agent:pwHint" }); }
+          return void (await need(run, f.register || run.account === "none" ? "عبّينا بياناتك. اضغط خانة كلمة المرور واختر «كلمة مرور قوية مقترحة» من المتصفح — المتصفح يحفظها لك وإحنا ما نشوفها. وحدد خانة الموافقة على الشروط إن وُجدت، ثم اضغط كمّل." : "سجّل دخولك بنفسك (كلمة المرور ورمز التحقق) ثم اضغط كمّل.", { why: "pw" }));
         }
 
         /* 5) ask the model */

@@ -7,7 +7,7 @@
   const HA = g.HA, ext = HA.ext;
   const FORMAT = "tawzeef-assistant-backup", VERSION = 1, MAX_BYTES = 400 * 1024 * 1024;
   /* the data keys (everything else in storage is temporary engine state, caches or secrets and is never exported) */
-  const KNOWN = ["profile", "cv", "cvFile", "photoFile", "docs", "goals", "settings", "recruiters", "recruitersSeed", "apps", "jobs", "companySites", "onboarded", "reviewQ", "cvLib"];
+  const KNOWN = ["profile", "cv", "cvFile", "photoFile", "docs", "goals", "settings", "recruiters", "recruitersSeed", "apps", "jobs", "companySites", "portals", "onboarded", "reviewQ", "cvLib"];
   const isDocBlob = (k) => /^docb:[A-Za-z0-9_-]{1,64}$/.test(k);
   const isDataKey = (k) => KNOWN.includes(k) || isDocBlob(k);
   const AI_KEYS = ["geminiKey", "claudeKey", "openaiKey"];

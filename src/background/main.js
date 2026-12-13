@@ -161,13 +161,46 @@
   const showTabs = async (kind) => { const a = await autoCfg(); if (a.showTabs === false) return false; return kind === "apply" ? (a.flow || "queue") === "queue" : true; };
   /* the work pages open in a small pop-up WINDOW (no tab bar, nothing mixed into the person's own tabs) — «auto.window: "tab"» brings back a normal tab */
   const PERF = { tabs: 0, wins: 0, reused: 0, t0: 0 };          // [PERF] what a search opens (Live Debug / debug bridge)
+  /* ONE fixed work window: each job (and each shown search page) loads in the same window instead of a new window opening and closing per job.
+     Between jobs it shows «نجهّز الوظيفة الجاية» (app/wait.html) and does not grab the focus again; it closes itself 20 s after the last job.
+     A page left for the person to finish (keepOpen) stays theirs: that window stops being the work window and the next job gets a new one. */
+  let WORK = null, workIdle = null;          // { winId, tabId, free, prev }
+  ext.windows?.onRemoved?.addListener((id) => { if (WORK?.winId === id) { clearTimeout(workIdle); WORK = null; } });
+  /* its place and size: small, in the screen's corner the first time — then wherever the person drags / resizes it, remembered (workWinBounds) */
+  const WB = "workWinBounds";
+  const keepBounds = (w) => { if (w?.width && (!w.state || w.state === "normal")) HA.store.set(WB, { width: w.width, height: w.height, left: w.left, top: w.top }).catch(() => {}); };
+  ext.windows?.onBoundsChanged?.addListener((w) => { if (WORK?.winId === w.id) keepBounds(w); });          // Chromium; Firefox: read when it closes
+  async function workBounds() {
+    const saved = await HA.store.get(WB, null); if (saved?.width) return saved;
+    let b = null; try { b = await ext.windows.getLastFocused(); } catch { /* */ }
+    const bw = b?.width || 1280, bh = b?.height || 800, bl = b?.left ?? 0, bt = b?.top ?? 0, w = Math.min(560, bw - 40), h = Math.min(720, bh - 40);
+    return { width: w, height: h, left: Math.max(0, bl + bw - w - 16), top: Math.max(0, bt + bh - h - 16) };
+  }
+  async function createWork(url) {          // saved place first; a place now off-screen (another monitor) falls back to the size alone, then the browser's default
+    const b = await workBounds(), base = { url, type: "popup", focused: true };
+    for (const t of [b, { width: b.width, height: b.height }, {}]) { try { return await ext.windows.create({ ...base, ...t }); } catch { /* next */ } }
+    return null;
+  }
+  async function workReuse(url) {
+    if (!WORK?.free) return null;
+    const cur = await ext.tabs.get(WORK.tabId).catch(() => null);
+    if (!cur || cur.windowId !== WORK.winId) { WORK = null; return null; }
+    clearTimeout(workIdle); WORK.free = false;
+    const wait = loadDone(cur.id); await ext.tabs.update(cur.id, { url }).catch(() => {}); await wait;
+    return (await ext.tabs.get(cur.id).catch(() => null)) || cur;
+  }
   async function openTab(url, kind, text) {
     const cfg = await autoCfg(), active = await showTabs(kind);
     if (kind === "search") PERF.tabs++;
     const prev = active ? (await ext.tabs.query({ active: true, lastFocusedWindow: true }).catch(() => []))[0] : null;
     let tab = null, win = null;
     if (active && cfg.window !== "tab" && ext.windows?.create) {
-      try { win = await ext.windows.create({ url, type: "popup", width: 1180, height: 840, focused: true }); tab = win?.tabs?.[0] || null; if (kind === "search") PERF.wins++; } catch { win = null; tab = null; }
+      tab = await workReuse(url);
+      if (tab) { win = { id: WORK.winId, work: true }; if (kind === "search") PERF.reused++; }
+      else {
+        try { win = await createWork(url); tab = win?.tabs?.[0] || null; if (win && kind === "search") PERF.wins++; } catch { win = null; tab = null; }
+        if (win && tab) { win.work = true; WORK = { winId: win.id, tabId: tab.id, free: false, prev }; }
+      }
     }
     if (!tab) tab = await ext.tabs.create({ url, active });
     if (text) BANNER.set(tab.id, { text, lines: [] });
@@ -175,6 +208,16 @@
   }
   async function closeTab(o) {
     BANNER.delete(o.tab.id);
+    if (o.win?.work && WORK && o.win.id === WORK.winId && o.tab.id === WORK.tabId) {          // the work window stays: it waits for the next job
+      WORK.free = true; await ext.tabs.update(o.tab.id, { url: ext.runtime.getURL("app/wait.html") }).catch(() => {});
+      clearTimeout(workIdle);
+      workIdle = setTimeout(async () => {
+        if (!WORK?.free) return;
+        const w = WORK; WORK = null; keepBounds(await ext.windows.get(w.winId).catch(() => null)); await ext.windows.remove(w.winId).catch(() => {});
+        if (w.prev?.id) { ext.tabs.update(w.prev.id, { active: true }).catch(() => {}); if (w.prev.windowId != null) ext.windows?.update?.(w.prev.windowId, { focused: true }).catch(() => {}); }
+      }, 20000);
+      return;
+    }
     if (o.win?.id != null) await ext.windows.remove(o.win.id).catch(() => {}); else await ext.tabs.remove(o.tab.id).catch(() => {});
     if (o.prev?.id) { ext.tabs.update(o.prev.id, { active: true }).catch(() => {}); if (o.prev.windowId != null) ext.windows?.update?.(o.prev.windowId, { focused: true }).catch(() => {}); }
   }
@@ -318,9 +361,11 @@
             let r = null;
             const verdict = (j) => j.goalOk === false ? "بعيدة عن مجالك" : j.locOk === false ? "خارج الأماكن اللي اخترتها" : "";
             /* what we do with a page's result — runs while the page is still open, so the live card tells the person what was read, kept and skipped */
+            const slog = (msg, sees) => HA.devlog.push({ src: "AUTO", kind: "search", msg: `[SEARCH] ${PNAME[step.platform]} «${step.title}»${step.city ? " — " + step.city : ""}: ${msg}`, url: step.url, sees });
             const handle = async (rr, tid) => {
               const say = (t, k) => (tid ? feed(tid, t, k) : null);
               if (rr.blocked) {
+                slog(`blocked — ${rr.blocked === "captcha" ? "human check (captcha)" : "needs a sign-in"}; this site is skipped for the rest of the run`);
                 const cur = await HA.store.get("searchState");
                 await say(rr.blocked === "captcha" ? "⛔ الموقع طلب اختبار تحقق بشري — أكمله بنفسك ثم أعد البحث" : "⛔ ما فيه جلسة دخول — سجّل دخولك في المتصفح ثم أعد البحث");
                 if (searchHidden && tid) {          // the person has to act: this page is now theirs (kept open, not re-used), with the reason on it and in a notification
@@ -349,6 +394,9 @@
                 }
               }
               const { added, ids } = await upsertJobs(list, { track: step.track });
+              { const jn = await HA.store.get("jobs", {}), seen0 = ids.map((x) => jn[x]).filter(Boolean), off = seen0.filter((j) => verdict(j));
+                slog(list.length ? `read ${list.length} cards — new ${added}, already saved ${Math.max(0, list.length - added)}, fit ${seen0.length - off.length}, skipped ${off.length}` : `0 cards — ${rr.note || rr.error || "no reason given"}`,
+                  { query: q || step.title, city: step.city || "", skipped: off.slice(0, 5).map((j) => `${String(j.title).slice(0, 40)}: ${verdict(j)}`) }); }
               const cur = await HA.store.get("searchState");
               await setSearch({ found: (cur.found || 0) + added, touched: [...cur.touched, ...ids] });
               if (list.length) {
@@ -363,7 +411,7 @@
             };
             if (HA.PLATFORMS.find((p) => p.id === step.platform)?.kind === "listing") { try { const jobs = await HA.listing.list(step.platform, step.url); if (jobs.length) { r = { jobs, blocked: false }; await handle(r, 0); } } catch { /* page reading below */ } }
             if (!r) r = await limit(withTab(step.url, (tid) => sendToTab(tid, { type: "ha:scrape", query: q }), `نبحث في ${PNAME[step.platform]}: ${step.title}${step.city ? " — " + step.city : ""} (${st.idx + 1} من ${st.plan.length})`, handle), 180000, `بحث ${PNAME[step.platform]}`).catch(async (er) => { if (/ما ردّت خلال/.test(String(er.message))) { HA.devlog.auto("error", `[WATCHDOG] search step stopped after 3 min — ${PNAME[step.platform]}: ${step.title} — moving to the next one`); const k = step.platform, id = SEARCH_TABS.get(k); if (id != null) { SEARCH_TABS.delete(k); ext.tabs.remove(id).catch(() => {}); } } throw er; });
-          } catch (e) { const cur = await HA.store.get("searchState"); await setSearch({ errors: [...(cur.errors || []), `${PNAME[step.platform]}: ${String(e.message || e).slice(0, 80)}`] }); }
+          } catch (e) { const cur = await HA.store.get("searchState"); HA.devlog.push({ src: "AUTO", kind: "error", msg: `[SEARCH] ${PNAME[step.platform]} «${step.title}»: ${String(e.message || e).slice(0, 160)}`, url: step.url }); await setSearch({ errors: [...(cur.errors || []), `${PNAME[step.platform]}: ${String(e.message || e).slice(0, 80)}`] }); }
           await setSearch({ idx: (await HA.store.get("searchState")).idx + 1 });
           await HA.sleep(1800 + Math.random() * 2200);
         } else if (st.phase === "enrich") {
@@ -603,7 +651,21 @@
     applyLoop();
   }
   /* Live Debug: up to SITE_MAX saved jobs on every enabled site; every one is filled to its last step and stopped (never sent, never counted) */
+  /* a diagnostics run: a picture of the page as it stood when the application stopped (its last step, or where it got stuck), so the person can check
+     the results afterwards. Kept on this device only, one key per job ("devShot:<id>", "devShot:r:<id>" for the second try) — never in the log or the backup.
+     Only a page that is in front in its own window can be pictured; the pages of a run open that way by default. */
+  async function devShot(id, tabId) {
+    try {
+      const t = await ext.tabs.get(tabId); if (!t?.active) return false;
+      const a = await HA.store.get("applyState", {}), key = (a.retried ? "r:" : "") + id;
+      const url = await ext.tabs.captureVisibleTab(t.windowId, { format: "jpeg", quality: 55 });
+      await HA.store.set("devShot:" + key, { at: Date.now(), url });
+      await HA.store.patch("applyState", (x) => ({ ...x, shots: [...new Set([...(x.shots || []), key])] }), {});
+      return true;
+    } catch (e) { HA.devlog.test(`no screenshot of this page (${String(e.message || e).slice(0, 90)})`); return false; }
+  }
   async function devSiteRun() {
+    for (const k of (await HA.store.get("applyState", null))?.shots || []) await HA.store.remove("devShot:" + k);      // the pictures of the last test go with it
     const [jobs, apps, pf, gm] = [await HA.store.get("jobs", {}), await HA.store.get("apps", {}), await HA.applySettings(), await HA.gmail.status().catch(() => ({ connected: false }))];
     const per = {}, ids = [], siteOf = {};
     for (const j of Object.values(jobs).sort((a, b) => (b.score || 0) - (a.score || 0))) {
@@ -634,6 +696,7 @@
         await HA.agent.start({ url: job.url, jobId: id });
         let run = null;
         for (let t = 0; t < 240; t++) { await HA.sleep(2000); run = (await HA.agent.handlers["agent:state"]()).run; if (!run || run.stage === "done" || !(await HA.store.get("applyState", null))?.running) break; }
+        if (run?.tabId) await devShot(id, run.tabId);
         if (run && run.stage !== "done") await HA.agent.stop("انتهت مهلة المحاولة الثانية");
         const s = run?.result?.status;
         out = { status: s === "ready_to_submit" ? "dry_run" : "failed", via: "agent", why: s === "ready_to_submit" ? "" : String(run?.result?.summary || s || "ما رد الوكيل").slice(0, 160) };
@@ -936,7 +999,7 @@
     }
     await HA.store.patch("applyTasks", (m) => { delete m[taskId]; return m; }, {});
     EXT_TABS.delete(t.id);
-    if (result?.keepOpen && !st.devRun) { BANNER.delete(t.id); if (result.paused) await pauseCue(t.id, job, result); } else await closeTab(opened);
+    if (result?.keepOpen && !st.devRun) { BANNER.delete(t.id); if (result.paused) await pauseCue(t.id, job, result); } else { if (st.devRun) await devShot(job.id, t.id); await closeTab(opened); }
     if (!result) return { ...t0, trace: ["ما رد الموقع خلال المهلة — افتح الرابط وكمّل بنفسك"] };
     const tr = [`🌐 موقع الشركة (${(() => { try { return new URL(url).hostname; } catch { return ""; } })()})`, ...(result.trace || [])];
     return { ...result, url: result.url || url, trace: tr, site: "external" };
@@ -1023,6 +1086,7 @@
       if (cap?.url) { result = { ...result, url: cap.url }; via = (() => { try { return new URL(cap.url).hostname; } catch { return ""; } })(); if (cap.stray) await ext.tabs.remove(cap.stray).catch(() => {}); }
     }
     const quiet = !!st.devRun;                                                 // a diagnostics run: close the tab at the last step, no pop-to-front, no notice
+    if (quiet && opened) await devShot(job.id, t.id);
     if (opened && (quiet || !result?.keepOpen)) await closeTab(opened); else BANNER.delete(t.id);
     if (result?.paused && !quiet) await pauseCue(t.id, job, result);
     if (via) result = { ...result, trace: [...(result.trace || []), `🔗 رابط موقع الشركة من لنكدن: ${via}`] };
