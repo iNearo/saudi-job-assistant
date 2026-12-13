@@ -112,7 +112,7 @@
     const order = HA.plan.ORDER_ON(c).map((k) => (HA.plan.CHANNELS.find((x) => x[0] === k) || [k, k])[1].replace(/ \(.*\)$/, ""));
     return [`طريقة الاشتغال: ${RUNT[c.runMode] || RUNT.hands} • ${CTLT[c.control] || CTLT.script}`,
       `الترتيب: ${c.flow === "parallel" ? "⚡ دفعة وحدة" : "🚶 طابور"} — ${order.join(" ← ")}`,
-      `إيميل المسؤولين: ${modes.email === "review" ? "أراجعه قبل الإرسال" : "يرسل تلقائياً"} • LinkedIn: أنت تضغط «إرسال» بنفسك`,
+      `إيميل المسؤولين: ${modes.email === "review" ? "أراجعه قبل الإرسال" : "يرسل تلقائياً"} • رسائل LinkedIn: ${modes.li === "review" ? "أنت تضغط «إرسال»" : "ترسل تلقائياً"}`,
       c.general ? "🧰 وظائف عامة لو ما لقينا في التخصص: نعم" : "🧰 وظائف عامة لو ما لقينا في التخصص: نسألك وقتها"];
   };
 
@@ -121,7 +121,7 @@
     const c = info.cfg || {}, modes = info.modes || {};
     const agree = h("input", { type: "checkbox", id: "acAgree" });
     const ag = (info.plan && info.plan.agent) || {};
-    let em = c.consent ? modes.email || "review" : "direct";          // first time: e-mail goes by itself (no review popups); LinkedIn messages always wait for the person
+    let em = c.consent ? modes.email || "direct" : "direct", lm = c.consent ? modes.li || "auto" : "auto";          // first time: e-mail and LinkedIn messages go by themselves; «يدوي» is one click away
     const rad = (name, val, cur, t, on) => { const r = h("input", { type: "radio", name, id: `${name}-${val}`, checked: cur === val || undefined }); r.addEventListener("change", () => { on(val); upd(); }); return h("label", { class: "row", for: `${name}-${val}`, style: "gap:6px;cursor:pointer;margin:2px 0" }, r, t); };
     const agChk = h("input", { type: "checkbox", id: "acAgent", checked: ag.ready || undefined }), regChk = h("input", { type: "checkbox", id: "acReg", checked: ag.register || undefined });
     const agBox = ag.ready
@@ -134,7 +134,7 @@
       h("p", { style: "margin-top:0" }, "الأتمتة تبحث وتقدّم وتراسل المسؤولين نيابةً عنك. ", h("b", {}, "تسجيل الدخول وكلمات المرور والرموز والكابتشا والموافقة على شروط المواقع تبقى منك أنت دائماً"), " — إذا احتاج موقع شي منها يجيك إشعار وينتظرك (وإنشاء الحساب: الوكيل يجهّزه لك فقط لو فعّلت الخيار تحت)."),
       h("div", { class: "card", style: "margin:8px 0;padding:10px" }, h("b", {}, "كيف تبي تشتغل «الأتمتة الكاملة»؟"), h("div", { style: "margin-top:6px" }, AUTO.modeToggle(c.runMode, { id: "acRunMode" }), AUTO.controlToggle(c.control, { id: "acControl" }))),
       h("div", { class: "card", style: "margin:8px 0;padding:10px" }, h("b", {}, "إيميل المسؤولين"), rad("acEm", "direct", em, "ترسل تلقائياً بفاصل بين الرسائل — بدون أي تدخل منك (موصى به)", (v) => (em = v)), rad("acEm", "review", em, "أراجع كل رسالة قبل ما تنرسل (تفتح لك نافذة لكل رسالة)", (v) => (em = v))),
-      h("div", { class: "card", style: "margin:8px 0;padding:10px" }, h("b", {}, "رسائل LinkedIn للمسؤولين"), h("div", { class: "hint", style: "margin:4px 0 0" }, "نكتب الرسالة وأنت تضغط «إرسال» لكل رسالة — في LinkedIn ما نضغط الإرسال عنك أبداً.")),
+      h("div", { class: "card", style: "margin:8px 0;padding:10px" }, h("b", {}, "رسائل LinkedIn للمسؤولين"), rad("acLi", "auto", lm, "ترسل تلقائياً بفاصل بين الرسائل (موصى به)", (v) => (lm = v)), rad("acLi", "review", lm, "أراجع كل رسالة وأضغط «إرسال» بنفسي", (v) => (lm = v)), h("div", { class: "hint", style: "margin:4px 0 0" }, "⚠ LinkedIn يمنع الأتمتة في شروطه وقد يقيّد الحساب — الحد اليومي والفاصل يقلّلون الخطر.")),
       AUTO.orderBox(c, { id: "acOrder" }),
       agBox,
       ag.ready ? AUTO.registerRow(regChk, "acReg") : null,
@@ -143,7 +143,7 @@
     go.addEventListener("click", async () => {
       let agentOk = false;
       if (ag.ready && agChk.checked) { try { agentOk = await HA.ext.permissions.request({ origins: ["*://*/*"] }); } catch { agentOk = false; } if (!agentOk) UI.toast("ما أعطيت صلاحية «كل المواقع» — الوكيل الذكي ما راح يكمّل التقديم (باقي الأتمتة تشتغل)", 7000); }
-      await HA.store.patch("settings", (s) => { s.auto = { ...(s.auto || {}), consent: true, consentAt: Date.now() }; s.outreach = HA.outreach.cfg(s.outreach); s.outreach.email.mode = em; if (agentOk) s.agent = { ...(s.agent || {}), enabled: true, mode: "auto", askMode: false, register: regChk.checked }; return s; }, {});
+      await HA.store.patch("settings", (s) => { s.auto = { ...(s.auto || {}), consent: true, consentAt: Date.now() }; s.outreach = HA.outreach.cfg(s.outreach); s.outreach.email.mode = em; s.outreach.li.mode = lm; if (agentOk) s.agent = { ...(s.agent || {}), enabled: true, mode: "auto", askMode: false, register: regChk.checked }; return s; }, {});
       close(); await onDone?.();
     });
     const close = UI.modal("موافقة الأتمتة", body); upd();

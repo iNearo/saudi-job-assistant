@@ -116,7 +116,7 @@ t('loaded scripts exist', () => { for (const f of loaded) assert.ok(files.includ
 t('worker and Firefox load the same', () => assert.deepEqual([...sw.matchAll(/"\.\.\/([^"]+)"|"([a-z]+\.js)"/g)].map((m) => m[1] || 'background/' + m[2]), man.background.scripts));
 assert.equal(JSON.parse(await readFile(new URL('data/recruiters.json', src), 'utf8')).list.length, 0); n++;
 
-// «Stop Before Final Submit» is read only by Live Debug / test runs; LinkedIn never lets the tool submit
+// «Stop Before Final Submit» is read only by Live Debug / test runs; LinkedIn applications and recruiter messages are automatic unless the person switches them off
 {
   const rd = (f) => readFile(new URL(f, src), 'utf8');
   const [mainJs, autoJs, agentJs, applyJs, outBg, outLib, appJs, autoUi, popJs] = await Promise.all(['background/main.js', 'background/auto.js', 'background/agent.js', 'lib/apply.js', 'background/outreach.js', 'lib/outreach.js', 'app/app.js', 'app/autoui.js', 'popup/popup.js'].map(rd));
@@ -130,12 +130,12 @@ assert.equal(JSON.parse(await readFile(new URL('data/recruiters.json', src), 'ut
     for (const [name, s] of [['app.js', appJs], ['autoui.js', autoUi], ['popup.js', popJs]]) assert.doesNotMatch(s, /dryCardLive|id: "(acDry|dry|saDry)"|for: "(acDry|dry|saDry)"/, name);
     assert.match(autoUi, /فاهم إن الأداة تعبّي الطلبات وتقدّم عني/);
   });
-  t('LinkedIn: the person presses the final submit', () => {
-    assert.match(applyJs, /maxSteps: 14, root: modalSel, userSubmits: true/);
+  t('LinkedIn: automatic by default, manual when switched off', () => {
+    assert.match(applyJs, /maxSteps: 14, root: modalSel, userSubmits: !liSubmit/); assert.match(applyJs, /apply\?\.liSubmit !== false/);
     assert.match(applyJs, /if \(o\.dryRun \|\| cfg\.userSubmits\) return pauseAtFinal/);
-    assert.match(agentJs, /if \(isLi && !\(await HA\.devlog\?\.testOn\?\.\(\)\)\)/);
-    assert.match(outBg, /if \(channel === "li"\) wantMode = "review";/);
-    assert.match(outLib, /mode: "review" \} \}\);/);
+    assert.match(agentJs, /if \(isLi && !\(await HA\.devlog\?\.testOn\?\.\(\)\) && \(await HA\.store\.get\("settings", \{\}\)\)\?\.apply\?\.liSubmit === false\)/);
+    assert.doesNotMatch(outBg, /channel === "li"\) wantMode = "review"/); assert.match(outBg, /testOn\?\.\(\) && wantMode !== "review"/);
+    assert.match(outLib, /li: \{ mode: "auto"/); assert.match(outLib, /email: \{ mode: "direct"/);
   });
 }
 console.log(`${n} passed`);

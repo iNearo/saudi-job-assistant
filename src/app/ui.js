@@ -28,6 +28,15 @@
   /* the version that is REALLY running, in the corner of every page (dashboard + toolbar popup) from the first moment */
   { const put = () => { if (document.getElementById("verBadge")) return; let v = ""; try { v = HA.ext.runtime.getManifest().version; } catch { /* */ } if (!v) return; document.body.append(h("div", { id: "verBadge", dir: "ltr", title: "رقم إصدار الإضافة المشغّل الحين" }, "v" + v)); };
     if (document.body) put(); else document.addEventListener("DOMContentLoaded", put); }
+  /* «وضع التشخيص شغّال»: shown while Live Debug test mode (settings.dev.testAny) is ON — above the version badge, and (UI.debugBadge) above the update button; gone when it is off */
+  UI.debugBadge = (id) => {
+    const el = h("div", { id, class: "dbg-badge", role: "status", hidden: true, title: "وضع الاختبار في «التشخيص المباشر» شغّال: التشغيلات تتجاهل الفلاتر وتوقف قبل كل إرسال نهائي. أطفئه من «التشخيص المباشر»." }, h("i", { class: "dbg-dot", "aria-hidden": "true" }), "وضع التشخيص شغّال");
+    const sync = async () => { let on = false; try { on = (await HA.store.get("settings", {}))?.dev?.testAny === true; } catch { /* */ } el.hidden = !on; };
+    sync(); try { HA.ext.storage.onChanged.addListener((c, area) => { if (area === "local" && c.settings) sync(); }); } catch { /* */ }
+    return el;
+  };
+  { const put = () => { if (document.getElementById("dbgBadge") || !document.getElementById("verBadge")) return; document.body.append(UI.debugBadge("dbgBadge")); };
+    if (document.body) put(); else document.addEventListener("DOMContentLoaded", put); }
   UI.toast = (t, ms = 3200) => { const el = document.getElementById("toast"); el.replaceChildren(...(HA.icon?.split(String(t)) || [String(t)])); el.classList.add("show"); clearTimeout(UI._t); UI._t = setTimeout(() => el.classList.remove("show"), ms); };
   UI.send = async (m) => { const r = await HA.ext.runtime.sendMessage(m); if (!r) throw new Error("الإضافة ما ردّت. أعد تحميلها."); if (!r.ok) throw new Error(r.error || "خطأ غير معروف"); return r; };
   UI.busy = async (btn, fn) => {          // spinner while it works; the label (with its icon) comes back as it was
