@@ -287,5 +287,7 @@
   const ORDER = (auto = {}) => { const ids = CHANNELS.map((c) => c[0]), mine = (Array.isArray(auto.order) ? auto.order : []).filter((x) => ids.includes(x)); return [...new Set([...mine, ...ids])]; };
   /* which channels the person ticked in «ترتيب التقديم» (default: all) — only those run, in the saved order */
   const ORDER_ON = (auto = {}) => { const all = ORDER(auto), on = Array.isArray(auto.orderOn) ? auto.orderOn.filter((x) => all.includes(x)) : null; return on && on.length ? all.filter((k) => on.includes(k)) : all; };
-  HA.plan = { jobFit, isGeneral, ORDER_ON, APPLIED, PR, fits, todayCount, appliedTime, siteKey, capOf, SITE_MAX, obstacles, obstacleKind: kindOf, usedToday, limitBySite, roomTotal, dupKey, appliedKeys, snapshot, eligibleJobs, jobIds, recIds, channel, usable, startCfg, stats, widenStep, applyOff, fieldTitles, cvTitles, GENERAL, CHANNELS, ORDER };
+  /* «وظايف تناسبك»: the titles the person's major and CV point to (catalogue names only — the same lists the field gate uses), for him to add to his goals */
+  const suggestTitles = (major, cvText) => { const out = []; const byMajor = fieldTitles(String(major || "")); for (const t of byMajor.length ? byMajor : cvTitles(cvText))   /* the major decides; the CV words (e.g. «English» → translator) only when no major is known */ if (!out.some((x) => x.en === t.en)) out.push(t); return out.slice(0, 10); };
+  HA.plan = { suggestTitles, jobFit, isGeneral, ORDER_ON, APPLIED, PR, fits, todayCount, appliedTime, siteKey, capOf, SITE_MAX, obstacles, obstacleKind: kindOf, usedToday, limitBySite, roomTotal, dupKey, appliedKeys, snapshot, eligibleJobs, jobIds, recIds, channel, usable, startCfg, stats, widenStep, applyOff, fieldTitles, cvTitles, GENERAL, CHANNELS, ORDER };
 })(globalThis);

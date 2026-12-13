@@ -167,6 +167,54 @@
     return null;
   }
 
+  /* university, GPA, graduation date, current role, languages: what the person saved (CV page → «مؤهلي ومستنداتي»), else what the CV says. Nothing invented —
+     no source → null (the field waits for him, as before). */
+  const LANG_Q = [["english", /english|انجليزي/], ["arabic", /arabic|عربي/], ["french", /french|فرنسي/], ["urdu", /urdu|اورد/], ["hindi", /hindi|هندي/], ["spanish", /spanish|اسباني/], ["german", /german|الماني/], ["chinese", /chinese|mandarin|صيني/], ["turkish", /turkish|تركي/]];
+  const LANG_LVL = [["native", /native|mother|bilingual|اللغه الام|الام\b/], ["fluent", /fluent|proficient|excellent|full professional|ممتاز|طلاقه/], ["advanced", /advanced|very good|متقدم|جيد جدا/], ["intermediate", /intermediate|good|conversational|متوسط|جيد/], ["basic", /basic|beginner|elementary|مبتدي|اساسي/]];
+  const LVL_ANS = { native: "Native|Native or bilingual|Mother tongue|Bilingual|Excellent|اللغة الأم|ممتاز", fluent: "Fluent|Full professional|Advanced|Excellent|Proficient|طلاقة|ممتاز|متقدم", advanced: "Advanced|Professional working|Very good|Fluent|متقدم|جيد جداً|جيد جدا", intermediate: "Intermediate|Limited working|Good|Conversational|متوسط|جيد", basic: "Basic|Elementary|Beginner|مبتدئ|أساسي" };
+  const myLangs = (A, p) => {            // [{ k: "english", lvl: "fluent" | "" }] — or null when nothing tells us
+    let src = HA.norm(p.languages || "");
+    if (!src) { const cv = HA.norm(A.cvText || ""), i = cv.search(/\blanguages?\b|اللغات|المهارات اللغويه/); if (i < 0) return null; src = cv.slice(i, i + 260); }
+    const out = [];
+    for (const [k, re] of LANG_Q) { const m = src.match(new RegExp(`[^|,،;\\n•]*(?:${re.source})[^|,،;\\n•]*`)); if (m) out.push({ k, lvl: (LANG_LVL.find(([, r]) => r.test(m[0])) || [""])[0] }); }
+    return out.length ? out : null;
+  };
+  const cvLine = (A, re) => (String(A.cvText || "").split(/\n+/).find((l) => re.test(HA.norm(l))) || "").trim();
+  function moreFacts(lbl, el, A, p) {
+    const yesNo = /^(do|are|can|have|is) you\b|^هل\b|\?$|؟$/.test(lbl) && /^(do|are|can|have|is) you|^هل/.test(lbl);
+    /* languages */
+    const lq = LANG_Q.find(([, re]) => re.test(lbl));
+    if (lq && /language|speak|fluen|proficien|level|اللغه|تجيد|تتحدث|تتكلم|مستوي|اتقان/.test(lbl)) {
+      const L = myLangs(A, p); if (!L) return null;
+      const mine = L.find((x) => x.k === lq[0]);
+      if (yesNo) { if (!mine) return yn(false); if (/fluen|proficien|طلاقه|ممتاز|اتقان|تجيد/.test(lbl)) return mine.lvl ? yn(["native", "fluent", "advanced"].includes(mine.lvl)) : null; return yn(true); }
+      if (/level|proficien|fluen|مستوي|اتقان|درجه/.test(lbl)) return mine?.lvl ? LVL_ANS[mine.lvl] : null;
+      return null;
+    }
+    if (/^(languages?( you speak| spoken)?|what languages|اللغات|اللغات التي تتحدثها|اللغات التي تجيدها)\b/.test(lbl)) return p.languages || null;
+    /* university */
+    if (/\b(university|college|institution|school name|name of (the )?(university|institution|school|college))\b|الجامعه|الجهه التعليميه|الكليه|المعهد/.test(lbl)
+      && !/degree|major|level|year|date|gpa|country|city|location|grade|درجه|تخصص|سنه|تاريخ|معدل|دوله|مدينه|مستوي/.test(lbl) && !yesNo) {
+      return p.eduUni || cvLine(A, /\buniversity\b|\bcollege\b|جامعه|كليه/).replace(/^.*?((?:[A-Z][\w&'.-]*\s){0,5}(?:University|College)(?:\s+of\s+[\w &]+)?|(?:جامعة|كلية)\s[^\d,،|]+).*$/, "$1").slice(0, 80) || null;
+    }
+    /* GPA */
+    if (/\b(c?gpa|grade point|cumulative (grade|average)|academic (grade|average))\b|المعدل( التراكمي)?|المعدل الدراسي/.test(lbl) && !/scale|out of|من كم/.test(lbl)) {
+      const gpa = p.eduGpa || (String(A.cvText || "").match(/(?:gpa|cgpa|المعدل(?: التراكمي)?)\s*(?:[:：]|of|is)?\s*(\d(?:[.,]\d{1,2})?\s*(?:\/|out of|من)\s*\d(?:[.,]\d{1,2})?)/i) || [])[1] || "";
+      if (!gpa) return null;
+      return el.type === "number" || /^\d/.test(String(el.placeholder || "")) ? gpa.split(/\/|out of|من/)[0].trim().replace(",", ".") : gpa.replace(/\s+/g, "");
+    }
+    /* graduation date / year (a plain value — the yes/no «2026 graduate?» is handled in derived) */
+    if (/(graduation|graduated|completion|expected graduation) (date|year)|year of (graduation|completion)|graduation\b|سنه التخرج|تاريخ التخرج|عام التخرج/.test(lbl) && !yesNo) {
+      const y = String(p.eduGradDate || "") || (gradYear(A) ? String(gradYear(A)) : "");
+      if (!y) return null;
+      if (el.type === "date") return /^\d{4}-\d{2}-\d{2}$/.test(y) ? y : null;
+      return y;
+    }
+    /* current / latest role and employer */
+    if (/(current|present|latest|most recent|last) (job |position |role )?title|(current|present) (position|role|job)\b|المسمي الوظيفي (الحالي|الاخير)|الوظيفه (الحاليه|الاخيره)/.test(lbl) && !yesNo) return p.curTitle || null;
+    if (/(current|present|latest|most recent|last) (employer|company|organization|organisation)|employer name|name of (your )?(current )?employer|جهه العمل( الحاليه| الاخيره)?|(الشركه|المنشاه) (الحاليه|الاخيره)|اسم (الشركه|جهه العمل) (الحاليه|الاخيره)/.test(lbl) && !yesNo) return p.curEmployer || null;
+    return null;
+  }
   /* what do we answer for this question? → string | null */
   let SRC = "cv"; const srcNow = () => ({ saved: "إجابتك المحفوظة", ai: "الذكاء الاصطناعي من سيرتك", cv: "من سيرتك/ملفك" }[SRC] || "من سيرتك/ملفك");
   /* birth date / place, gender, marital status: ONLY from what the person saved himself (Settings → إجاباتي). No value saved → the field stays empty and the job waits for it (a notice shows in «طلباتي»). */
@@ -216,6 +264,7 @@
       const E = (HA.EDU || []).find((x) => x.id === p.eduLevel); if (E) return E.alts.join("|");
     }
     if (p.eduMajor && /(field|area) of study|\bmajor\b|specializ|specialty|speciality|التخصص|المجال الدراسي/.test(lbl) && !/\b(job|position|role)\b|وظيف|مهني/.test(lbl)) return p.eduMajor;
+    { const m = moreFacts(lbl, el, A, p); if (m != null && m !== "") return m; }
     if (/years?.{0,12}(of )?(work |professional |total |overall |relevant )?experience|سنوات الخبره|عدد سنوات/.test(lbl)) {
       const tw = toolOf(lbl).toLowerCase().split(/[\s/,&]+/).filter((w) => w.length >= 2 && !STOP.has(w) && !GENERIC.has(w));
       const toolSpecific = tw.length > 0 && !/(total|overall|اجمالي)/.test(lbl);
@@ -416,7 +465,7 @@
   }
 
   HA.autofill = {
-    selfHeal, labelOf, vis, fileKind, BLOCK, IDISH, birthFor, blobOf, isRequired, setVal, mark, clean,
+    moreFacts, selfHeal, labelOf, vis, fileKind, BLOCK, IDISH, birthFor, blobOf, isRequired, setVal, mark, clean,
     fillIn,
     /* the helper-panel "fill my details" button */
     async run({ profile, cvFile, photoFile, docs, answers, strictFiles }) {

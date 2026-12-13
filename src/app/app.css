@@ -835,3 +835,5 @@ body.nav-enter #main>*>.card:nth-child(n+5),body.nav-enter #main .job:nth-child(
   details::details-content{transition:none}details[open]::details-content{animation:fadeIn .2s ease both}
   #toast,#toast.show{transform:translateX(-50%)}.btn:active:not(:disabled){transform:none}
 }
+.dv-shot{width:168px;max-height:120px;object-fit:cover;object-position:top;border:1px solid var(--line);border-radius:8px;cursor:zoom-in;transition:transform .15s var(--ease)}
+.dv-shot:hover{transform:scale(1.03)}

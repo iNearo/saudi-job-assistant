@@ -135,7 +135,7 @@ assert.equal(JSON.parse(await readFile(new URL('data/recruiters.json', src), 'ut
     assert.match(mainJs, /LISTING\.includes\(job\.source\) && lane !== "other" \? lane/); assert.match(mainJs, /patch\.capSite = capKey/);
     assert.equal(HA.plan.usedToday({ x: { status: "applied", appliedAt: Date.now(), source: "awamir", capSite: "bayt" } }, "bayt"), 1);
     assert.doesNotMatch(mainJs + appJs + autoJs, /dailyCap: 25/);
-    assert.match(mainJs, /"dev:siteRun": async \(\) => devSiteRun\(\)/); assert.match(mainJs, /await startApply\(\{ ids, dryRun: true, devRun: true \}\);/); assert.match(mainJs, /const test = !!devRun, dryRun = !!dry0 \|\| test;/); assert.doesNotMatch(appJs, /HA\.devui/); assert.match(mainJs, /if \(!st\?\.devRun\) \/\* a diagnostics run writes nothing/); assert.match(mainJs, /if \(cur\?\.running && cur\.devRun\) \{\s+await devRetry\(cur\);/); assert.match(mainJs, /if \(opened && \(quiet \|\| !result\?\.keepOpen\)\)/);
+    assert.match(mainJs, /"dev:siteRun": async \(\) => devSiteRun\(\)/); assert.match(mainJs, /await startApply\(\{ ids, dryRun: true, devRun: true \}\);/); assert.match(mainJs, /const test = !!devRun, dryRun = !!dry0 \|\| test;/); assert.doesNotMatch(appJs, /HA\.devui/); assert.match(mainJs, /if \(!st\?\.devRun\) \/\* a diagnostics run writes nothing/); assert.match(mainJs, /if \(cur\?\.running && cur\.devRun\) \{\s+await devRetry\(cur\);/); assert.match(mainJs, /if \(opened && \(quiet \|\| !result\?\.keepOpen\)\)/); assert.match(mainJs, /const t = await ext\.tabs\.get\(tabId\); if \(!t\?\.active\) return false;/); assert.match(mainJs, /if \(quiet && opened\) await devShot\(job\.id, t\.id\);/);
   });
   t('LinkedIn: automatic by default, manual when switched off', () => {
     assert.match(applyJs, /maxSteps: 14, root: modalSel, userSubmits: !liSubmit/); assert.match(applyJs, /apply\?\.liSubmit !== false/);
@@ -144,5 +144,69 @@ assert.equal(JSON.parse(await readFile(new URL('data/recruiters.json', src), 'ut
     assert.doesNotMatch(outBg, /channel === "li"\) wantMode = "review"/); assert.match(outBg, /testOn\?\.\(\) && wantMode !== "review"/);
     assert.match(outLib, /li: \{ mode: "auto"/); assert.match(outLib, /email: \{ mode: "direct"/);
   });
+}
+// CV / graduation document → profile facts; the answers they give; Gmail verification codes (opt-in)
+{
+  const bgAgentSrc = await readFile(new URL("background/agent.js", src), "utf8");
+  globalThis.chrome.identity = { getRedirectURL: () => 'https://x.chromiumapp.org/' }; globalThis.chrome.runtime.id = 'x';
+  for (const f of ['lib/eduparse.js', 'lib/autofill.js', 'lib/gmail.js']) require(fileURLToPath(new URL(f, src)));
+  const E = HA.eduparse;
+  t('edu doc en', () => { const r = E.education('King Saud University\nhas been awarded the degree of Bachelor of Science in Information Systems\nwith a GPA of 4.21 out of 5\nGraduation date: June 2025', true);
+    assert.deepEqual([r.level, r.major, r.uni, r.grad, r.gpa], ['bachelor', 'Information Systems', 'King Saud University', '2025', '4.21/5']); });
+  t('edu doc ar', () => { const r = E.education('جامعة الإمام محمد بن سعود الإسلامية\nقد حصل على درجة البكالوريوس في المحاسبة بتقدير ممتاز\nالمعدل التراكمي 4.5 من 5\nعام 1446هـ الموافق 2024', true);
+    assert.deepEqual([r.level, r.major, r.uni, r.grad, r.gpa], ['bachelor', 'المحاسبة', 'جامعة الإمام محمد بن سعود الإسلامية', '2024', '4.5/5']); });
+  const CVX = 'WORK EXPERIENCE\nAccountant – Almarai Company\nJan 2023 – Present\nEDUCATION\nBachelor of Science in Accounting, King Abdulaziz University, 2020\nGPA: 4.3/5\nLANGUAGES\nArabic: Native, English: Fluent';
+  t('cv role + languages', () => { const s = E.suggest({ cvText: CVX }); assert.equal(s.curTitle, 'Accountant'); assert.equal(s.curEmployer, 'Almarai Company'); assert.equal(s.languages, 'Arabic (Native) | English (Fluent)'); });
+  t('nothing invented', () => { const s = E.suggest({ cvText: 'Ahmed\nahmed@example.com' }); assert.equal(s.eduUni, ''); assert.equal(s.curTitle, ''); assert.equal(s.languages, ''); });
+  const F = (q, p = {}, el = { type: 'text', placeholder: '' }) => HA.autofill.moreFacts(HA.norm(q), el, { cvText: CVX }, p);
+  t('answers: languages', () => { assert.equal(F('Do you speak English?'), 'Yes|نعم'); assert.equal(F('Do you speak French?'), 'No|لا'); assert.match(F('English proficiency level'), /^Fluent/); assert.equal(F('هل تجيد اللغة الإنجليزية؟'), 'Yes|نعم'); });
+  t('answers: university, gpa, year', () => { assert.equal(F('University'), 'King Abdulaziz University'); assert.equal(F('GPA'), '4.3/5'); assert.equal(F('GPA', {}, { type: 'number' }), '4.3'); assert.equal(F('Graduation year'), '2020'); });
+  t('answers: role only from the profile, never a desired «Job title»', () => { assert.equal(F('Current employer'), null); assert.equal(F('Current employer', { curEmployer: 'Almarai' }), 'Almarai'); assert.equal(F('Job title', { curTitle: 'Accountant' }), null); });
+  const V = HA.gmail.verifyIn;
+  t('gmail code: the employer', () => assert.deepEqual(V('Workday <noreply@myworkday.com>\nVerify your account\nYour Aramco careers verification code is 482913', [], ['aramco']), { code: '482913' }));
+  t('gmail code: never a bank / Nafath / other sender', () => { assert.equal(V('Al Rajhi Bank\nYour OTP code 123456 for Aramco payment', [], ['aramco']), null); assert.equal(V('نفاذ\nرمز التحقق 4455 أرامكو', [], ['أرامكو']), null); assert.equal(V('noreply@shop.com\nYour code is 555111', [], ['aramco']), null); });
+  t('gmail link: only on the employer site', () => assert.deepEqual(V('Aramco Careers\nPlease confirm your email', ['https://evil.com/verify?x=aramco', 'https://aramco.wd3.myworkdayjobs.com/activate?token=abc'], ['aramco']), { link: 'https://aramco.wd3.myworkdayjobs.com/activate?token=abc' }));
+  t('gmail codes are opt-in, SMS never', () => { assert.match(bgAgentSrc, /a\.gmailCodes = a\.gmailCodes === true;/); assert.match(bgAgentSrc, /if \(f\.otp && !f\.otpSms && !run\.ack\[key \+ ":otp"\] && \(await mailVerify\(run, key, "code"\)\)\) continue;/); assert.match(bgAgentSrc, /if \(!\(await cfg\(\)\)\.gmailCodes/); });
+  t('passwords are never stored', () => { assert.doesNotMatch(bgAgentSrc, /password:\s*[a-z]/i); assert.match(bgAgentSrc, /type: "agent:pwHint"/); });
+}
+// click targeting: a Next that really submits pauses a stop-before-submit run; sign-in controls are never a form step; every press / miss is logged
+{
+  const applySrc = await readFile(new URL('lib/apply.js', src), 'utf8'), sitesSrc = await readFile(new URL('lib/sites.js', src), 'utf8');
+  const FIN = new RegExp(applySrc.match(/const FINALISH = \/(.+)\/i;/)[1], "i");      // the engine's own rule
+  t('final-looking Next is caught', () => { for (const l of ['Submit', 'Send application', 'Finish', 'Review and submit', 'إرسال الطلب', 'إنهاء', 'اعتماد']) assert.match(l, FIN, l); for (const l of ['Next', 'Continue', 'Review', 'التالي', 'متابعة', 'Save and continue']) assert.doesNotMatch(l, FIN, l); });
+  t('dry run pauses at a final-looking Next', () => assert.match(applySrc, /if \(\(o\.dryRun \|\| cfg\.userSubmits\) && FINALISH\.test\(LBL\(nxt\)\)\)[^\n]*return pauseAtFinal\(o, nxt, step, done, !o\.dryRun\)/));
+  t('buttons are ranked, not first-found', () => { assert.match(applySrc, /cand\.sort\(\(a, b\) => b\.s - a\.s\)/); assert.match(applySrc, /covered by «/); assert.doesNotMatch(applySrc, /const findBtn = \(root, re, opts = \{\}\) => deepAll\(BTN, root\)\.filter/); });
+  t('sign-in / sign-up is never a form step', () => { assert.match(applySrc, /if \(NOT_A_STEP\.test\(lbl\) && !NOT_A_STEP\.test\(re\.source\)\)/); assert.match('Continue with Google', new RegExp(applySrc.match(/const NOT_A_STEP = \/(.+)\/i;/)[1], 'i')); });
+  t('every scripted press and miss is logged', () => { assert.match(applySrc, /const gclick = async \(e, purpose\) => \{ await HA\.userGate\.wait\(\); logPick\(e, purpose\); click\(e\); \};/); assert.ok((applySrc.match(/logMiss\(/g) || []).length >= 8); });
+  t('empty search pages give a reason', () => { assert.match(sitesSrc, /if \(!all\.size && !HA\.sites\.note\) HA\.sites\.note = emptyWhy\(\);/); assert.match(sitesSrc, /!NO_RESULTS\.test\(bodyTop\(\)\)/); });
+}
+// the self-debug engineer: tries safe fixes one by one and verifies each; never accepts, never closes the form's own box, keeps final-submit rules
+{
+  const ap = await readFile(new URL('lib/apply.js', src), 'utf8');
+  const CLOSE = new RegExp(ap.match(/const CLOSE_RE = \/(.+)\/i;/)[1], 'i');
+  t('engineer closes pop-ups only with close / reject words', () => { for (const l of ['Close', 'Reject all', 'Not now', 'إغلاق', 'لاحقاً']) assert.match(l, CLOSE, l); for (const l of ['Accept', 'Accept all', 'I agree', 'موافق', 'Submit']) assert.doesNotMatch(l, CLOSE, l); });
+  t('engineer never closes the box the form lives in', () => assert.match(ap, /!\(keep && \(b\.contains\(keep\) \|\| keep\.contains\?\.\(b\)\)\)/));
+  t('engineer is switched by Self-Debug and verifies each fix', () => { assert.match(ap, /if \(\(await HA\.devlog\?\.healOn\?\.\(\)\) === false\) return null;/); assert.match(ap, /v = await verify\(\)/); });
+  t('a retried Next keeps the final-submit rule', () => assert.match(ap, /const press = async \(\) => \{ if \(\(o\.dryRun \|\| cfg\.userSubmits\) && FINALISH\.test\(LBL\(nxt\)\)\) return false;/));
+  t('a final-looking button the engineer found is treated as the submit', () => assert.match(ap, /const submit = findBtn\(root, cfg\.submit\) \|\| fin;/));
+  t('what worked is remembered per site', () => { assert.match(ap, /remember\("next", nxt\)/); assert.match(ap, /worked on this site before/); });
+}
+// one fixed work window: jobs reuse it, it waits between jobs, a page left for the person is never taken back
+{
+  const mj = await readFile(new URL('background/main.js', src), 'utf8');
+  t('jobs reuse the work window', () => { assert.match(mj, /tab = await workReuse\(url\);/); assert.match(mj, /if \(!WORK\?\.free\) return null;/); });
+  t('between jobs the window waits, then closes itself', () => { assert.match(mj, /WORK\.free = true; await ext\.tabs\.update\(o\.tab\.id, \{ url: ext\.runtime\.getURL\("app\/wait\.html"\) \}\)/); assert.match(mj, /\}, 20000\);/); });
+  t('a closed work window is forgotten', () => assert.match(mj, /ext\.windows\?\.onRemoved\?\.addListener\(\(id\) => \{ if \(WORK\?\.winId === id\)/));
+}
+// the work window is small the first time and then keeps the place / size the person gave it
+{
+  const mj2 = await readFile(new URL('background/main.js', src), 'utf8');
+  t('work window remembers where the person put it', () => { assert.match(mj2, /ext\.windows\?\.onBoundsChanged\?\.addListener\(\(w\) => \{ if \(WORK\?\.winId === w\.id\) keepBounds\(w\); \}\);/); assert.match(mj2, /win = await createWork\(url\);/); assert.match(mj2, /Math\.min\(560, bw - 40\)/); });
+}
+// the floating panel: only where the browser has it, a hide button, stop sends the real stop messages
+{
+  const fl = await readFile(new URL('app/float.js', src), 'utf8'), ix = await readFile(new URL('app/index.html', src), 'utf8');
+  t('floating panel loads after ui.js', () => assert.ok(ix.indexOf('float.js') > ix.indexOf('ui.js')));
+  t('floating panel: hidden where unsupported, has hide + stop', () => { assert.match(fl, /if \(!ok\(\)\) return null;/); assert.match(fl, /"إخفاء"/); assert.match(fl, /\["auto:stop", "apply:stop", "search:stop"\]/); });
 }
 console.log(`${n} passed`);

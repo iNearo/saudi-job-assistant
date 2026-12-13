@@ -27,7 +27,7 @@
         const jobs = await HA.sites.scrapeList({ query: m.query });
         if (HA.sites.wall) return send({ jobs: [], blocked: "captcha", note: HA.sites.note || "" });
         send({ jobs, blocked: false, note: HA.sites.note || "" });
-      })().catch((e) => send({ jobs: [], error: String(e.message || e) }));
+      })().catch((e) => send({ jobs: [], error: String(e.message || e), note: `خطأ أثناء قراءة الصفحة: ${String(e.message || e).slice(0, 80)}` }));
       return true;
     }
     if (m?.type === "ha:probe") { try { send(HA.sites.probe()); } catch (e) { send({ error: String(e.message || e) }); } return false; }

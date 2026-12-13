@@ -4,7 +4,7 @@
    «Copy Debug Report» (recent events + the active page + the last page snapshot, as plain text to paste into a chat), export (.json / .txt). */
 (function (g) {
   const HA = g.HA, UI = HA.ui, h = UI.h, ext = HA.ext, send = UI.send, DL = HA.devlog;
-  const FILTERS = [["all", "الكل (All)"], ["heal", "التشخيص الذاتي (Self-Debug)"], ["err", "أخطاء وتنبيهات (Errors)"], ["fill", "تعبئة (Fills)"], ["agent", "الوكيل (Agent)"], ["scan", "فحص الصفحة (Page Scan)"], ["test", "وضع الاختبار (Test mode)"]];
+  const FILTERS = [["all", "الكل (All)"], ["heal", "التشخيص الذاتي (Self-Debug)"], ["err", "أخطاء وتنبيهات (Errors)"], ["fill", "تعبئة (Fills)"], ["agent", "الوكيل (Agent)"], ["scan", "فحص الصفحة (Page Scan)"], ["search", "البحث (Search)"], ["click", "الضغطات (Clicks)"], ["test", "وضع الاختبار (Test mode)"]];
   const isHeal = (e) => e.kind === "heal" || /\[SELF-DEBUG\]/.test(e.msg || "");
   const inFilter = (e, f) => f === "all" || (f === "heal" ? isHeal(e) : f === "err" ? ["warn", "error", "pause"].includes(e.kind) : f === "agent" ? e.src === "AGENT" : f === "fill" ? e.kind === "fill" || e.src === "FILL" : e.kind === f);
   const st = { filter: "all", follow: true, rows: new Map(), list: [] };
@@ -81,6 +81,8 @@
   async function runResults() {
     const a = await HA.store.get("applyState", null), box = h("div", { id: "dvRunRes" });
     if (!a?.devRun || !a.queue?.length) return box;
+    const shots = new Set(a.shots || []), pic = async (k) => (shots.has(k) ? (await HA.store.get("devShot:" + k, null))?.url : null);
+    const thumb = (url, cap) => url ? h("img", { class: "dv-shot", src: url, alt: cap, title: "كبّر الصورة", onclick: () => UI.modal(cap, h("img", { src: url, alt: cap, style: "width:100%;border-radius:10px" })) }) : null;
     const jobs = await HA.store.get("jobs", {}), by = {}, okOf = (id) => a.results?.[id] === "dry_run" || a.retry?.[id]?.status === "dry_run";
     for (const id of a.queue) (by[a.siteOf?.[id] || jobs[id]?.source || "?"] ||= []).push(id);
     const done = a.queue.filter((id) => id in (a.results || {})).length, ok = a.queue.filter(okOf).length;
@@ -89,10 +91,11 @@
       const n = ids.filter(okOf).length;
       box.append(h("div", { class: "dv-site" },
         h("div", { class: "row space" }, h("b", {}, a.siteName?.[k] || k), h("span", { class: `tag ${n === ids.length ? "good" : n ? "maybe" : "weak"}` }, `${n} من ${ids.length}`)),
-        h("ul", { class: "dv-res" }, ids.map((id) => { const r = a.results?.[id], rt = a.retry?.[id];
+        h("ul", { class: "dv-res" }, await Promise.all(ids.map(async (id) => { const r = a.results?.[id], rt = a.retry?.[id], p1 = await pic(id), p2 = await pic("r:" + id);
           return h("li", {}, h("b", {}, String(jobs[id]?.title || id).slice(0, 60)), " — ", RLAB(r),
             r && r !== "dry_run" && a.why?.[id] && !/^[a-z_]+$/.test(a.why[id]) ? h("div", { class: "hint" }, "السبب: " + a.why[id]) : null,
-            rt ? h("div", { class: "hint" }, `🔁 المحاولة الثانية (${rt.via === "agent" ? "الوكيل الذكي" : "السكربت"}): ${RLAB(rt.status)}${rt.why ? " — " + rt.why : ""}`) : null); }))));
+            rt ? h("div", { class: "hint" }, `🔁 المحاولة الثانية (${rt.via === "agent" ? "الوكيل الذكي" : "السكربت"}): ${RLAB(rt.status)}${rt.why ? " — " + rt.why : ""}`) : null,
+            p1 || p2 ? h("div", { class: "row", style: "gap:8px;margin-top:6px" }, thumb(p1, "آخر خطوة وصلها: " + String(jobs[id]?.title || "").slice(0, 50)), thumb(p2, "المحاولة الثانية: " + String(jobs[id]?.title || "").slice(0, 50))) : null); })))));
     }
     return box;
   }
@@ -100,12 +103,12 @@
     const go = h("button", { class: "btn p", id: "dvSiteRun", type: "button" }, "▶ اختبار بدون تقديم — ٣ لكل موقع");
     const find = h("button", { class: "btn", id: "dvSearch", type: "button" }, "🔍 بحث فقط");
     const stop = h("button", { class: "btn sm", id: "dvRunStop", type: "button" }, "■ إيقاف");
-    go.addEventListener("click", () => UI.busy(go, async () => { try { const r = await send({ type: "dev:siteRun" }); UI.toast(`بدأ الاختبار على ${r.count} وظيفة (${Object.entries(r.sites).map(([k, n]) => `${k}: ${n}`).join("، ")}) — ما نرسل شي`, 9000); } catch (e) { UI.toast(e.message, 7000); } }));
+    go.addEventListener("click", () => UI.busy(go, async () => { try { const pics = await HA.ext.permissions.request({ origins: ["<all_urls>"] }).catch(() => false); if (!pics) UI.toast("بدون إذن «كل المواقع» ما نقدر نصوّر الصفحات — الاختبار يشتغل بدون صور", 6000); const r = await send({ type: "dev:siteRun" }); UI.toast(`بدأ الاختبار على ${r.count} وظيفة (${Object.entries(r.sites).map(([k, n]) => `${k}: ${n}`).join("، ")}) — ما نرسل شي`, 9000); } catch (e) { UI.toast(e.message, 7000); } }));
     find.addEventListener("click", () => UI.busy(find, async () => { try { await send({ type: "search:start" }); UI.toast("بدأ البحث — الخطوات تطلع في السجل، وما نقدّم على شي"); } catch (e) { UI.toast(e.message, 6000); } }));
     stop.addEventListener("click", async () => { await send({ type: "apply:stop" }).catch(() => {}); await send({ type: "search:stop" }).catch(() => {}); UI.toast("وقّفنا الاختبار"); });
     const res = h("div", { id: "dvRunRes" }); runResults().then((n) => res.replaceWith(n)).catch(() => {});
     return h("div", { class: "card", id: "dvRunCard" }, h("h2", {}, "اختبار بدون تقديم: كم ينجح من ٣ في كل موقع"),
-      h("p", { class: "hint", style: "margin-top:0" }, "ياخذ من وظائفك المحفوظة ٣ لكل موقع مفعّل، ويعبّي كل وحدة ويمشي خطواتها لين آخر خطوة، ويوقف قبل زر الإرسال ويقفل الصفحة. ما يرسل أي طلب وما يحفظ شي في «طلباتي». اللي ما نجحت يحاول عليها مرة ثانية (بالوكيل الذكي لو مفعّل)، وتطلع لك النتيجة لكل موقع مع السبب. ما عندك وظائف محفوظة؟ اضغط «بحث فقط» أول."),
+      h("p", { class: "hint", style: "margin-top:0" }, "ياخذ من وظائفك المحفوظة ٣ لكل موقع مفعّل، ويعبّي كل وحدة ويمشي خطواتها لين آخر خطوة، ويوقف قبل زر الإرسال ويقفل الصفحة. ما يرسل أي طلب وما يحفظ شي في «طلباتي». اللي ما نجحت يحاول عليها مرة ثانية (بالوكيل الذكي لو مفعّل)، وتطلع لك النتيجة لكل موقع مع السبب، وصورة للصفحة وقت ما وقف عشان تشوف وش عبّى. ما عندك وظائف محفوظة؟ اضغط «بحث فقط» أول."),
       h("div", { class: "row" }, go, find, stop), res);
   }
   function testBox(t) {
