@@ -72,12 +72,11 @@
   const mk = (src) => (kind, msg, extra = {}) => push({ src, kind, msg, ...extra });
 
   /* ---- Dry-Run (stop before the final submit / send) — ON by default ---- */
-  /* «Test mode» (settings.dev.testAny, OFF by default): runs skip the job filters (field / place / strict, duplicates, daily and hourly limits)
+  /* Test runs (started from the diagnostics page only): they skip the job filters (field / place / strict, duplicates, daily and hourly limits)
      and log each one they skipped. A test run is ALWAYS a dry run: it stops before every final submit, whatever the Dry-Run switch says. */
-  const testOf = (settings) => settings?.dev?.testAny === true;
-  const testOn = async () => testOf(await HA.store.get("settings", {}));
-  const setTest = (on) => HA.store.patch("settings", (s) => { s.dev = { ...(s.dev || {}), testAny: !!on }; return s; }, {});
-  const dryOf = (settings) => settings?.dev?.dryRun !== false || testOf(settings);
+  /* a test run is one started from the diagnostics page (applyState.devRun) — the program's own runs are never test runs, whatever an old saved switch says */
+  const testOn = async () => { const a = await HA.store.get("applyState", null); return !!(a?.running && a.devRun); };
+  const dryOf = (settings) => settings?.dev?.dryRun !== false;
   const dry = async () => dryOf(await HA.store.get("settings", {}));
   const setDry = (on) => HA.store.patch("settings", (s) => { s.dev = { ...(s.dev || {}), dryRun: !!on }; return s; }, {});
   const PAUSE_MSG = "PAUSED BEFORE FINAL SUBMIT — Stop Before Final Submit is on, waiting for manual review";
@@ -93,7 +92,7 @@
   }
 
   HA.devlog = {
-    KEY, MAX, SRC, PAUSE_MSG, clean, pair, push, flush, dry, dryOf, setDry, healOf, healOn, setHeal, testOf, testOn, setTest,
+    KEY, MAX, SRC, PAUSE_MSG, clean, pair, push, flush, dry, dryOf, setDry, healOf, healOn, setHeal, testOn,
     /* one line per filter a test run skipped: what a normal run would have rejected, and why. Returns true (used inside .filter) */
     test: (msg, job) => { push({ src: "AUTO", kind: "test", msg: `[TEST MODE] ${msg}`, job: job?.title || "", url: job?.url || "" }); return true; },
     auto: mk("AUTO"), apply: mk("APPLY"), fill: mk("FILL"), agent: mk("AGENT"), safety: mk("SAFETY"),
@@ -103,7 +102,6 @@
       "dev:log": async ({ e }, sender) => { if (e) push({ ...e, url: e.url || sender?.tab?.url || "" }); return {}; },
       "dev:clear": async () => { await HA.devlog.clear(); return {}; },
       "dev:dry": async ({ on }) => { if (on != null) await setDry(on); return { on: await dry() }; },
-      "dev:test": async ({ on }) => { if (on != null) await setTest(on); return { on: await testOn() }; },
     },
   };
 })(globalThis);

@@ -116,7 +116,7 @@
       c.general ? "🧰 وظائف عامة لو ما لقينا في التخصص: نعم" : "🧰 وظائف عامة لو ما لقينا في التخصص: نسألك وقتها"];
   };
 
-  /* the one-time consent: what the program does on the person's behalf and how e-mails go out. LinkedIn: the person always presses Send / Submit. («Stop Before Final Submit» lives in Live Debug only) */
+  /* the one-time consent: what the program does on the person's behalf and how e-mails go out. LinkedIn sends by itself unless the person picks «يدوي». («Stop Before Final Submit» lives on the diagnostics page only) */
   AUTO.consentModal = (info, onDone, retry) => {
     const c = info.cfg || {}, modes = info.modes || {};
     const agree = h("input", { type: "checkbox", id: "acAgree" });

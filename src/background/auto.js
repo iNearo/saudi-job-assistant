@@ -208,7 +208,7 @@
     await patch({ screen: { kept: r.keep.length, skipped: r.skip.length, ai: r.asked, picks: r.keep.slice(0, 12).map((k) => ({ id: k.id, title: title(k.id), why: k.why })), skips: r.skip.slice(0, 15).map((x) => ({ id: x.id, title: String(x.title || "").slice(0, 50), why: x.why })) } });
     await log(`انتقينا ${r.keep.length} من ${list.length}${r.skip.length ? ` وتخطّينا ${r.skip.length}${r.skip[0] ? " — مثلاً: " + String(r.skip[0].why).slice(0, 70) : ""}` : ""}${r.asked ? ` (راجعنا ${r.asked} بالذكاء الاصطناعي)` : ""}`);
     /* the less fitting ones are not thrown away (unless «تقديم صارم» is on): they go after the best ones, with the warning already logged above */
-    if (sn.settings?.dev?.testAny === true) { for (const x of r.skip) HA.devlog.test(`screening skipped — a normal run would leave it out: ${String(x.why || "").slice(0, 120)}`, { title: x.title, url: all[x.id]?.url }); return pool; }
+    if (await HA.devlog.testOn()) { for (const x of r.skip) HA.devlog.test(`screening skipped — a normal run would leave it out: ${String(x.why || "").slice(0, 120)}`, { title: x.title, url: all[x.id]?.url }); return pool; }
     if (sn.settings?.apply?.strict === false && r.skip.length) { await log(`تنبيه: ${r.skip.length} وظيفة أقل ملاءمة — نقدّم عليها بعد الأفضل (من الإعدادات تقدر تشغّل «تقديم صارم»)`); return [...r.keep.map((k) => k.id), ...r.skip.map((x) => x.id)]; }
     return r.keep.map((k) => k.id);
   }
