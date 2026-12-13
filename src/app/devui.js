@@ -123,6 +123,7 @@
           h("div", { class: "row" }, h("h2", { style: "margin:0" }, "Live Logs"), h("span", { class: "tag gray", id: "dvCount" }, "")),
           h("div", { class: "row" }, filt,
             h("label", { class: "row", for: "dvFollow", style: "gap:6px;cursor:pointer" }, follow, "تمرير تلقائي"),
+            btn("dvSearch", "🔍 بحث فقط (بدون تقديم)", async (e) => UI.busy(e.currentTarget, async () => { try { await send({ type: "search:start" }); UI.toast("بدأ البحث — الخطوات تطلع في السجل، وما نقدّم على شي"); } catch (err) { UI.toast(err.message, 6000); } })),
             btn("dvCopy", "📋 نسخ تقرير التشخيص", async () => { try { await navigator.clipboard.writeText(report()); UI.toast("نسخنا التقرير — الصقه في المحادثة"); } catch { download(`debug-report-${stamp()}.txt`, report(), "text/plain"); UI.toast("ما سمح المتصفح بالنسخ — نزّلناه كملف"); } }, "btn sm p"),
             btn("dvJson", "تصدير .json", () => download(`devlog-${stamp()}.json`, JSON.stringify(st.list, null, 2), "application/json")),
             btn("dvTxt", "تصدير .txt", () => download(`devlog-${stamp()}.txt`, asTxt(st.list), "text/plain")),

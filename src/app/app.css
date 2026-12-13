@@ -793,3 +793,16 @@ body.pop .popup-heading h1{font-family:var(--display);font-weight:900}
 .btn{white-space:nowrap}
 .settings-page .set-safe,.set-safe{background:var(--act);color:var(--act-ink);border:0;border-radius:18px;padding:12px 18px}
 #acctChecks .btn,.acct-bar .btn{white-space:nowrap;padding-inline:12px}
+
+/* ---- Motion: open/close slides, no replays on redraws ---- */
+/* the entrance plays only when a page opens (body.nav-enter, set by route) — redraws of the side panel / band no longer make everything jump */
+body:not(.nav-enter) #main>*>.card,body:not(.nav-enter) #main>*>.row,body:not(.nav-enter) #main>*>h1,body:not(.nav-enter) #main>*>h2,body:not(.nav-enter) #side>*{animation:none}
+/* every fold (<details>) slides open and closed */
+:root{interpolate-size:allow-keywords}
+details::details-content{block-size:0;overflow:clip;transition:block-size .26s var(--ease),content-visibility .26s allow-discrete}
+details[open]::details-content{block-size:auto}
+details[open]>*:not(summary){animation:none}
+/* a busy button keeps its size: the spinner replaces the icon, or sits over the label */
+.btn.ov{position:relative;color:transparent!important}
+.btn.ov>svg.spin{position:absolute;inset:0;margin:auto;color:var(--busy-c)}
+@media (prefers-reduced-motion:reduce){details::details-content{transition:none}}
