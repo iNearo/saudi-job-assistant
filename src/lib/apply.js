@@ -329,8 +329,10 @@
       step(`ما فتح نموذج التقديم — محتوى الحاويات: «${shadowHosts().map((h) => (h.shadowRoot.textContent || "").replace(/\s+/g, " ").trim().slice(0, 90)).join(" | ")}» — صفحة ${here}، نوافذ ظاهرة ${dd}، حاويات shadow ${sh}، iframes: ${fr || "لا"}، زر الضغط: «${T(easy).slice(0, 40)}» (${easy.tagName}${easy.getAttribute("href") ? " " + easy.getAttribute("href").slice(0, 70) : ""})`);
       return need("no_modal");
     }
+    /* LinkedIn: we fill everything and press «Submit application» — unless the person switched off «LinkedIn: أرسل الطلب عني» (settings.apply.liSubmit) */
+    const liSubmit = (await HA.store.get("settings", {}))?.apply?.liSubmit !== false;
     const res = await walkForm(o, modal, step, need, done, {
-      maxSteps: 14, root: modalSel, userSubmits: true,          // LinkedIn: we fill everything, the person presses «Submit application» (every run, not only test runs)
+      maxSteps: 14, root: modalSel, userSubmits: !liSubmit,
       submit: /submit application|إرسال الطلب|تقديم الطلب|إرسال طلب/i, next: /^(review|next|continue)|review your application|continue to next step|التالي|مراجعة|متابعة/i,
       /* LinkedIn keeps resumes from earlier applications (maybe a different version, maybe not ATS-friendly). We never pick one of them blindly:
          we upload OUR file (original or tailored for this job), then make sure the selected card is ours — otherwise we stop and tell the person. */

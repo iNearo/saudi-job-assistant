@@ -357,9 +357,9 @@ ${run.hands ? `9. HANDS-OFF: the candidate is NOT watching and must not be inter
           if (meta.act === "final") {
             const miss = emptyRequired(snap);
             if (miss.length) { await done("refused: required fields still empty: " + miss.slice(0, 5).map((m) => `[${m.i}] ${m.label}`).join("; ")); continue; }
-            /* the final button is highlighted and NOT pressed — even in «direct» mode or after a «submit for me» answer — on a Live Debug test run, and ALWAYS on LinkedIn (the person presses it there) */
+            /* the final button is highlighted and NOT pressed — even in «direct» mode or after a «submit for me» answer — on a Live Debug test run, and on LinkedIn when the person switched off «LinkedIn: أرسل الطلب عني» */
             const isLi = /(^|\.)linkedin\.com$/i.test(run.host || "");
-            if (isLi && !(await HA.devlog?.testOn?.())) {
+            if (isLi && !(await HA.devlog?.testOn?.()) && (await HA.store.get("settings", {}))?.apply?.liSubmit === false) {
               await done("LinkedIn: the person presses the final submit");
               await toTab(run.tabId, { type: "fx:final", index: a.index, label: "✋ اضغطه بنفسك — " + String(meta.label || "").slice(0, 40) });
               HA.devlog.safety("pause", "LinkedIn: the person presses the final submit", { url: snap.url, job: run.jobTitle, sees: { finalButton: meta.label || "?" } });

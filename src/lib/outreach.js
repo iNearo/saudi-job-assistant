@@ -39,11 +39,11 @@ Best regards,
      msg.email = {subject, body}, msg.li = text.  Empty → the ready English template. */
   const DEFAULTS = {
     msg: {},
-    email: { mode: "review", dailyCap: 20, delayMin: 40, delayMax: 100, attachCv: true },
-    li: { mode: "review", dailyCap: 10, delayMin: 60, delayMax: 150 },
+    email: { mode: "direct", dailyCap: 20, delayMin: 40, delayMax: 100, attachCv: true },
+    li: { mode: "auto", dailyCap: 10, delayMin: 60, delayMax: 150 },
   };
   const VARS = [["rgreet", "اسم المسؤول (أو «Hiring Manager»)"], ["rfirst", "اسمه الأول"], ["rname", "اسمه الكامل"], ["rcompany", "شركته"], ["rtitle", "مسمّاه"], ["position", "الوظيفة المستهدفة"], ["name", "اسمك"], ["education", "مؤهلك"], ["location", "مدينتك"], ["phone", "جوالك"], ["email", "إيميلك"], ["date", "تاريخ الإرسال"]];
-  const cfg = (s) => ({ ...DEFAULTS, ...(s || {}), msg: { ...(s?.msg || {}) }, email: { ...DEFAULTS.email, ...(s?.email || {}) }, li: { ...DEFAULTS.li, ...(s?.li || {}), mode: "review" } });     // LinkedIn: the person always presses Send (an old saved «auto» is read as «review»)
+  const cfg = (s) => ({ ...DEFAULTS, ...(s || {}), msg: { ...(s?.msg || {}) }, email: { ...DEFAULTS.email, ...(s?.email || {}) }, li: { ...DEFAULTS.li, ...(s?.li || {}) } });     // automatic by default; «review» only when the person picks «يدوي»
   /* the message currently set for a channel (or the ready template in `lang`) */
   /* LinkedIn messages and invitation notes are always written in English (an Arabic text there falls back to the ready English one) */
   const liText = (t) => (t && !HA.isArabic(t) ? t : TPL.en.li);

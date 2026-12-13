@@ -387,7 +387,9 @@
       const shown = links.map(text);
       if (s === "jadarat") {
         const guest = /أنت تتصفح كزائر/.test(body) || shown.some((t) => /^(تسجيل دخول|سجل الدخول للتقديم|تسجيل الدخول)$/.test(t));
-        const rendered = guest || !!document.querySelector(".card-job-details-jobseeker") || /تفاصيل الوظيفة|الوصف الوظيفي/.test(body);
+        /* any page, not only a job page: a member's menu has «تسجيل الخروج» / «ملفي» / «طلباتي» (the check runs on the jobs list too, and right after the Nafath sign-in) */
+        const member = !guest && (!!document.querySelector('a[href*="logout" i], a[href*="signout" i]') || shown.some((t) => /^(تسجيل الخروج|خروج|ملفي|الملف الشخصي|طلباتي|حسابي)$/.test(t)));
+        const rendered = guest || member || !!document.querySelector(".card-job-details-jobseeker") || /تفاصيل الوظيفة|الوصف الوظيفي/.test(body);
         return { site: s, ready: rendered, loggedIn: rendered && !guest, canApply: shown.some((t) => /^(تقديم|قدّم|التقديم|تقديم الطلب)$/.test(t)) };
       }
       if (s === "linkedin") {

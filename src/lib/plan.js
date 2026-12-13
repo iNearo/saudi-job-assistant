@@ -14,7 +14,9 @@
   const todayCount = (apps) => Object.values(apps || {}).filter((a) => APPLIED.includes(a.status) && appliedTime(a) >= dayStart()).length;
   /* the daily limit is PER SITE (settings.apply.siteCaps[site]); a site with no number of its own uses the general default (dailyCap) */
   const siteKey = (a) => (a?.via === "email" || a?.site === "gmail" ? "gmail" : a?.source || a?.site || "");
-  const capOf = (ap, site) => { const v = ap?.siteCaps?.[site]; return v !== undefined && v !== null && v !== "" && Number.isFinite(+v) ? Math.max(0, Math.round(+v)) : (ap?.dailyCap ?? 25); };
+  /* hard ceiling: never more than SITE_MAX applications a day on one site (Gmail counts as one site), whatever number is saved — a lower number still wins */
+  const SITE_MAX = 3;
+  const capOf = (ap, site) => { const v = ap?.siteCaps?.[site], n = v !== undefined && v !== null && v !== "" && Number.isFinite(+v) ? Math.max(0, Math.round(+v)) : (ap?.dailyCap ?? SITE_MAX); return Math.min(SITE_MAX, n); };
   const usedToday = (apps, site) => Object.values(apps || {}).filter((a) => APPLIED.includes(a.status) && appliedTime(a) >= dayStart() && siteKey(a) === site).length;
   /* keep, per site, only as many jobs as that site still has room for today (the order is kept) */
   function limitBySite(list, apps, ap, siteOf = (j) => j.source) {
@@ -23,6 +25,42 @@
     return out;
   }
   const roomTotal = (apps, ap, sites) => sites.reduce((n, k) => n + Math.max(0, capOf(ap, k) - usedToday(apps, k)), 0);
+
+  /* ---------- obstacles per site: what stopped (or will stop) a site today — read-only, from what the runs already recorded ----------
+     kinds: cap (daily limit reached) · login (sign-in / session wall) · captcha (human check, rate limit, blocking pop-up)
+            form (form or button missing, fields changed, unanswered questions) · guard (a safety rule or a stop before the final submit — by design)
+            other (closed job, extension permission, unknown) */
+  const OBST_KIND = {
+    login: "login", ext_perm: "other", captcha: "captcha", no_modal: "captcha",
+    no_form: "form", no_apply_button: "form", no_button: "form", validation: "form", too_many_steps: "form", questions: "form", requirements: "form", selfheal: "form", unconfirmed: "form", no_profile: "form",
+    final: "guard", confirm: "guard", review: "guard", review_edit: "guard", manual: "guard", cv_unverified: "guard",
+    closed: "other", disabled: "other", external: "other", external_li: "other", cancelled: "other",
+  };
+  const kindOf = (a) => {
+    if (a.status === "dry_run") return "guard";
+    const r = String(a.reason || "");
+    if (OBST_KIND[r]) return OBST_KIND[r];
+    if (/captcha|كابتشا|recaptcha|hcaptcha|turnstile|robot|429|rate.?limit|too many|حد الطلبات/i.test(r)) return "captcha";
+    if (/login|sign.?in|تسجيل الدخول|سجّل دخول|session|نفاذ/i.test(r)) return "login";
+    if (/selector|field|حقل|form|نموذج|زر|button|سؤال|question/i.test(r)) return "form";
+    if (/guard|safety|أمان|حساس|password|otp|iqama|إقامة|هوية|iban|consent|موافقة|الإرسال/i.test(r)) return "guard";
+    return "other";
+  };
+  const lastAt = (a) => Math.max(a?.appliedAt || 0, a?.at || 0, ...((a?.history || []).map((x) => x.t || 0)));
+  /* → { site: { used, cap, kinds: { kind: { n, reason, title } } } } for every site with something to say today */
+  function obstacles(apps, ap, extra = {}) {
+    const out = {}, d0 = dayStart(), at = (k) => (out[k] ||= { used: usedToday(apps, k), cap: capOf(ap, k), kinds: {} });
+    const add = (k, kind, reason, title) => { const o = at(k).kinds; o[kind] ||= { n: 0, reason: "", title: "" }; o[kind].n++; if (reason && !o[kind].reason) o[kind].reason = String(reason).slice(0, 160); if (title && !o[kind].title) o[kind].title = String(title).slice(0, 80); };
+    for (const a of Object.values(apps || {})) {
+      if (!["needs_user", "failed", "dry_run"].includes(a.status) || lastAt(a) < d0) continue;
+      add(siteKey(a) || "?", kindOf(a), a.reason, a.title);
+    }
+    for (const k of new Set([...Object.keys(ap?.enabled || {}).filter((s) => ap.enabled[s] !== false), ...Object.keys(out), ...Object.values(apps || {}).filter((a) => APPLIED.includes(a.status) && appliedTime(a) >= d0).map(siteKey)])) { const u = usedToday(apps, k), c = capOf(ap, k); if (c > 0 && u >= c) { at(k); out[k].kinds.cap = { n: 1, reason: `${u} من ${c}`, title: "" }; } }
+    for (const k of extra.loginBlocked || []) add(k, "login", "", "");
+    for (const k of extra.capped || []) { at(k); out[k].kinds.cap ||= { n: 1, reason: `${out[k].used} من ${out[k].cap}`, title: "" }; }
+    for (const k of Object.keys(out)) if (!Object.keys(out[k].kinds).length) delete out[k];
+    return out;
+  }
 
   /* the same job posted on two sites (same title + same company) is ONE job: never apply to it twice */
   const clean = (s) => HA.norm(String(s || "")).replace(/[^\p{L}\p{N} ]/gu, " ").replace(/\s+/g, " ").trim();
@@ -249,5 +287,5 @@
   const ORDER = (auto = {}) => { const ids = CHANNELS.map((c) => c[0]), mine = (Array.isArray(auto.order) ? auto.order : []).filter((x) => ids.includes(x)); return [...new Set([...mine, ...ids])]; };
   /* which channels the person ticked in «ترتيب التقديم» (default: all) — only those run, in the saved order */
   const ORDER_ON = (auto = {}) => { const all = ORDER(auto), on = Array.isArray(auto.orderOn) ? auto.orderOn.filter((x) => all.includes(x)) : null; return on && on.length ? all.filter((k) => on.includes(k)) : all; };
-  HA.plan = { jobFit, isGeneral, ORDER_ON, APPLIED, PR, fits, todayCount, appliedTime, siteKey, capOf, usedToday, limitBySite, roomTotal, dupKey, appliedKeys, snapshot, eligibleJobs, jobIds, recIds, channel, usable, startCfg, stats, widenStep, applyOff, fieldTitles, cvTitles, GENERAL, CHANNELS, ORDER };
+  HA.plan = { jobFit, isGeneral, ORDER_ON, APPLIED, PR, fits, todayCount, appliedTime, siteKey, capOf, SITE_MAX, obstacles, obstacleKind: kindOf, usedToday, limitBySite, roomTotal, dupKey, appliedKeys, snapshot, eligibleJobs, jobIds, recIds, channel, usable, startCfg, stats, widenStep, applyOff, fieldTitles, cvTitles, GENERAL, CHANNELS, ORDER };
 })(globalThis);
