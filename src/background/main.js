@@ -605,17 +605,45 @@
   /* Live Debug: up to SITE_MAX saved jobs on every enabled site; every one is filled to its last step and stopped (never sent, never counted) */
   async function devSiteRun() {
     const [jobs, apps, pf, gm] = [await HA.store.get("jobs", {}), await HA.store.get("apps", {}), await HA.applySettings(), await HA.gmail.status().catch(() => ({ connected: false }))];
-    const per = {}, ids = [];
+    const per = {}, ids = [], siteOf = {};
     for (const j of Object.values(jobs).sort((a, b) => (b.score || 0) - (a.score || 0))) {
       if (!j?.id || DONE_STATES.includes(apps[j.id]?.status)) continue;
       const key = j.emails?.length && gm.connected && pf.enabled.gmail && pf.preferEmail ? "gmail" : LISTING.includes(j.source) ? (j.applyUrl && routeOf(j.applyUrl)) || "other" : j.source;
       if (!key || pf.enabled[key] === false || (per[key] || 0) >= HA.plan.SITE_MAX) continue;
-      per[key] = (per[key] || 0) + 1; ids.push(j.id);
+      per[key] = (per[key] || 0) + 1; ids.push(j.id); siteOf[j.id] = key;
     }
     if (!ids.length) throw new Error("ما فيه وظائف محفوظة تنفع للاختبار — اضغط «بحث فقط» أول.");
+    const nameOf = (k) => (k === "gmail" ? "Gmail" : k === "other" ? "مواقع الشركات" : PNAME[k] || k);
     await startApply({ ids, dryRun: true, devRun: true });
+    await HA.store.patch("applyState", (x) => ({ ...x, siteOf, siteName: Object.fromEntries(Object.keys(per).map((k) => [k, nameOf(k)])) }), {});
     HA.devlog.test(`site test run: ${ids.length} jobs, up to ${HA.plan.SITE_MAX} per site — every one stops before its final submit`);
     return { count: ids.length, sites: Object.fromEntries(Object.entries(per).map(([k, n]) => [k === "gmail" ? "Gmail" : k === "other" ? "مواقع الشركات" : PNAME[k] || k, n])) };
+  }
+  /* after the first pass of a diagnostics run: every job that did not reach its last step gets ONE more try —
+     with the smart agent when it is set up (it also stops before the final submit on a test run), else the script again. Sign-in / captcha wait for the person and are not retried. */
+  async function devRetry(cur) {
+    const jobs = await HA.store.get("jobs", {});
+    const bad = (cur.queue || []).filter((id) => { const r = String(cur.results?.[id] || ""); return r && r !== "dry_run" && !/^needs_user:(login|captcha)$/.test(r); });
+    await setApply({ retried: true, retry: {} });
+    for (const id of bad) {
+      if (!(await HA.store.get("applyState", null))?.running) return;
+      const job = jobs[id]; if (!job) continue;
+      await setLane("retry", `🔁 محاولة ثانية: ${String(job.title || "").slice(0, 40)}`);
+      let out;
+      try {
+        await HA.agent.start({ url: job.url, jobId: id });
+        let run = null;
+        for (let t = 0; t < 240; t++) { await HA.sleep(2000); run = (await HA.agent.handlers["agent:state"]()).run; if (!run || run.stage === "done" || !(await HA.store.get("applyState", null))?.running) break; }
+        if (run && run.stage !== "done") await HA.agent.stop("انتهت مهلة المحاولة الثانية");
+        const s = run?.result?.status;
+        out = { status: s === "ready_to_submit" ? "dry_run" : "failed", via: "agent", why: s === "ready_to_submit" ? "" : String(run?.result?.summary || s || "ما رد الوكيل").slice(0, 160) };
+      } catch (e) {
+        HA.devlog.test(`retry without the agent (${String(e.message || e).slice(0, 80)}) — the script tries once more`, job);
+        try { const res = await applyOne(job, await HA.store.get("applyState", null)); out = { status: res.status === "needs_user" ? "needs_user:" + (res.reason || "") : res.status, via: "script", why: String(res.reason || (res.trace || []).slice(-1)[0] || "").slice(0, 160) }; }
+        catch (e2) { out = { status: "failed", via: "script", why: String(e2.message || e2).slice(0, 160) }; }
+      }
+      await HA.store.patch("applyState", (x) => ({ ...x, retry: { ...(x.retry || {}), [id]: out } }), {});
+    }
   }
   async function stopApply() {
     const tasks = await HA.store.get("applyTasks", {});
@@ -678,11 +706,11 @@
         try { res = await applyOne(job, st); } finally { clearTimeout(wd); }
         res.ms = Date.now() - t0;
       } catch (e) { res = { status: "failed", reason: String(e.message || e).slice(0, 120), trace: [] }; }
-      try { await recordApply(job, res, st?.dryRun, capKey); } finally { if (counted) { inflight = Math.max(0, inflight - 1); laneInf[capKey] = Math.max(0, (laneInf[capKey] || 0) - 1); } }
+      try { if (!st?.devRun) /* a diagnostics run writes nothing to «طلباتي» */ await recordApply(job, res, st?.dryRun, capKey); } finally { if (counted) { inflight = Math.max(0, inflight - 1); laneInf[capKey] = Math.max(0, (laneInf[capKey] || 0) - 1); } }
       const cur = await HA.store.get("applyState");
       if (!cur?.running) return "stopped";
       const blocked = res.reason === "login" || res.reason === "captcha" ? [...new Set([...(cur.blocked || []), job.source])] : cur.blocked || [];
-      await HA.store.patch("applyState", (s) => ({ ...s, idx: (s.idx || 0) + 1, results: { ...s.results, [id]: res.status === "needs_user" ? "needs_user:" + (res.reason || "") : res.status }, blocked: [...new Set([...(s.blocked || []), ...blocked])] }), {});
+      await HA.store.patch("applyState", (s) => ({ ...s, idx: (s.idx || 0) + 1, results: { ...s.results, [id]: res.status === "needs_user" ? "needs_user:" + (res.reason || "") : res.status }, ...(s.devRun ? { why: { ...(s.why || {}), [id]: String(res.reason || (res.trace || []).slice(-1)[0] || "").slice(0, 160) } } : {}), blocked: [...new Set([...(s.blocked || []), ...blocked])] }), {});
       /* the gap before the next one in the SAME lane (other lanes keep going meanwhile) */
       const gap = !cur.dryRun && (res.via !== "email" || res.status === "submitted") ? pickGap(prefs, res.via === "email" ? "email" : "site") : 0;
       const more = ids.some((x) => !(x in (cur.results || {})) && x !== id);
@@ -710,6 +738,12 @@
       if ((a.flow || "queue") === "queue") { why = []; for (const [lane, ids] of Object.entries(lanes).sort((x, y) => rank(x[0]) - rank(y[0]))) { const w = await runLane(lane, ids); why.push(w); if (w === "stopped") break; } }
       else why = await Promise.all(Object.entries(lanes).map(([lane, ids]) => runLane(lane, ids)));
       const cur = await HA.store.get("applyState", null);
+      if (cur?.running && cur.devRun) {
+        await devRetry(cur);
+        const fin = await HA.store.get("applyState", null), q = fin?.queue || [], okN = q.filter((id) => fin.results?.[id] === "dry_run" || fin.retry?.[id]?.status === "dry_run").length;
+        if (fin?.running) { await setApply({ running: false, waits: {}, waiting: null, lanes: {}, msg: `اختبار التشخيص: ${okN} من ${q.length} وصلت لآخر خطوة` }); note("ha-run-done", "انتهى اختبار التشخيص", `${okN} من ${q.length} وصلت لآخر خطوة — التفاصيل في صفحة التشخيص`, false, { type: "done" }); }
+        return;
+      }
       if (cur?.running) {
         const ok = Object.values(cur.results || {}).filter((r) => r === "submitted" || r === "already").length;
         { const r = Object.values(cur.results || {}), bad = r.filter((x) => x === "failed").length, wait = r.filter((x) => x === "needs_user" || x === "dry_run").length;
@@ -902,7 +936,7 @@
     }
     await HA.store.patch("applyTasks", (m) => { delete m[taskId]; return m; }, {});
     EXT_TABS.delete(t.id);
-    if (result?.keepOpen) { BANNER.delete(t.id); if (result.paused) await pauseCue(t.id, job, result); } else await closeTab(opened);
+    if (result?.keepOpen && !st.devRun) { BANNER.delete(t.id); if (result.paused) await pauseCue(t.id, job, result); } else await closeTab(opened);
     if (!result) return { ...t0, trace: ["ما رد الموقع خلال المهلة — افتح الرابط وكمّل بنفسك"] };
     const tr = [`🌐 موقع الشركة (${(() => { try { return new URL(url).hostname; } catch { return ""; } })()})`, ...(result.trace || [])];
     return { ...result, url: result.url || url, trace: tr, site: "external" };
@@ -988,8 +1022,9 @@
       const cap = await captureExternal(t.id, before);
       if (cap?.url) { result = { ...result, url: cap.url }; via = (() => { try { return new URL(cap.url).hostname; } catch { return ""; } })(); if (cap.stray) await ext.tabs.remove(cap.stray).catch(() => {}); }
     }
-    if (opened && !result?.keepOpen) await closeTab(opened); else BANNER.delete(t.id);
-    if (result?.paused) await pauseCue(t.id, job, result);
+    const quiet = !!st.devRun;                                                 // a diagnostics run: close the tab at the last step, no pop-to-front, no notice
+    if (opened && (quiet || !result?.keepOpen)) await closeTab(opened); else BANNER.delete(t.id);
+    if (result?.paused && !quiet) await pauseCue(t.id, job, result);
     if (via) result = { ...result, trace: [...(result.trace || []), `🔗 رابط موقع الشركة من لنكدن: ${via}`] };
     if (result && result.status === "needs_user" && result.reason === "external" && result.url && !st.tabId) { const x = await externalLane(job, result.url, st); return { ...x, trace: [...(result.trace || []), ...(x.trace || [])] }; }
     return result || { status: "failed", reason: "انتهت المهلة بدون رد من الصفحة", trace: [] };

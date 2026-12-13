@@ -459,7 +459,7 @@ details[open]>*:not(summary){animation:fadeUp var(--t) var(--ease)}
 #toast.show{transform:translate(-50%,0)}
 .job,.card.empty{transition:border-color var(--t-fast),box-shadow var(--t-fast)}
 .job:hover{border-color:var(--line2);box-shadow:0 2px 8px rgba(15,23,20,.06)}
-@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-delay:0s!important;transition-duration:.01ms!important}}
+/* reduced motion (e.g. Windows «تأثيرات الحركة» off): things still fade in and out, nothing slides or scales — see the Motion II block */
 /* on/off settings look like switches (the input stays a real checkbox: keyboard, screen readers and saved values unchanged) */
 input[type=checkbox][role=switch],.set-row>input[type=checkbox]{appearance:none;-webkit-appearance:none;width:40px;height:24px;margin:0;border-radius:99px;background:var(--line2);position:relative;cursor:pointer;flex:none;transition:background var(--t) var(--ease)}
 input[type=checkbox][role=switch]::before,.set-row>input[type=checkbox]::before{content:"";position:absolute;top:3px;inset-inline-start:3px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.25);transition:inset-inline-start var(--t) var(--ease)}
@@ -804,7 +804,7 @@ details[open]>*:not(summary){animation:none}
 /* a busy button keeps its size: the spinner replaces the icon, or sits over the label */
 .btn.ov{position:relative;color:transparent!important}
 .btn.ov>svg.spin{position:absolute;inset:0;margin:auto;color:var(--busy-c)}
-@media (prefers-reduced-motion:reduce){details::details-content{transition:none}}
+
 
 /* ---- Fit on screen ---- */
 /* the 🔔 list opens toward the page (the bell sits on the left in Arabic), never past the edge */
@@ -815,4 +815,23 @@ details[open]>*:not(summary){animation:none}
   #nav button{flex:1;justify-content:center;padding:7px 6px;font-size:13px;gap:4px}
   #nav button svg.ic{display:none}
   .set-menu{flex-wrap:wrap;overflow:visible}
+}
+
+/* ---- Scrollbars: one thin style everywhere (page, side panel, menus, logs, popup), in the theme colours ---- */
+/* automatic theme on a dark device used to keep the browser light scrollbars: say which schemes the page supports */
+:root{color-scheme:light dark}:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--mute) 55%,transparent) transparent}
+html{scrollbar-gutter:stable}
+
+/* ---- Motion II: lists come in one after another, and reduced motion fades instead of switching motion off ---- */
+body.nav-enter #main .job,body.nav-enter #main .dv-site{animation:fadeUp .34s var(--ease) both}
+body.nav-enter #main>*>.card:nth-child(2),body.nav-enter #main .job:nth-child(2){animation-delay:.04s}
+body.nav-enter #main>*>.card:nth-child(3),body.nav-enter #main .job:nth-child(3){animation-delay:.08s}
+body.nav-enter #main>*>.card:nth-child(4),body.nav-enter #main .job:nth-child(4){animation-delay:.12s}
+body.nav-enter #main>*>.card:nth-child(n+5),body.nav-enter #main .job:nth-child(n+5){animation-delay:.16s}
+@media (prefers-reduced-motion:reduce){
+  @keyframes fadeUp{from{opacity:0}to{opacity:1}}
+  @keyframes popIn{from{opacity:0}to{opacity:1}}
+  details::details-content{transition:none}details[open]::details-content{animation:fadeIn .2s ease both}
+  #toast,#toast.show{transform:translateX(-50%)}.btn:active:not(:disabled){transform:none}
 }
