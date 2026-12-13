@@ -39,9 +39,25 @@
     if (document.body) put(); else document.addEventListener("DOMContentLoaded", put); }
   UI.toast = (t, ms = 3200) => { const el = document.getElementById("toast"); el.replaceChildren(...(HA.icon?.split(String(t)) || [String(t)])); el.classList.add("show"); clearTimeout(UI._t); UI._t = setTimeout(() => el.classList.remove("show"), ms); };
   UI.send = async (m) => { const r = await HA.ext.runtime.sendMessage(m); if (!r) throw new Error("الإضافة ما ردّت. أعد تحميلها."); if (!r.ok) throw new Error(r.error || "خطأ غير معروف"); return r; };
-  UI.busy = async (btn, fn) => {          // spinner while it works; the label (with its icon) comes back as it was
-    const kids = [...btn.childNodes]; btn.disabled = true; btn.classList.add("is-busy"); btn.prepend(HA.icon ? HA.icon("loader-circle", "spin") : "");
-    try { return await fn(); } finally { btn.disabled = false; btn.classList.remove("is-busy"); btn.replaceChildren(...kids); }
+  UI.busy = async (btn, fn) => {          // spinner while it works; the label (with its icon) comes back as it was — the button never changes size
+    const kids = [...btn.childNodes], sp = HA.icon ? HA.icon("loader-circle", "spin") : null, ic = btn.querySelector(":scope > svg.ic");
+    btn.disabled = true; btn.classList.add("is-busy");
+    if (sp && ic) ic.replaceWith(sp);                                           // the spinner takes the icon's place
+    else if (sp) { btn.style.setProperty("--busy-c", getComputedStyle(btn).color); btn.classList.add("ov"); btn.append(sp); }   // no icon: the spinner sits over the label
+    try { return await fn(); } finally { btn.disabled = false; btn.classList.remove("is-busy", "ov"); btn.replaceChildren(...kids); }
+  };
+  /* open / close with a short slide (only when the person toggles it — a redraw never animates). kind "pop" = a menu that drops down */
+  const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+  UI.fold = (el, on, kind = "fold") => {
+    if (!el || on === !el.hidden) return;
+    el._anim?.cancel(); el._anim = null;
+    if (still() || !el.animate) { el.hidden = !on; return; }
+    if (on) el.hidden = false;
+    const h = el.scrollHeight, frames = kind === "pop"
+      ? [{ opacity: 0, transform: "translateY(-6px) scale(.98)" }, { opacity: 1, transform: "none" }]
+      : [{ height: "0px", opacity: 0, overflow: "hidden" }, { height: h + "px", opacity: 1, overflow: "hidden" }];
+    const a = el._anim = el.animate(on ? frames : [...frames].reverse(), { duration: on ? 240 : 180, easing: on ? "cubic-bezier(.2,.8,.2,1)" : "ease-in" });
+    a.onfinish = () => { el._anim = null; if (!on) el.hidden = true; };
   };
   /* icons for elements written in the page HTML (nav): <button data-icon="search"> */
   const iconizeStatic = () => document.querySelectorAll("[data-icon]").forEach((el) => { if (HA.icon && !el.querySelector(":scope > svg.ic")) el.prepend(HA.icon(el.dataset.icon)); });
@@ -81,8 +97,8 @@
           : h("div", { class: "bell-empty" }, "ما فيه تنبيهات. نخبرك هنا لما تحتاج خطوة منك أو توصلك ردود."),
         h("div", { class: "bell-f" }, h("button", { type: "button", class: "lnk", onclick: () => { close(); open({ target: "settings/notify" }); } }, "إعدادات التنبيهات")));
     };
-    const close = () => { drop.hidden = true; btn.setAttribute("aria-expanded", "false"); };
-    btn.addEventListener("click", () => { drop.hidden = !drop.hidden; btn.setAttribute("aria-expanded", String(!drop.hidden)); paint(); });
+    const close = () => { UI.fold(drop, false, "pop"); btn.setAttribute("aria-expanded", "false"); };
+    btn.addEventListener("click", () => { const on = btn.getAttribute("aria-expanded") !== "true"; btn.setAttribute("aria-expanded", String(on)); if (on) { drop.hidden = true; UI.fold(drop, true, "pop"); paint(); } else close(); });
     document.addEventListener("click", (e) => { if (!drop.hidden && !wrap.contains(e.target)) close(); });
     document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !drop.hidden) { close(); btn.focus(); } });
     try { HA.ext.storage.onChanged.addListener((c, area) => { if (area === "local" && c[HA.notify.KEY]) paint(); }); } catch { /* */ }

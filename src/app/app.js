@@ -978,7 +978,7 @@
         li ? h("p", { class: "hint", id: "liEnNote", style: "margin:0" }, "رسائل LinkedIn وملاحظة التواصل تنكتب دايماً بالإنجليزي (الاسم والشركة والمؤهل كلها بالإنجليزي). لو كتبت نص عربي نستبدله بالقالب الإنجليزي.") : null,
         h("div", { class: "row", style: "gap:6px;margin:6px 0" }, HA.outreach.VARS.map(([k, t]) => h("button", { type: "button", class: "chip vr", title: t, onclick: () => insertVar(k) }, `{${k}}`))),
         h("div", { class: "row", style: "margin:6px 0" },
-          h("button", { class: "btn", id: "recAi", onclick: () => { aiBox.hidden = !aiBox.hidden; if (!aiBox.hidden) aiIn.focus(); } }, "✨ اكتب لي الرسالة بالذكاء الاصطناعي"),
+          h("button", { class: "btn", id: "recAi", onclick: () => { const on = aiBox.hidden; UI.fold(aiBox, on); if (on) aiIn.focus(); } }, "✨ اكتب لي الرسالة بالذكاء الاصطناعي"),
           h("button", { class: "btn", onclick: () => { const r = list.find((x) => RV.sel.has(x.id)) || visible()[0]; if (!r) return; const m = HA.outreach.build(RV.ch, r, S.profile, S.goals, S.settings.outreach, li ? { text: liT.value } : { subject: subj.value, body: bodyT.value }); UI.modal("معاينة — " + (r.name || r.email), h("div", {}, li ? null : h("p", {}, h("b", {}, "العنوان: "), m.subject), h("pre", { style: "white-space:pre-wrap;font:inherit;line-height:1.75;margin:0" }, li ? m.text : m.body))); } }, "معاينة"),
           h("button", { class: "btn", onclick: async () => { if (!confirm("يستبدل نص الرسالة بالقالب الجاهز. متأكد؟")) return; const lang = li ? "en" : HA.isArabic(bodyT.value) ? "en" : "ar"; if (li) liT.value = HA.outreach.TPL.en.li; else { subj.value = HA.outreach.TPL[lang].subject; bodyT.value = HA.outreach.TPL[lang].body; } await saveMsg(); } }, li ? "قالب جاهز (إنجليزي)" : "قالب جاهز (عربي ⇄ إنجليزي)")),
         aiBox,
@@ -1103,6 +1103,7 @@
     if (name === "welcome" || !S.onboarded) return wizard(name === "welcome" && S.step ? S.step : firstStep());
     $top.hidden = false; document.getElementById("shell").classList.remove("solo"); document.getElementById("side").hidden = false; S.refreshJobs = null; drawSide(); autoCheck(); if (!S.settings.notices?.liAuto) setTimeout(liAutoNotice, 600);
     S.view = VIEWS[name] ? name : "jobs";
+    document.body.classList.add("nav-enter"); clearTimeout(route._t); route._t = setTimeout(() => document.body.classList.remove("nav-enter"), 700);   // the page-entrance motion plays when a page opens, never on a redraw
     /* the long control panel belongs to the dashboard only — settings, CV, applications… open as plain wide pages */
     { const onDash = S.view === "jobs"; document.getElementById("side").hidden = !onDash; document.getElementById("shell").classList.toggle("solo", !onDash); }
     const activeView = { cv: "profile", recruiters: "apps", dev: "settings" }[S.view] || S.view;
@@ -1432,7 +1433,7 @@
       h("button", { class: "btn sm", id: "checkReady", style: "margin-top:8px", onclick: () => readinessModal() }, "🩺 فحص جاهزية التقديم بالتفصيل"));
     const tglLabel = (on) => [h("span", { "aria-hidden": "true" }, on ? "▴ " : "▾ "), on ? "إخفاء الحسابات" : "عرض الحسابات"];
     const tgl = h("button", { class: "btn acct-toggle", id: "acctToggle", type: "button", "aria-expanded": String(open0), "aria-controls": "acctList" }, ...tglLabel(open0));
-    const setOpen = async (on) => { list.hidden = !on; tgl.setAttribute("aria-expanded", String(on)); tgl.replaceChildren(...tglLabel(on)); if ((S.settings.ui ||= {}).accountsOpen !== on) { S.settings.ui.accountsOpen = on; await saveSettings(); } };
+    const setOpen = async (on) => { UI.fold(list, on); tgl.setAttribute("aria-expanded", String(on)); tgl.replaceChildren(...tglLabel(on)); if ((S.settings.ui ||= {}).accountsOpen !== on) { S.settings.ui.accountsOpen = on; await saveSettings(); } };
     tgl.addEventListener("click", () => setOpen(list.hidden));
     const wide = S.settings.ui?.wide === true;
     document.getElementById("shell").classList.toggle("wide", wide);
@@ -1492,7 +1493,6 @@
       const ready = [S.profile?.firstName && S.cv ? ["ok", "ملفك جاهز"] : ["warn", "كمّل ملفك"],
         ...SITE_IDS.filter((p) => en0[p] && (S.goals.platforms || []).includes(p)).map((p) => { const a = (acc0 || {})[p] || {}; return a.loggedIn === true ? ["ok", PNAME[p] + " مربوط"] : a.loggedIn === false ? ["bad", PNAME[p] + ": سجّل دخولك"] : ["warn", PNAME[p] + ": اضغط «تحقق»"]; })];
       const pills = h("div", { class: "ready-pills" }, ready.slice(0, 6).map(([k, t]) => h("span", { class: "rpill" }, h("i", { class: "rdot " + k }), t)));
-      const searchOnly = h("button", { type: "button", class: "btn-link", id: "jobsSearchOnly", onclick: (e) => UI.busy(e.currentTarget, async () => { try { const cur = await HA.store.get("searchState", null); if (!cur?.running) await send({ type: "search:start" }); } catch (err) { UI.toast(err.message, 6000); } if (prog.isConnected) drawProg(); }) }, "بحث فقط بدون تقديم");
       const stopAny = h("button", { id: "jobsSearch", type: "button", class: "btn danger start-go", onclick: (e) => UI.busy(e.currentTarget, async () => {
         try { if (run) await send({ type: "search:stop" }); await send({ type: "auto:stop" }).catch(() => {}); await send({ type: "apply:stop" }).catch(() => {}); await send({ type: "outreach:stop" }).catch(() => {}); } catch (err) { UI.toast(err.message, 6000); }
         if (prog.isConnected) drawProg(); }) }, auto?.running ? "■ إيقاف الأتمتة" : run && !busyAny ? "■ إيقاف البحث" : "■ إيقاف الكل");
@@ -1503,7 +1503,7 @@
             h("div", { class: "eyebrow" }, run ? "البحث شغّال الحين" : busyAny ? "التقديم شغّال الحين" : nFit ? `${nFit} وظيفة تناسبك` : "مساعد التوظيف"),
             h("h1", { class: "display" }, "الوظائف"),
             h("p", { class: "hero-lead", id: "startNext" }, run || busyAny ? "التفاصيل تحت — تقدر توقف أي وقت." : "نبحث في مواقعك ونقدّم على المطابق فقط — ٣ طلبات لكل موقع باليوم. أي شي يحتاجك نوقف ونعلّمك.")),
-          h("div", { class: "hero-act" }, run || busyAny ? stopAny : [goBtn, searchOnly])),
+          h("div", { class: "hero-act" }, run || busyAny ? stopAny : goBtn)),
         pills);
       const pct = st?.plan?.length ? Math.round(((st.phase === "search" ? st.idx : st.plan.length) / st.plan.length) * (st.phase === "enrich" ? 85 : 80) + (st.phase === "enrich" && st.enrich?.length ? (st.eidx / st.enrich.length) * 15 : 0)) : 0;
       const head = h("div", {}, startBox, !run && st?.msg ? h("p", { class: "hint last-search" }, "آخر بحث: " + st.msg + (st.finishedAt ? " • " + UI.ago(st.finishedAt) : "")) : null);
@@ -2094,7 +2094,7 @@
       return h("div", { class: "card", style: "margin:8px 0;padding:12px", id: "cvv-" + v.id },
         h("div", { class: "row space" }, h("div", { style: "min-width:0" }, h("b", {}, `نسخة ${v.n} — ${v.name}`, isCur ? h("span", { class: "tag good", style: "margin-inline-start:8px" }, "الحالية") : null),
           h("div", { class: "hint" }, `${fmtSize(v.size)} • رُفعت ${UI.fmtDate(v.at)}${v.ats != null ? " • ATS " + v.ats : ""} • استُخدمت في ${u.length} طلب`)),
-          h("div", { class: "row", style: "gap:6px" }, h("button", { class: "btn sm", onclick: () => dl(v) }, "تحميل"), u.length ? h("button", { class: "btn sm", onclick: () => { det.hidden = !det.hidden; } }, "الطلبات") : null,
+          h("div", { class: "row", style: "gap:6px" }, h("button", { class: "btn sm", onclick: () => dl(v) }, "تحميل"), u.length ? h("button", { class: "btn sm", onclick: () => UI.fold(det, det.hidden) }, "الطلبات") : null,
             isCur ? null : h("button", { class: "btn sm p", onclick: async (e) => { await UI.busy(e.target, async () => { try { await HA.cvlib.use(v.id); S.cv = await HA.store.get("cv", null); send({ type: "rescore" }).catch(() => {}); UI.toast("اعتمدنا هذي النسخة كسيرتك الحالية"); after?.(); } catch (er) { UI.toast(er.message, 5000); } }); } }, "اعتمدها"),
             isCur ? null : h("button", { class: "btn sm danger", onclick: async () => { try { await HA.cvlib.remove(v.id); after?.(); } catch (er) { UI.toast(er.message, 5000); } } }, "حذف"))), det);
     });
