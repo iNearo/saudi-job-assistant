@@ -87,7 +87,7 @@
     const dec = await countdown(id, step, Math.max(1, Math.min(60, +c.countdown || 5)));
     await patch({ fallback: null });
     if (dec === "cancel") { await log("ما شغّلنا المواقع (ما وافقت) — بدون موقع شغّال ما نقدر نبحث، فما غيّرنا الفلتر"); return false; }
-    await HA.store.patch("settings", (x) => { x.apply = { preferEmail: true, dailyCap: 25, ...(x.apply || {}) }; x.apply.enabled = { ...(x.apply.enabled || {}), ...Object.fromEntries(list.map((k) => [k, true])) }; return x; }, {});
+    await HA.store.patch("settings", (x) => { x.apply = { preferEmail: true, dailyCap: 3, ...(x.apply || {}) }; x.apply.enabled = { ...(x.apply.enabled || {}), ...Object.fromEntries(list.map((k) => [k, true])) }; return x; }, {});
     await log(`شغّلنا ${list.map((x) => SNAME[x]).join("، ")} ونبحث فيها الحين (تقدر تطفيها من «حساباتي والتقديم»)`);
     return true;
   }

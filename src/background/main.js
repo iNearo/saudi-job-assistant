@@ -210,8 +210,8 @@
     return t.id;
   }
   async function closeSearchTabs() { for (const id of SEARCH_TABS.values()) { BANNER.delete(id); await ext.tabs.remove(id).catch(() => {}); } SEARCH_TABS.clear(); }
-  async function withTab(url, fn, text = "", post = null) {
-    if (looping && searchHidden) {
+  async function withTab(url, fn, text = "", post = null, own = false) {
+    if (looping && searchHidden && !own) {                                    // `own`: an account check gets its own tab, never the running search's
       const id = await searchTab(url);
       const res = await fn(id);
       if (post) await post(res, id);
@@ -630,7 +630,7 @@
       const [jobs, prefs] = [await HA.store.get("jobs", {}), await HA.applySettings()], job = jobs[id];
       if (!job) { await HA.store.patch("applyState", (s) => ({ ...s, idx: (s.idx || 0) + 1, results: { ...s.results, [id]: "failed" } }), {}); continue; }
       /* caps are shared by all lanes: look at what was sent today + what is being sent right now */
-      let counted = false; const capKey = lane === "email" ? "gmail" : (job.source || lane);
+      let counted = false; const capKey = lane === "email" ? "gmail" : LISTING.includes(job.source) && lane !== "other" ? lane : (job.source || lane);   // an ad that leads to Bayt counts against Bayt
       if (!st.dryRun) {
         for (;;) {
           const gate = await claimSlot(async () => {
@@ -663,7 +663,7 @@
         try { res = await applyOne(job, st); } finally { clearTimeout(wd); }
         res.ms = Date.now() - t0;
       } catch (e) { res = { status: "failed", reason: String(e.message || e).slice(0, 120), trace: [] }; }
-      try { await recordApply(job, res, st?.dryRun); } finally { if (counted) { inflight = Math.max(0, inflight - 1); laneInf[capKey] = Math.max(0, (laneInf[capKey] || 0) - 1); } }
+      try { await recordApply(job, res, st?.dryRun, capKey); } finally { if (counted) { inflight = Math.max(0, inflight - 1); laneInf[capKey] = Math.max(0, (laneInf[capKey] || 0) - 1); } }
       const cur = await HA.store.get("applyState");
       if (!cur?.running) return "stopped";
       const blocked = res.reason === "login" || res.reason === "captcha" ? [...new Set([...(cur.blocked || []), job.source])] : cur.blocked || [];
@@ -747,11 +747,12 @@
       const o = await probeOpenTab(pl); if (o) return o;
       if (!allowTab) return { ready: false, silent: true, url: s.url || "" };
     }
-    return withTab(url, async (tid) => { const r = await probeTab(tid); const t = await ext.tabs.get(tid).catch(() => null); return { ...(r || {}), url: t?.url || "" }; });
+    return withTab(url, async (tid) => { const r = await probeTab(tid); const t = await ext.tabs.get(tid).catch(() => null); return { ...(r || {}), url: t?.url || "" }; }, "", null, true);
   };
   const setAccount = (pl, patch) => HA.store.patch("accounts", (a) => ({ ...a, [pl]: { ...(a[pl] || {}), ...patch, at: Date.now() } }), {});
   /* signed in? true / false / null (couldn't tell). Read-only: opens a background tab and looks at the page. */
   /* `open`: the person pressed «تحقق» — when the page text can't tell (Jadarat is drawn by JavaScript), look at it in a background tab instead of giving up silently */
+  const CHECKING = {};                                                          // one check per site at a time: a second press waits for the running one
   async function checkAccount(pl, open = false) {
     let r;
     if (!PROBE_URL[pl]) { await setAccount(pl, { loggedIn: true, why: "لا يحتاج حساب" }); return; }
@@ -779,7 +780,11 @@
   ext.tabs.onUpdated.addListener(async (tabId, info) => {
     if (info.status !== "complete") return;
     const w = await HA.store.get("loginWatch", null);
-    if (!w || w.tabId !== tabId) return;
+    if (!w) return;
+    if (w.tabId !== tabId) {                                                     // Nafath can bring the person back in another tab: any tab of that site counts
+      const t = await ext.tabs.get(tabId).catch(() => null); let h = ""; try { h = new URL(t?.url || "").hostname; } catch { /* not a page */ }
+      if (!HOST_RE[w.platform]?.test(h)) return;
+    }
     if (Date.now() > w.until) { await HA.store.remove("loginWatch"); return; }
     await HA.sleep(2500);
     let r = await probeTab(tabId, 4);
@@ -975,11 +980,12 @@
     return result || { status: "failed", reason: "انتهت المهلة بدون رد من الصفحة", trace: [] };
   }
 
-  async function recordApply(job, res, dryRun) {
+  async function recordApply(job, res, dryRun, capKey) {
     const map = { submitted: "applied", already: "applied", dry_run: "dry_run", needs_user: "needs_user", closed: "failed", failed: "failed" };
     const status = map[res.status] || "failed";
     const patch = { status, via: res.via || "site", site: res.site || job.source, title: job.title, company: job.company, url: job.url, source: job.source, reason: res.reason || "", questions: res.questions || [], answers: res.answers || [], link: res.url || "", check: res.check || null, cvUsed: res.cvUsed || null, trace: (res.trace || []).slice(-30), lastTry: Date.now() };
     { const w = (await HA.store.get("applyState", null))?.warns?.[job.id]; if (w) { patch.warn = w; patch.trace = [w, ...patch.trace].slice(0, 30); } }
+    if (capKey) patch.capSite = capKey;                                       // the site the daily cap counts it against
     if (res.tailor) patch.tailored = { at: res.tailor.at, headline: res.tailor.headline || "", gaps: res.tailor.gaps || [], reordered: res.tailor.reordered || 0 };
     if (status === "applied") { patch.appliedAt = Date.now(); patch.cvId = await HA.cvlib.currentId().catch(() => null); }
     if (res.status === "closed") patch.reason = "closed";
@@ -1032,7 +1038,7 @@
       const aiReady = HA.ai.ready(await HA.ai.cfg());
       return { aiReady, onboarded, ready: !!(profile?.firstName && profile?.lastName && cvFile && goals.tracks?.length), profile: profile ? { firstName: profile.firstName, lastName: profile.lastName, firstNameEn: profile.firstNameEn, lastNameEn: profile.lastNameEn } : null, photo: photo?.b64 ? { type: photo.type, b64: photo.b64 } : null, stats: HA.plan.stats(apps), cap: Object.keys(ap.enabled || {}).filter((k) => ap.enabled[k] !== false).reduce((n, k) => n + HA.plan.capOf(ap, k), 0) || HA.plan.capOf(ap, ""), accounts: list, selected: { jobs: (sel.jobs || []).length, recs: (sel.recs || []).length }, liMessages: (await HA.store.get("settings", {})).apply?.liMessages !== false, review: rq.length, gmail: gm.connected ? gm.email : "" };
     },
-    "apply:liMessages": async ({ on }) => { await HA.store.patch("settings", (s) => { s.apply = { preferEmail: true, dailyCap: 25, ...(s.apply || {}), liMessages: !!on }; return s; }, {}); return {}; },
+    "apply:liMessages": async ({ on }) => { await HA.store.patch("settings", (s) => { s.apply = { preferEmail: true, dailyCap: 3, ...(s.apply || {}), liMessages: !!on }; return s; }, {}); return {}; },
     /* jobs the person applied to OUTSIDE the program: links (one per line) or «title | company» — we never apply to them again */
     "applied:import": async ({ text }) => {
       const lines = String(text || "").split(/\n+/).map((x) => x.trim()).filter(Boolean).slice(0, 300); let added = 0, skipped = 0;
@@ -1049,7 +1055,7 @@
     },
     "apply:toggle": async ({ id, on }) => {
       if (id === "gmail" && on && !(await HA.gmail.status().catch(() => ({}))).connected) throw new Error("اربط Gmail أولاً من البرنامج.");
-      await HA.store.patch("settings", (s) => { s.apply = { preferEmail: true, dailyCap: 25, ...(s.apply || {}), enabled: { ...((s.apply || {}).enabled || {}), [id]: !!on } }; return s; }, {});
+      await HA.store.patch("settings", (s) => { s.apply = { preferEmail: true, dailyCap: 3, ...(s.apply || {}), enabled: { ...((s.apply || {}).enabled || {}), [id]: !!on } }; return s; }, {});
       return {};
     },
     "update:schedule": async () => { await HA.update.schedule(); return {}; },
@@ -1098,7 +1104,7 @@
     "apply:here": async ({ id, dryRun }, sender) => { await startApply({ ids: [id], dryRun, tabId: sender.tab?.id }); return {}; },
     "apply:stop": async () => { await stopApply(); return {}; },
     "apply:check": async () => readiness(),
-    "accounts:check": async ({ platform, open }) => { for (const pl of platform ? [platform] : SITE_PLATFORMS) await checkAccount(pl, open); return { accounts: await HA.store.get("accounts", {}) }; },
+    "accounts:check": async ({ platform, open }) => { for (const pl of platform ? [platform] : SITE_PLATFORMS) await (CHECKING[pl + ":" + !!open] ||= checkAccount(pl, open).finally(() => delete CHECKING[pl + ":" + !!open])); return { accounts: await HA.store.get("accounts", {}) }; },
     "account:login": async ({ platform }) => startLoginWatch(platform),
     "apply:force": async ({ platform }) => { await HA.store.patch("applyState", (x) => ({ ...x, force: [...new Set([...(x.force || []), platform])] }), {}); return {}; },
     "apply:skip": async ({ platform }) => { await HA.store.patch("applyState", (x) => ({ ...x, skip: [...new Set([...(x.skip || []), platform])] }), {}); return {}; },
@@ -1142,7 +1148,7 @@
     "gmail:connect": async () => {
       const email = await HA.gmail.connect();
       /* connecting Gmail IS the person's choice to apply by e-mail → switch it on (it stays off until then) */
-      await HA.store.patch("settings", (s) => { s.apply = { preferEmail: true, dailyCap: 25, ...(s.apply || {}), enabled: { ...((s.apply || {}).enabled || {}), gmail: true } }; return s; }, {});
+      await HA.store.patch("settings", (s) => { s.apply = { preferEmail: true, dailyCap: 3, ...(s.apply || {}), enabled: { ...((s.apply || {}).enabled || {}), gmail: true } }; return s; }, {});
       return { email };
     },
     "gmail:disconnect": async () => { await HA.gmail.disconnect(); await ext.alarms.clear("ha-gmail"); return {}; },

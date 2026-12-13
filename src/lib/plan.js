@@ -13,7 +13,7 @@
   const appliedTime = (a) => a?.appliedAt || (a?.history || []).find((x) => x.status === "applied")?.t || 0;
   const todayCount = (apps) => Object.values(apps || {}).filter((a) => APPLIED.includes(a.status) && appliedTime(a) >= dayStart()).length;
   /* the daily limit is PER SITE (settings.apply.siteCaps[site]); a site with no number of its own uses the general default (dailyCap) */
-  const siteKey = (a) => (a?.via === "email" || a?.site === "gmail" ? "gmail" : a?.source || a?.site || "");
+  const siteKey = (a) => a?.capSite || (a?.via === "email" || a?.site === "gmail" ? "gmail" : a?.source || a?.site || "");
   /* hard ceiling: never more than SITE_MAX applications a day on one site (Gmail counts as one site), whatever number is saved — a lower number still wins */
   const SITE_MAX = 3;
   const capOf = (ap, site) => { const v = ap?.siteCaps?.[site], n = v !== undefined && v !== null && v !== "" && Number.isFinite(+v) ? Math.max(0, Math.round(+v)) : (ap?.dailyCap ?? SITE_MAX); return Math.min(SITE_MAX, n); };

@@ -130,6 +130,12 @@ assert.equal(JSON.parse(await readFile(new URL('data/recruiters.json', src), 'ut
     for (const [name, s] of [['app.js', appJs], ['autoui.js', autoUi], ['popup.js', popJs]]) assert.doesNotMatch(s, /dryCardLive|id: "(acDry|dry|saDry)"|for: "(acDry|dry|saDry)"/, name);
     assert.match(autoUi, /فاهم إن الأداة تعبّي الطلبات وتقدّم عني/);
   });
+  t('audit fixes: own tab for checks, cap by the site it was sent on', () => {
+    assert.match(mainJs, /if \(looping && searchHidden && !own\)/); assert.match(mainJs, /url: t\?\.url \|\| "" \}; \}, "", null, true\)/);
+    assert.match(mainJs, /LISTING\.includes\(job\.source\) && lane !== "other" \? lane/); assert.match(mainJs, /patch\.capSite = capKey/);
+    assert.equal(HA.plan.usedToday({ x: { status: "applied", appliedAt: Date.now(), source: "awamir", capSite: "bayt" } }, "bayt"), 1);
+    assert.doesNotMatch(mainJs + appJs + autoJs, /dailyCap: 25/);
+  });
   t('LinkedIn: automatic by default, manual when switched off', () => {
     assert.match(applyJs, /maxSteps: 14, root: modalSel, userSubmits: !liSubmit/); assert.match(applyJs, /apply\?\.liSubmit !== false/);
     assert.match(applyJs, /if \(o\.dryRun \|\| cfg\.userSubmits\) return pauseAtFinal/);

@@ -705,7 +705,6 @@ body.pop #dbgBadge{left:6px;bottom:30px;font-size:11px;padding:1px 8px}
 @media (prefers-reduced-motion:reduce){.dbg-dot{animation:none}}
 /* jobs: one start box (mode + one button) and the «أدوات إضافية» fold */
 .start-box{margin:12px 0}.start-row{gap:12px;flex-wrap:wrap;align-items:center}
-.start-seg{flex:1;min-width:240px}.start-seg button{flex:1}
 .start-go{min-width:120px;font-size:16px;padding:11px 22px}
 .side-tools-body{display:grid;gap:8px}
 .empty-acts{justify-content:center;gap:8px;flex-wrap:wrap}
