@@ -5,6 +5,7 @@
 // The extension finds it by itself (no setting, no permission): its background posts each batch of events here,
 // and simply skips while the bridge is not running. Every entry is cleaned AGAIN here with the same rules as
 // devlog.js — passwords, codes, ID / Iqama / passport numbers, IBANs and card numbers never reach the file.
+// It answers each batch with the version in src/manifest.json: after a git pull to a newer version, the extension reloads itself.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -43,7 +44,11 @@ http.createServer((req, res) => {
       if (lines.length) fs.appendFileSync(file, lines.join('\n') + '\n');
       n += lines.length;
       for (const e of entries) if (['warn', 'error', 'pause', 'heal'].includes(e.kind)) console.log(`${new Date().toTimeString().slice(0, 8)} ${e.src}/${e.kind} ${String(clean(String(e.msg || ''))).slice(0, 140)}`);
-      res.writeHead(204);
+      // the version of the files on disk: when it is newer than the running one (after a git pull), the extension reloads itself (lib/devlog.js)
+      let version = null;
+      try { version = JSON.parse(fs.readFileSync(path.join(root, 'src', 'manifest.json'), 'utf8')).version; } catch { /* */ }
+      res.writeHead(200, { 'content-type': 'application/json' });
+      return res.end(JSON.stringify({ version }));
     } catch { res.writeHead(400); }
     res.end();
   });
