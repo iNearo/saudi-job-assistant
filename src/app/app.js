@@ -2606,7 +2606,11 @@
       } catch (er) { UI.toast("تعذّر التصدير: " + er.message, 6000); }
     });
     drawStats(); drawUndo();
+    /* the automatic copy in Downloads: OFF unless the person switches it on, and never with his keys */
+    const abChk = h("input", { type: "checkbox", id: "autoBackupOn", checked: S.settings.autoBackup === true || undefined, style: "width:20px;height:20px;min-height:0;accent-color:var(--brand)" });
+    abChk.addEventListener("change", async () => { S.settings.autoBackup = abChk.checked; await saveSettings(); UI.toast(abChk.checked ? "بنحفظ نسخة احتياطية في التنزيلات كل يومين (بدون مفاتيحك)" : "ما بننزّل أي نسخة لحالنا", 4000); });
     return h("div", { class: "card", id: "dataCard" }, h("h2", {}, "البيانات والنسخ الاحتياطي"),
+      h("label", { class: "row", for: "autoBackupOn", style: "gap:8px;cursor:pointer;margin:6px 0" }, abChk, h("span", {}, "نسخة احتياطية تلقائية في التنزيلات كل يومين (بدون مفاتيحك)")),
       h("p", { class: "hint" }, "الحفظ تلقائي: كل تعديل (بياناتك، السيرة، المسؤولون، القوالب، الإعدادات) يُحفظ فوراً في تخزين المتصفح على جهازك، ولا يضيع بإغلاق المتصفح ولا بإعادة تحميل الإضافة أو تحديثها. حذف الإضافة نفسها من المتصفح يمسح بياناتها — صدّر نسخة قبل ما تحذفها."), stats,
       h("div", { class: "row", style: "margin:10px 0" },
         h("button", { class: "btn p", id: "refreshData", onclick: (e) => UI.busy(e.target, () => refreshData().catch((er) => UI.toast("تعذّر التحديث: " + er.message, 6000))) }, "🔄 تحديث البيانات"),
@@ -2771,7 +2775,7 @@
     HA.store.get("meta", null).then(async (m) => { if (m?.reason === "update" && !m.seen && Date.now() - (m.at || 0) < 864e5) { await HA.store.patch("meta", (x) => ({ ...x, seen: true }), {}); UI.toast(`تم تحديث الإضافة إلى ${m.version}${m.prevVersion ? " (من " + m.prevVersion + ")" : ""} — بياناتك كما هي.`, 8000); } }).catch(() => {});
     ensureLogos().catch(() => {});
     /* a safety copy in Downloads every 2 days while the app is open: if the extension is ever removed (the only thing that wipes its data), «↩ عندي نسخة احتياطية» brings everything back */
-    (async () => { try { const st = await HA.store.get("settings", {}), pr = await HA.store.get("profile", null); if (!pr || st.autoBackup === false || Date.now() - (st.autoBackupAt || 0) < 2 * 864e5) return; const env = await HA.backup.collect({ includeKeys: true }); UI.download(`tawzeef-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(env)); await HA.store.patch("settings", (x) => ({ ...x, autoBackupAt: Date.now() }), {}); UI.toast("حفظنا نسخة احتياطية تلقائية في التنزيلات (احتياط لو أزلت الإضافة يوماً)", 5000); } catch { /* */ } })();
+    (async () => { try { const st = await HA.store.get("settings", {}), pr = await HA.store.get("profile", null); if (!pr || st.autoBackup !== true || Date.now() - (st.autoBackupAt || 0) < 2 * 864e5) return; const env = await HA.backup.collect({ includeKeys: false }); UI.download(`tawzeef-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(env)); await HA.store.patch("settings", (x) => ({ ...x, autoBackupAt: Date.now() }), {}); UI.toast("حفظنا نسخة احتياطية تلقائية في التنزيلات (بدون مفاتيحك) — توقفها من الإعدادات ← البيانات", 6000); } catch { /* */ } })();
     if (!location.hash) location.hash = S.onboarded ? "jobs" : "welcome";
     route();
     /* [PERF] how long this page took to show, and how often storage changes make it redraw (numbers only, to Live Debug) */
