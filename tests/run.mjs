@@ -47,6 +47,9 @@ t('devlog hides password / otp / id / iban', () => { const c = HA.devlog.clean({
 t('devlog hides secret-looking values', () => { const c = HA.devlog.clean('iban SA0380000000608010167519 id 1012345678 card 4111 1111 1111 1111'); assert.ok(!/SA03|1012345678|4111/.test(c), c); });
 t('devlog pair hides answer to a sensitive question', () => { assert.equal(HA.devlog.pair('National ID number', '2123456789').a, '[محجوب]'); assert.equal(HA.devlog.pair('Years of experience', '5').a, '5'); });
 t('devlog keeps phone numbers', () => assert.equal(HA.devlog.clean('0551234567'), '0551234567'));
+t('devlog keeps storage sizes given as "key: bytes" lines, still hides a CVV field', () => { assert.deepEqual(HA.devlog.clean(['cvv:cm5yah5: 327680', 'jobs: 2092039']), ['cvv:cm5yah5: 327680', 'jobs: 2092039']); assert.equal(HA.devlog.clean({ CVV: '123' }).CVV, '[محجوب]'); });
+const perfMainJs = await readFile(new URL('background/main.js', src), 'utf8');
+t('[PERF] storage sizes are logged as lines, not keyed by storage key', () => { assert.match(perfMainJs, /did: sz\.slice\(0, 15\)\.map\(\(\[k, b\]\) => `\$\{k\}: \$\{b\}`\)/); });
 t('self-heal on by default', () => { assert.equal(HA.devlog.healOf({}), true); assert.equal(HA.devlog.healOf({ dev: { selfHeal: false } }), false); assert.equal(HA.devlog.MAX, 300); });
 t('Stop Before Final Submit on by default (Live Debug only)', () => { assert.equal(HA.devlog.dryOf({}), true); assert.equal(HA.devlog.dryOf({ dev: { dryRun: false } }), false); });
 // the colours of the panels drawn on job sites (HA.theme.pal) are readable in both themes too
