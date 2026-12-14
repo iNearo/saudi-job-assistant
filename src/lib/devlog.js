@@ -63,17 +63,22 @@
       .then(async (r) => { if (r.status === 200) reloadIfNewer((await r.json().catch(() => null))?.version); })
       .catch(() => { bridgeDownUntil = Date.now() + 20e3; bridgeQ = send.concat(bridgeQ).slice(-300); });       // keep the last events: they arrive once the bridge starts
   }
-  /* the bridge answers with the version of the files on disk (src/manifest.json). Newer than the one running (after a git pull / a new
-     release) → the extension reloads itself, so a developer never has to press ↻. Only while the bridge runs, only to a HIGHER version,
-     once per worker, and never in the middle of a search, an apply run or a test. */
-  let reloading = false;
+  /* while the bridge runs (a developer's machine), the extension reloads itself when the folder the browser loads it from holds a NEWER
+     version than the one running (after a git pull, a copy, an update), so nobody has to press ↻. The version compared is that folder's
+     own manifest.json (an unpacked extension's files are read from disk), never the bridge's: the browser may load another folder than
+     the repo's src/, and reloading toward a version that folder does not have would loop. At most once a minute, only to a HIGHER
+     version, once per worker, and never in the middle of a search, an apply run or a test. `v` (the repo's version) only goes in the log line. */
+  let reloading = false, lastLook = 0;
   async function reloadIfNewer(v) {
     try {
-      const cur = ext.runtime.getManifest().version, cmp = HA.update?.compareVersions;
-      if (reloading || !v || !cmp || cmp(String(v), cur) <= 0 || typeof ext.runtime.reload !== "function") return;
+      if (reloading || Date.now() - lastLook < 60e3 || typeof ext.runtime.reload !== "function" || !HA.update?.compareVersions) return;
+      lastLook = Date.now();
+      const cur = ext.runtime.getManifest().version, cmp = HA.update.compareVersions;
+      const disk = String((await (await fetch(ext.runtime.getURL("manifest.json"), { cache: "no-store" })).json())?.version || "");
+      if (!disk || cmp(disk, cur) <= 0) return;
       for (const k of ["applyState", "searchState", "devTest"]) if ((await HA.store.get(k, null))?.running) return;
       reloading = true;
-      push({ src: "AUTO", kind: "info", msg: `reloading: the files on disk are v${v}, running v${cur}` });
+      push({ src: "AUTO", kind: "info", msg: `reloading: the extension folder holds v${disk}, running v${cur}${v && v !== disk ? ` (repo src/ is v${v})` : ""}` });
       await flush();
       setTimeout(() => ext.runtime.reload(), 500);
     } catch { /* a reload check never breaks the logging */ }
