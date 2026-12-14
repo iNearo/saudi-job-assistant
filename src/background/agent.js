@@ -1,6 +1,6 @@
 /* The smart agent (inspired by browser-use's loop: look at the page → ask the model for ONE action → run it → look again),
    running entirely inside the client's own browser with the client's own AI key (Gemini / Claude / ChatGPT).
-   It is optional (Settings → switch on), opens its work in a popup in the middle of the screen, shows a wave frame + highlighted element + a control panel on the page,
+   It is optional (Settings → switch on), opens its work in the small pop-up frame, shows a wave frame + highlighted element + a control panel on the page,
    and is bounded by hard rules enforced here AND in content/agent.js:
      • never types passwords / SMS codes / ID / passport / IBAN / card / birth-date (an e-mailed sign-up code only with «رموز التحقق من Gmail» on — mailVerify); never ticks consent or terms boxes; never solves captchas;
      • prepares a registration form (never its password / terms / verification) only after the person chose «ما عندي حساب» or switched on «جهّز لي التسجيل» in the automation; submits an application only in «تقديم فوري» mode or after the person presses the button in the panel;
@@ -19,7 +19,7 @@
   const setRun = async (r) => { const cur = await getRun(); if (cur && cur.id === r.id && cur.stage === "done" && r.stage !== "done") return false; await HA.store.set(KEY, r); return true; };
   const alive = async (r) => { const cur = await getRun(); return !!cur && cur.id === r.id && cur.stage !== "done"; };
   const patch = async (p) => { const r = await getRun(); if (!r) return null; Object.assign(r, p); await setRun(r); return r; };
-  const toTab = (tabId, msg) => ext.tabs.sendMessage(tabId, msg).catch(() => null);
+  const toTab = (tabId, msg) => { if (!Number.isInteger(tabId)) return Promise.resolve(null); try { return ext.tabs.sendMessage(tabId, msg).catch(() => null); } catch { return Promise.resolve(null); } };      // no tab (closed / not opened yet): the browser throws at once, before .catch could take it
   const urlKey = (u) => { try { const x = new URL(u); return x.hostname + x.pathname; } catch { return String(u); } };
   const clip = (s, n) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, n);
 
@@ -51,7 +51,7 @@
   async function portal(run, status) {
     const host = run.host; if (!host) return;
     let origin = ""; try { origin = new URL(run.lastUrl || run.url).origin; } catch { /* */ }
-    const email = (await HA.store.get("profile", {}))?.email || (await HA.gmail?.status?.().catch(() => ({})))?.email || "";
+    const email = (await HA.gmail?.status?.().catch(() => ({})))?.email || (await HA.store.get("profile", {}))?.email || "";      // the sign-up uses the connected Gmail first (fill:data)
     await HA.store.patch(PORTALS, (m) => { const o = m[host] || {}; m[host] = { host, name: run.jobCompany || o.name || host, url: o.url || origin, email: o.email || email, job: run.jobTitle || o.job || "", status: (PRANK[o.status] || 0) >= PRANK[status] ? o.status : status, firstAt: o.firstAt || Date.now(), at: Date.now() }; return m; }, {});
   }
   /* «رموز التحقق من Gmail» (off by default): the code / activation link this site just e-mailed while the person signs up — read from his Gmail
@@ -91,7 +91,8 @@
     if (!HA.ai.ready(ai)) throw new Error("الوكيل يحتاج وكيل ذكاء اصطناعي: اختر Claude أو Gemini أو ChatGPT/OpenAI وحط مفتاحه في الإعدادات.");
     if (!/^https?:\/\//i.test(url || "")) throw new Error("رابط غير صالح");
     const cur = await getRun();
-    if (cur && cur.stage !== "done" && (await ext.tabs.get(cur.tabId).catch(() => null) || !cur.tabId)) throw new Error("فيه تشغيل جاري للوكيل — أوقفه أولاً.");
+    /* a run still going: its tab is open, or it is starting right now (no tab yet). A run left over from before a restart (no tab, old) never blocks — and tabs.get(null) would throw at once */
+    if (cur && cur.stage !== "done" && (cur.tabId != null ? await ext.tabs.get(cur.tabId).catch(() => null) : Date.now() - (cur.startedAt || 0) < 60e3)) throw new Error("فيه تشغيل جاري للوكيل — أوقفه أولاً.");
     if (!tabId && !(await permitted(url))) throw new Error("الوكيل يحتاج صلاحية «كل المواقع» — فعّلها من الإعدادات (زر تفعيل الوكيل).");
     const job = jobId ? (await HA.store.get("jobs", {}))[jobId] : null;
     let host = ""; try { host = new URL(url).hostname; } catch { /* */ }
@@ -173,7 +174,13 @@
       await HA.store.set(SITES, sites);
     } else if (w.kind === "mode") run.mode = ans === "direct" ? "direct" : "review";
     else if (w.kind === "need") run.ack[key + ":" + (w.why || "need")] = true;
-    else if (w.kind === "ask") { run.history.push({ n: run.step, t: "ask_user", q: w.question, a: clip(text || ans, 300) }); run.ack[key + ":ask:" + HA.hash(w.question || "")] = true; }
+    else if (w.kind === "ask") {
+      run.history.push({ n: run.step, t: "ask_user", q: w.question, a: clip(text || ans, 300) }); run.ack[key + ":ask:" + HA.hash(w.question || "")] = true;
+      /* what the person answered once is kept: the next form with the same question is filled by the rules, no second pause (v0.4 «تعلّمت إجابة») — never an ID / code / bank / date of birth */
+      const q = String(w.question || "").replace(/\s+/g, " ").trim(), a = String(text || "").trim();
+      if (q && a && a.length <= 200 && !HA.SENSITIVE_Q?.test(q) && !HA.SENSITIVE_Q?.test(a) && !/birth|ميلاد|password|كلمه? (ال)?سر|iban|ايبان|هوية|هويه|اقامة|اقامه|passport|جواز/i.test(q))
+        await HA.store.patch("settings", (st) => { const an = st.answers || {}, cur = an.autoCustom || [], old = cur.find((c) => HA.norm(c.k) === HA.norm(q)); if (old) Object.assign(old, { a, ev: "إجابتك", at: Date.now() }); else cur.push({ k: q.slice(0, 160), a, ev: "إجابتك", at: Date.now() }); st.answers = { ...an, autoCustom: cur.slice(-300) }; return st; }, {});
+    }
     else if (w.kind === "confirm_submit") {
       if (ans === "me") { await setRun(run); return void (await finish(run, "ready_to_submit", "جهّزنا الطلب وترك لك زر الإرسال.")); }
       run.confirmed = w.index;                                                // the person pressed «تقدّم عني» → one click on that button is allowed
@@ -248,7 +255,19 @@ ${run.hands ? `9. HANDS-OFF: the candidate is NOT watching and must not be inter
     const ats = HA.atsFor?.(snap.url);
     const siteHints = ats ? `\n\nSITE NOTES (${ats.name} — how this tracking system works):\n- ${ats.hints.join("\n- ")}` : "";
     const user = `CANDIDATE DATA:\n${await candidateData()}\n\nPREVIOUS ACTIONS:\n${hist}${siteHints}${run.hint ? "\n\nSCRIPT SELF-DEBUG — the form-filler could not make these fields keep their value (fix them first, with the real widget: open the dropdown and pick, or type and pick the suggestion):\n" + run.hint : ""}\n\nPAGE: ${snap.title} — ${snap.url}\nflags: ${JSON.stringify(snap.flags)}  scroll ${snap.scroll.y}/${snap.scroll.max}  empty fields: ${snap.emptyFields}\n<page>\nVISIBLE TEXT: ${snap.text}\n\nELEMENTS:\n${snap.elements.map(elLine).join("\n")}\n</page>\n\nChoose the next single action.`;
-    return HA.ai.json({ system: systemPrompt(run), user, schema: SCHEMA, maxTokens: 700, fast: !run.deep });
+    const file = run.deep ? await shot(run) : null;                         // stuck: the stronger model also SEES the page, with the numbers on it
+    return HA.ai.json({ system: systemPrompt(run), user: file ? user + "\n\nSCREENSHOT: the attached picture is the visible part of the page; each yellow box is labelled with the [number] of the element in the list above — use it to see what the text list could not tell (what is selected, what is covered, which button is the real one)." : user, schema: SCHEMA, maxTokens: 700, fast: !run.deep, hard: run.deep, file });
+  }
+  /* a picture of the page with numbered boxes — only when the agent is stuck (the stronger model): costs more, so never on a normal step (v0.4 activity-overlay + autopilot) */
+  async function shot(run) {
+    try {
+      const t = await ext.tabs.get(run.tabId); if (!t?.active || (await ext.windows.get(t.windowId).catch(() => null))?.state === "minimized") return null;      // the browser can only photograph the tab in front
+      const on = await toTab(run.tabId, { type: "agent:boxes", on: true }); if (!on?.ok) return null;
+      let url = ""; try { url = await ext.tabs.captureVisibleTab(t.windowId, { format: "jpeg", quality: 60 }); } finally { await toTab(run.tabId, { type: "agent:boxes", on: false }); }
+      const b64 = String(url || "").split(",")[1]; if (!b64) return null;
+      HA.devlog?.agent("info", `[SCREENSHOT] stuck — the stronger model gets a picture of the page with ${on.n || 0} numbered boxes`, { url: t.url, job: run.jobTitle });
+      return { type: "image/jpeg", b64, name: "page.jpg" };
+    } catch { return null; }
   }
 
   /* ---------- steps that need no model: an obvious «Apply» / «Next» button ---------- */
@@ -263,7 +282,7 @@ ${run.hands ? `9. HANDS-OFF: the candidate is NOT watching and must not be inter
     const seen = (e) => { run.qd = run.qd || {}; const k = key + "|" + HA.norm(e.label); run.qd[k] = (run.qd[k] || 0) + 1; return run.qd[k] > 2; };
     if (!fields.length) { const m = pick(ENTRY); if (m.length === 1 && !seen(m[0])) return { type: "click", index: m[0].i, thought: "نضغط «" + clip(m[0].label, 30) + "»", quick: true }; }
     if (fields.length && !emptyRequired(snap).length && !els.some((e) => e.consent && e.required && !e.checked) && !els.some((e) => ["radio", "checkbox"].includes(e.kind) && e.required && !e.checked && !e.consent)) {
-      const m = pick(NEXT); if (m.length === 1 && !seen(m[0])) return { type: "click", index: m[0].i, thought: "الخطوة التالية: «" + clip(m[0].label, 30) + "»", quick: true };
+      const m = pick(NEXT).filter((e) => e.inForm); if (m.length === 1 && !seen(m[0])) return { type: "click", index: m[0].i, thought: "الخطوة التالية: «" + clip(m[0].label, 30) + "»", quick: true };
     }
     return null;
   }
@@ -320,6 +339,11 @@ ${run.hands ? `9. HANDS-OFF: the candidate is NOT watching and must not be inter
         const snap = r.snap, key = urlKey(snap.url);
         run.lastUrl = snap.url; run.host = snap.host || run.host;
         const f = snap.flags;
+        /* «لا تقدّم في موقع غير موثوق ولا شركة وهمية» (lib/plan.js siteTrust): once per address. A scam is skipped before anything is typed; an unverified site never gets an account */
+        if (run.jobId && snap.host && !(run.trust ||= {})[snap.host]) { const tr0 = HA.plan.siteTrust(snap.url, run.jobCompany, snap.text); run.trust[snap.host] = tr0; await setRun(run); HA.devlog?.agent(tr0.level === "scam" ? "warn" : "info", `site check: ${snap.host} → ${tr0.level}${tr0.why ? " (" + tr0.why + ")" : ""}`, { url: snap.url, job: run.jobTitle }); }
+        const trust = run.trust?.[snap.host];
+        if (trust?.level === "scam") { await HA.agent.setApp?.(run.jobId, { status: "skipped", reason: "scam", title: run.jobTitle, company: run.jobCompany, url: run.url }, "تخطيناها — موقع مشبوه: " + trust.why); return void (await finish(run, "skipped", `تخطّينا ${snap.host}: ${trust.why}. ما عبّينا ولا أرسلنا أي بيانات.`)); }
+        if (trust && !trust.signup && (f.register || (f.password && run.account === "none")) && !run.ack[key + ":untrusted"]) return void (await need(run, `${snap.host} يطلب إنشاء حساب، وما قدرنا نتأكد إنه موقع الشركة الرسمي (${trust.why || "موقع لا يُنشأ فيه حساب"}) — ما عبّينا ولا شي. لو تعرف الموقع سجّل بنفسك واضغط كمّل.`, { why: "untrusted" }));
         HA.devlog?.agent("scan", `snapshot ${run.step + 1}: ${(snap.elements || []).length} elements${snap.emptyFields ? `, ${snap.emptyFields} empty fields` : ""}`, { url: snap.url, job: run.jobTitle, sees: { elements: (snap.elements || []).slice(0, 30).map((e) => `[${e.i}] ${e.kind}${e.act ? "/" + e.act : ""}: ${String(e.label || "").slice(0, 45)}${e.sensitive ? " (sensitive)" : ""}`), flags: Object.keys(f || {}).filter((k) => f[k]) } });
 
         /* 3) things only the person can do */
@@ -395,6 +419,7 @@ ${run.hands ? `9. HANDS-OFF: the candidate is NOT watching and must not be inter
         if (a.type === "click") {
           if (meta.external) { await done("refused: external link"); continue; }
           if (meta.act === "account") {
+            if (run.jobId && !run.trust?.[snap.host]?.signup) { await done("refused: this site is not verified as the company's own — never make an account here; use need_user"); continue; }
             if (run.account !== "none") { await done("refused: the candidate has an account — do not register; use need_user to let them log in"); continue; }
             const pendingConsent = snap.elements.filter((e) => e.consent && e.required && !e.checked);
             if (pendingConsent.length && !run.ack[key + ":pw"]) { await done("refused: consent box not ticked — use need_user so the person ticks it"); continue; }

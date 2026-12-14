@@ -3,6 +3,13 @@
   const HA = g.HA, UI = HA.ui, h = UI.h, ext = HA.ext;
   const send = UI.send;
   const AUTO = (HA.autoui = {});
+  /* the run log like the first version's «النشاط»: time · what happened (the job's title in bold) · a coloured label — newest on top */
+  const LOGTAG = [[/تم التقديم|مقدّم مسبقاً/, "applied", "قدّمت"], [/تجربة/, "test", "تجربة"], [/✋|يحتاجك|بانتظار/, "review", "راجعها"], [/✗|خطأ|توقف|تعذّر|ما قدرنا|ما بدأ/, "error", "خطأ"], [/تخطّ|تخطي|تخطين/, "skipped", "تخطيت"]];
+  const logRow = (l) => {
+    const text = String(l.text || ""), tag = LOGTAG.find(([re]) => re.test(text)), m = /^(.{3,60}?):\s(.+)$/.exec(text);
+    const when = l.t ? new Date(l.t).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) : "";
+    return h("li", { class: tag ? tag[1] : "step" }, h("span", { class: "when" }, when), h("span", { class: "what" }, ...(m && tag ? [h("b", {}, m[1]), (m[2].replace(/^[✔✗✋]\s*(ما تم\s*—\s*)?/, "") ? " — " + m[2].replace(/^[✔✗✋]\s*(ما تم\s*—\s*)?/, "") : "")] : [text])), tag ? h("span", { class: "tag" }, tag[2]) : null);
+  };
   const PHASE = { start: "نبدأ", search: "نبحث في المواقع", screen: "ننتقي الوظائف المناسبة", fallback: "ما طلعت وظائف", apply: "نقدّم", agent: "الوكيل الذكي يتحكم بالمتصفح ويقدّم", wait: "شغّالة", done: "خلصت", stopped: "أوقفتها", error: "توقفت" };
 
   /* the optional sign-up preparation: the agent fills the non-secret fields of a sign-up form; the person types the password, accepts the terms and enters the code */
@@ -42,7 +49,7 @@
      «agent» = the smart agent (Claude / Gemini / ChatGPT — whichever key the person added) opens every site job in a visible tab and applies from the first step, like Browser Use.
      Choosing it asks for the «all sites» permission right away (this click is the user gesture the browser needs) and switches the agent on — nothing is silently skipped later.
      It controls the BROWSER only: a browser extension cannot reach the rest of the computer. */
-  const PNAME_AI = { claude: "Claude", gemini: "Gemini", openai: "ChatGPT" };
+  const PNAME_AI = { claude: "Claude", gemini: "Gemini", openai: "ChatGPT", local: "Claude Code" };
   AUTO.CONTROLS = [
     { id: "script", t: "🧩 التحكم البسيط", d: "الطريقة المجانية: السكربت يقدّم، والوكيل الذكي يكمّل اللي ما قدر عليه فقط. وننصح بالتحكم الكامل.", s: "الطريقة المجانية (ننصح بالتحكم الكامل)." },
     { id: "agent", t: "🖱 تحكم كامل بالمتصفح", d: "⭐ منصوح فيه — الوكيل الذكي يفتح كل وظيفة في تبويب ظاهر ويقدّم بنفسه من أول خطوة (مثل Browser Use) — أبطأ وأغلى بالـ API. يطلب صلاحية «كل المواقع» مرة وحدة. تسجيل الدخول والرموز تبقى منك.", s: "الوكيل يقدّم بنفسه من أول خطوة — أبطأ وأغلى." },
@@ -91,7 +98,7 @@
     const pop = h("input", { type: "checkbox", id: id + "Pop", checked: auto.window !== "tab" || undefined }); pop.addEventListener("change", () => save({ window: pop.checked ? "popup" : "tab" }));
     return h("div", { class: "card", id, style: "margin:8px 0;padding:10px" }, h("b", {}, "ترتيب التقديم"), h("div", { class: "hint", style: "margin:2px 0 0" }, "علّم القنوات اللي تبيها (تقدر تختار قناتين مثلاً) ورتّبها بالأسهم — اللي ما علّمتها ما تشتغل."), list,
       rad("queue", "🚶 طابور — واحد ورا الثاني بهالترتيب", "نخلّص الأول ثم الثاني… وتشوف كل صفحة وهي تشتغل. الأدق والأوضح."),
-      rad("parallel", "⚡ دفعة وحدة — كلها مع بعض", "كل قناة بمسارها في نفس الوقت (أسرع)، وصفحات التقديم تشتغل بالخلفية."),
+      rad("parallel", "⚡ دفعة وحدة — كلها مع بعض", "كل قناة بمسارها في نفس الوقت (أسرع): كل موقع له نافذة ثابتة، والنوافذ موزّعة جنب بعض على الشاشة."),
       h("label", { class: "row", for: id + "Show", style: "gap:6px;cursor:pointer;margin:6px 0 0" }, show, h("span", {}, "اعرض صفحات التقديم وهي تشتغل (شريط أخضر فوق كل صفحة + بطاقة تحت). صفحات البحث لها خيار في الإعدادات.")),
       h("label", { class: "row", for: id + "Pop", style: "gap:6px;cursor:pointer;margin:6px 0 0" }, pop, h("span", {}, "افتحها في نافذة منبثقة (Pop-up) بدل تبويب جديد — ما تختلط بتبويباتك")));
   };
@@ -216,7 +223,7 @@
         f ? h("div", { class: "warn", id: "autoFb", style: "margin:8px 0" }, h("div", {}, f.id === "sites:on" ? "" : "ما طلعت وظائف تطابق هدفك. ", h("b", {}, f.text), " بعد ", sec, " ثواني."),
           h("div", { class: "row", style: "gap:8px;margin-top:6px" }, h("button", { class: "btn sm p", id: "autoNow", onclick: () => send({ type: "auto:fallback", decision: "now" }) }, "طبّق الآن"), h("button", { class: "btn sm", id: "autoCancel", onclick: () => send({ type: "auto:fallback", decision: "cancel" }) }, f.id === "sites:on" ? "لا، خلّها مطفّاة" : "لا، ما أبي توسيع"))) : null,
         h("div", { class: "hint", id: "autoMsg", style: "margin:6px 0 0" }, st.msg || ""),
-        h("ul", { class: "hint", id: "autoLog", style: "margin:6px 0 0;padding-inline-start:18px" }, (st.log || []).slice(-4).map((l) => h("li", {}, l.text))),
+        h("ul", { class: "activity", id: "autoLog" }, (st.log || []).slice(-12).reverse().map(logRow)),
         st.screen && (st.screen.skips?.length || st.screen.picks?.length) ? h("details", { id: "autoScreen", style: "margin-top:6px" }, h("summary", { class: "hint", style: "cursor:pointer" }, `كيف انتقينا: ${st.screen.kept} اخترناها${st.screen.skipped ? ` • ${st.screen.skipped} تخطّيناها` : ""}`),
           h("ul", { class: "hint", style: "margin:4px 0 0;padding-inline-start:18px" }, [...(st.screen.skips || []).map((x) => h("li", {}, "⏭ " + x.title + " — " + x.why)), ...(st.screen.picks || []).slice(0, 6).map((x) => h("li", {}, "✔ " + x.title + " — " + x.why))])) : null,
         st.agent?.why === "key" ? h("div", { class: "warn", id: "autoAgentKey", style: "margin-top:6px" }, `🤖 ${st.agent.waiting} وظيفة تنتظر الوكيل الذكي — أضف مفتاح Claude (أو Gemini / ChatGPT) من الإعدادات ليكمّلها بنفسه.`) : null,

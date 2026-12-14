@@ -1,4 +1,4 @@
-/* One popup at a time, in the middle of the screen.
+/* One popup at a time, in one small frame in the screen's corner (the person can move / resize it; remembered).
    Everything that needs the person's eyes (a drafted e-mail, a sign-in page, a page to finish by hand, the smart agent's page) is queued here;
    the next window opens only after the person closes the current one. The queue is kept in storage so it survives a suspended worker. */
 (function (g) {
@@ -9,15 +9,17 @@
   let pumping = false;
   const getQ = () => HA.store.get(Q, []), getCur = () => HA.store.get(CUR, null);
 
-  async function place(w, h) {
-    let b = null; try { b = await ext.windows.getLastFocused(); } catch { /* */ }
-    const bw = b?.width || 1280, bh = b?.height || 800, bl = b?.left ?? 0, bt = b?.top ?? 0;
-    w = Math.min(w, Math.max(480, bw - 40)); h = Math.min(h, Math.max(420, bh - 40));
-    return { width: Math.round(w), height: Math.round(h), left: Math.round(bl + (bw - w) / 2), top: Math.round(bt + (bh - h) / 2) };
+  /* «برواز صغير»: every pop-up page opens in one small frame, always in the bottom-right corner of the screen (the same corner and size as the
+     work window in background/main.js), so pages never cover the screen and never turn up somewhere else */
+  const FW = 560, FH = 720;
+  async function place() {
+    let b = null; try { b = await ext.windows.getLastFocused({ windowTypes: ["normal"] }); } catch { /* */ }          // the person's browser window (never a pop-up): its bottom-right corner
+    const bw = b?.width || 1280, bh = b?.height || 800, bl = b?.left ?? 0, bt = b?.top ?? 0, w = Math.min(FW, bw - 40), h = Math.min(FH, bh - 40);
+    return { width: w, height: h, left: Math.max(0, bl + bw - w - 16), top: Math.max(0, bt + bh - h - 16) };
   }
   /* Chrome refuses bounds that are less than half inside the screen (small or multi-monitor screens), so fall back step by step */
   async function open(item) {
-    const b = await place(item.w || 780, item.h || 840), base = { url: item.url, type: "popup", focused: true };
+    const b = await place(), base = { url: item.url, type: "popup", focused: true };
     const tries = [{ ...b, left: Math.max(0, b.left), top: Math.max(0, b.top) }, { width: b.width, height: b.height }, { width: Math.min(b.width, 640), height: Math.min(b.height, 520) }, {}];
     let err; for (const t of tries) { try { return await ext.windows.create({ ...base, ...t }); } catch (e) { err = e; } }
     throw err;
