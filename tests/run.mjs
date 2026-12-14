@@ -468,4 +468,9 @@ assert.equal(JSON.parse(await readFile(new URL('data/recruiters.json', src), 'ut
   const mj = await readFile(new URL('background/main.js', src), 'utf8');
   t('browser restart stops leftover runs', () => { assert.match(mj, /ext\.runtime\.onStartup\?\.addListener\(startup\)/); assert.match(mj, /if \(\(await s\.get\("haAlive"\)\)\?\.haAlive\) return false;/); assert.match(mj, /await stopApply\(\)\.catch/); assert.match(mj, /\(async \(\) => \{ await startup\(\);/); });
 }
+// the automatic backup to Downloads is off unless switched on, and never carries the person's keys
+{
+  const ap = await readFile(new URL('app/app.js', src), 'utf8');
+  t('auto-backup opt-in, no keys', () => { assert.match(ap, /st\.autoBackup !== true \|\| Date\.now\(\) - \(st\.autoBackupAt \|\| 0\) < 2 \* 864e5\) return; const env = await HA\.backup\.collect\(\{ includeKeys: false \}\)/); assert.match(ap, /id: "autoBackupOn"/); });
+}
 console.log(`${n} passed`);
