@@ -556,4 +556,13 @@ assert.equal(JSON.parse(await readFile(new URL('data/recruiters.json', src), 'ut
     assert.match(ap, /send\(\{ type: "apply:showWin", slot: p\.slot \}\)/);
   });
 }
+// a fill that never ends hands the job back after 90 s and logs the field it was on (its name, never its value)
+{
+  const ap = await readFile(new URL('lib/apply.js', src), 'utf8'), af = await readFile(new URL('lib/autofill.js', src), 'utf8');
+  t('stalled fill: 90 s guard with the field name', () => {
+    assert.match(ap, /Promise\.race\(\[HA\.autofill\.fillIn\(root, fillArgs\(\)\), HA\.sleep\(90000\)\.then\(\(\) => null\)\]\)/);
+    assert.match(ap, /fill stalled 90 s at field «\$\{HA\.autofill\.at \|\| "\?"\}»/);
+    assert.match(af, /HA\.autofill\.at = el\.name \|\| el\.id \|\| el\.getAttribute\("aria-label"\) \|\| el\.type;/);
+  });
+}
 console.log(`${n} passed`);

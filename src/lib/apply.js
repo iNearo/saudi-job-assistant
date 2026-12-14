@@ -301,7 +301,8 @@
       await waitFor(() => realControls(cfg.root() || root) > 0, 20000);         // a step that is still loading is not an empty step (a lone «Dismiss» button does not count)
       await HA.userGate.wait();
       const fillArgs = () => ({ profile: o.profile, cvFile: o.cvFile, photoFile: o.photoFile, docs: o.docs, answers: o.answers, cvText: o.cvText, jobText: o.jobText, jobTitle: o.job?.title || "", note: (m) => step("💬 " + m), ...(cfg.fillOpts?.(root) || {}) });
-      const r = await HA.autofill.fillIn(root, fillArgs());
+      const r = await Promise.race([HA.autofill.fillIn(root, fillArgs()), HA.sleep(90000).then(() => null)]);          // a fill that never ends must not hold the whole run
+      if (!r) { DL?.apply("warn", `fill stalled 90 s at field «${HA.autofill.at || "?"}»`, { job: o.job?.title, url: location.href }); step("⚠ التعبئة علقت — نرجّع الطلب لك تكمّله"); return need("unconfirmed"); }
       /* questions with no saved answer: the AI (when the person set an API key) answers them from the CV / profile ONLY — a fact it cannot find stays UNKNOWN and goes back to the person */
       if (r.unknown.length && o.aiForms !== false) {
         const ask = r.unknown.filter((u) => u.q && !HA.SENSITIVE_Q.test(u.q) && !/حقل حساس|موافقتك على شروط/.test(u.why || "")).map((u) => ({ q: u.q, options: u.options || [] }));
