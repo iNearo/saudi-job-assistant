@@ -615,7 +615,7 @@
   /* [PERF] the biggest storage keys (sizes only) */
   async function perfStorage(when) {
     try { const all = await ext.storage.local.get(null), sz = Object.entries(all).map(([k, v]) => [k, JSON.stringify(v ?? null).length]).sort((a, b) => b[1] - a[1]);
-      HA.devlog.auto("info", `[PERF] storage ${when}: ${Math.round(sz.reduce((n, [, b]) => n + b, 0) / 1024)} KB in ${sz.length} keys — ${sz.slice(0, 6).map(([k, b]) => `${k} ${Math.round(b / 1024)} KB`).join(", ")}`, { did: Object.fromEntries(sz.slice(0, 15)) }); } catch { /* */ }
+      HA.devlog.auto("info", `[PERF] storage ${when}: ${Math.round(sz.reduce((n, [, b]) => n + b, 0) / 1024)} KB in ${sz.length} keys — ${sz.slice(0, 6).map(([k, b]) => `${k} ${Math.round(b / 1024)} KB`).join(", ")}`, { did: sz.slice(0, 15).map(([k, b]) => `${k}: ${b}`) }); } catch { /* */ }      // "key: bytes" lines, not {key: bytes}: a storage key is not a field label (cvv:<id> is a CV version, not a card CVV)
   }
   setTimeout(() => perfStorage("at start"), 8000);
   async function startApply({ ids, dryRun: dry0, tabId, assist, tailor, agentFirst, devRun }) {
