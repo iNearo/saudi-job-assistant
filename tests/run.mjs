@@ -49,7 +49,8 @@ t('devlog pair hides answer to a sensitive question', () => { assert.equal(HA.de
 t('devlog keeps phone numbers', () => assert.equal(HA.devlog.clean('0551234567'), '0551234567'));
 t('devlog keeps storage sizes given as "key: bytes" lines, still hides a CVV field', () => { assert.deepEqual(HA.devlog.clean(['cvv:cm5yah5: 327680', 'jobs: 2092039']), ['cvv:cm5yah5: 327680', 'jobs: 2092039']); assert.equal(HA.devlog.clean({ CVV: '123' }).CVV, '[محجوب]'); });
 const perfMainJs = await readFile(new URL('background/main.js', src), 'utf8');
-t('[PERF] storage sizes are logged as lines, not keyed by storage key', () => { assert.match(perfMainJs, /did: sz\.slice\(0, 15\)\.map\(\(\[k, b\]\) => `\$\{k\}: \$\{b\}`\)/); });
+t('a refused diagnostics test is logged as a warning', () => { assert.match(perfMainJs, /"dev:testUrl": async \(m\) => devTest\(m\)\.catch\(\(e\) => \{ HA\.devlog\.auto\("warn", `quick test refused: /); assert.match(perfMainJs, /"dev:siteRun": async \(\) => devSiteRun\(\)\.catch\(\(e\) => \{ HA\.devlog\.auto\("warn", `site test run refused: /); });
+t('[PERF] storage sizes are logged as lines, not keyed by storage key',() => { assert.match(perfMainJs, /did: sz\.slice\(0, 15\)\.map\(\(\[k, b\]\) => `\$\{k\}: \$\{b\}`\)/); });
 t('self-heal on by default', () => { assert.equal(HA.devlog.healOf({}), true); assert.equal(HA.devlog.healOf({ dev: { selfHeal: false } }), false); assert.equal(HA.devlog.MAX, 300); });
 t('Stop Before Final Submit on by default (Live Debug only)', () => { assert.equal(HA.devlog.dryOf({}), true); assert.equal(HA.devlog.dryOf({ dev: { dryRun: false } }), false); });
 // the colours of the panels drawn on job sites (HA.theme.pal) are readable in both themes too
