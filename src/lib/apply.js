@@ -610,6 +610,8 @@
       if (!btn) { step("ما لقينا زر التقديم"); return (logMiss("apply button", o.job?.title), need("no_apply_button")); }
       const href = btn.tagName === "A" && btn.getAttribute("href") && !/^(javascript|#)/.test(btn.getAttribute("href")) ? btn.href : "";
       if (href && fam(new URL(href).hostname) !== fam(location.hostname)) { step("التقديم عبر موقع خارجي"); return need("external", { url: href }); }
+      /* NaukriGulf / GulfTalent: for a signed-in profile the apply button itself may send the application in one click — a test run stops BEFORE it */
+      if (o.dryRun && (site === "naukrigulf" || site === "gulftalent")) { step(`${nm}: زر «${T(btn).slice(0, 30)}» ممكن يقدّم بضغطة وحدة — وضع التجربة يوقف قبله`); return pauseAtFinal(o, btn, step, done); }
       step(`ضغط «${T(btn).slice(0, 30)}»`);
       const u0 = location.href; await gclick(btn);
       const after = await waitFor(() => (location.href !== u0 ? "nav" : document.querySelector('[role="dialog"], .modal, [class*="modal" i][class*="open" i], form[action*="apply" i]')) || (SUCCESS.test(allText()) ? "ok" : null), 8000);

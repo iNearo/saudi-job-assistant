@@ -505,4 +505,14 @@ assert.equal(JSON.parse(await readFile(new URL('data/recruiters.json', src), 'ut
     assert.match(ba, /\?\.state === "minimized"\) return null;/);
   });
 }
+// a test run never presses NaukriGulf's / GulfTalent's apply button: for a signed-in profile it may send the application in one click
+{
+  const ap = await readFile(new URL('lib/apply.js', src), 'utf8');
+  t('dry run stops before one-click apply', () => assert.match(ap, /if \(o\.dryRun && \(site === "naukrigulf" \|\| site === "gulftalent"\)\) \{[^\n]*return pauseAtFinal\(o, btn, step, done\); \}\r?\n\s*step\(`ضغط/));
+}
+// the agent treats NaukriGulf's / GulfTalent's «Apply» as the final submit (confirmation needed, paused on a test run)
+{
+  const ca = await readFile(new URL('content/agent.js', src), 'utf8');
+  t('agent: one-click apply is final', () => assert.match(ca, /inForm \|\| \/\(\^\|\\\.\)\(naukrigulf\|gulftalent\)\\\.com\$\/i\.test\(location\.hostname\)\)\)\) return "final";/));
+}
 console.log(`${n} passed`);
