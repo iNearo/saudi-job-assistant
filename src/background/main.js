@@ -876,7 +876,7 @@
       const o = await probeOpenTab(pl); if (o) return o;
       if (!allowTab) return { ready: false, silent: true, url: s.url || "" };
     }
-    return withTab(url, async (tid) => { const r = await probeTab(tid); const t = await ext.tabs.get(tid).catch(() => null); return { ...(r || {}), url: t?.url || "" }; }, "", null, true);
+    return withTab(url, async (tid) => { const r = await probeTab(tid, pl === "jadarat" ? 16 : 8); /* Jadarat draws its page slowly (often past 12 s) */ const t = await ext.tabs.get(tid).catch(() => null); return { ...(r || {}), url: t?.url || "" }; }, "", null, true);
   };
   const setAccount = (pl, patch) => HA.store.patch("accounts", (a) => ({ ...a, [pl]: { ...(a[pl] || {}), ...patch, at: Date.now() } }), {});
   /* signed in? true / false / null (couldn't tell). Read-only: opens a background tab and looks at the page. */
@@ -1268,12 +1268,14 @@
       if (!Object.values(await HA.store.get("applyTasks", {})).some((t) => t.tabId === tabId)) return { ok: false, why: "not an application tab" };
       let has = false; try { has = await ext.permissions.contains({ permissions: ["debugger"] }); } catch { /* */ }
       if (!has || !ext.debugger) return { ok: false, why: "إذن «debugger» غير مفعّل (يطلبه البرنامج عند «ابدأ»)" };
+      /* a page in a minimized window or a background tab draws nothing, and the browser's mouse event then waits for a frame forever: skip it there (the plain click already ran) */
+      { const tb = await ext.tabs.get(tabId).catch(() => null), wn = tb && (await ext.windows.get(tb.windowId).catch(() => null)); if (!tb?.active || wn?.state === "minimized") return { ok: false, why: "the tab is hidden — no real click" }; }
       const tgt = { tabId }, z = (await ext.tabs.getZoom(tabId).catch(() => 1)) || 1; x *= z; y *= z;          // the page may be zoomed out (the small work window): the browser clicks in screen units, not the page's
       try {
         await ext.debugger.attach(tgt, "1.3");
         try {
           const ev = (type, extra = {}) => ext.debugger.sendCommand(tgt, "Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1, ...extra });
-          await ev("mouseMoved", { button: "none", clickCount: 0 }); await HA.sleep(120); await ev("mousePressed"); await HA.sleep(90); await ev("mouseReleased");
+          await limit((async () => { await ev("mouseMoved", { button: "none", clickCount: 0 }); await HA.sleep(120); await ev("mousePressed"); await HA.sleep(90); await ev("mouseReleased"); })(), 5000, "النقرة الحقيقية");          // never hang the form on one click
         } finally { try { await ext.debugger.detach(tgt); } catch { /* */ } }
         return { ok: true };
       } catch (e) { return { ok: false, why: String(e.message || e).slice(0, 120) }; }

@@ -473,4 +473,36 @@ assert.equal(JSON.parse(await readFile(new URL('data/recruiters.json', src), 'ut
   const ap = await readFile(new URL('app/app.js', src), 'utf8');
   t('auto-backup opt-in, no keys', () => { assert.match(ap, /st\.autoBackup !== true \|\| Date\.now\(\) - \(st\.autoBackupAt \|\| 0\) < 2 \* 864e5\) return; const env = await HA\.backup\.collect\(\{ includeKeys: false \}\)/); assert.match(ap, /id: "autoBackupOn"/); });
 }
+// a real (debugger) click never hangs the form: skipped in a hidden / minimized tab, capped on both sides
+{
+  const mn = await readFile(new URL('background/main.js', src), 'utf8'), ap = await readFile(new URL('lib/apply.js', src), 'utf8');
+  t('trusted click cannot hang', () => {
+    assert.match(mn, /if \(!tb\?\.active \|\| wn\?\.state === "minimized"\) return \{ ok: false/);
+    assert.match(mn, /await ev\("mouseReleased"\); \}\)\(\), 5000, "النقرة الحقيقية"\)/);
+    assert.match(ap, /type: "apply:trustedClick"[^\n]*HA\.sleep\(8000\)/);
+  });
+}
+// Jadarat draws slowly: its in-tab sign-in check waits longer before saying «could not tell»
+{
+  const mn = await readFile(new URL('background/main.js', src), 'utf8');
+  t('jadarat probe waits longer', () => assert.match(mn, /probeTab\(tid, pl === "jadarat" \? 16 : 8\)/));
+}
+// Bayt: the «leave Bayt» page follows «Skip CV download and apply» (never downloads), and the BaytGPT search box is never the form or its submit
+{
+  const ap = await readFile(new URL('lib/apply.js', src), 'utf8');
+  t('bayt leave page + BaytGPT box', () => {
+    assert.match(ap, /\\\/job\\\/apply\\\/external\\\/\\d\+\/\.test\(location\.pathname\)/);
+    assert.match(ap, /links\.find\(\(x\) => \/skip\/i\.test\(T\(x\)\)\) \|\| links\.find\(\(x\) => !\/download\/i\.test\(T\(x\)\)\)/);
+    assert.match(ap, /COOKIE = \/cookie[^/]*baytgpt\|filter jobs with\/i/);
+    assert.match(ap, /LBL\(e\)\.trim\(\) && !\/search\|filter\|baytgpt/);
+  });
+}
+// a minimized window draws no frames: the agent never waits on them forever, and takes no picture there
+{
+  const ca = await readFile(new URL('content/agent.js', src), 'utf8'), ba = await readFile(new URL('background/agent.js', src), 'utf8');
+  t('agent never waits on frames forever', () => {
+    assert.match(ca, /requestAnimationFrame\(\(\) => requestAnimationFrame\(r\)\); setTimeout\(r, 400\);/);
+    assert.match(ba, /\?\.state === "minimized"\) return null;/);
+  });
+}
 console.log(`${n} passed`);
