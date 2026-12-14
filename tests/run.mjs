@@ -213,27 +213,38 @@ assert.equal(JSON.parse(await readFile(new URL('data/recruiters.json', src), 'ut
   t('floating panel loads after ui.js', () => assert.ok(ix.indexOf('float.js') > ix.indexOf('ui.js')));
   t('floating panel: hidden where unsupported, has hide + stop', () => { assert.match(fl, /if \(!ok\(\)\) return null;/); assert.match(fl, /"إخفاء"/); assert.match(fl, /\["auto:stop", "apply:stop", "search:stop"\]/); });
 }
-// the debug bridge reloads the extension only for a NEWER version on disk, and never while something runs
+// while the debug bridge runs, the extension reloads itself only when ITS OWN folder holds a newer version, never while something runs
 {
   const cmp = (a, b) => { const p = (s) => String(s).split('.').map(Number); const x = p(a), y = p(b); for (let i = 0; i < 4; i++) { const d = (x[i] || 0) - (y[i] || 0); if (d) return d > 0 ? 1 : -1; } return 0; };
-  const saved = { fetch: globalThis.fetch, update: HA.update, getManifest: chrome.runtime.getManifest, get: chrome.storage.local.get };
-  let reloads = 0, store = {};
-  globalThis.fetch = async () => ({ status: 204 });
+  const saved = { fetch: globalThis.fetch, update: HA.update, getManifest: chrome.runtime.getManifest, get: chrome.storage.local.get, now: Date.now };
+  let reloads = 0, looks = 0, store = {}, disk = '1.0.93', clock = 1e12;
+  Date.now = () => clock;
+  globalThis.fetch = async (u) => (String(u) === 'manifest.json' ? (looks++, { json: async () => ({ version: disk }) }) : { status: 204 });
   HA.update = { compareVersions: cmp };
   chrome.runtime.getManifest = () => ({ version: '1.0.93' });
   chrome.runtime.reload = () => { reloads++; };
   chrome.storage.local.get = async (k) => ({ [k]: store[k] });
   const settle = () => new Promise((r) => setTimeout(r, 700));
-  await HA.devlog.reloadIfNewer('1.0.93'); await HA.devlog.reloadIfNewer('1.0.92'); await HA.devlog.reloadIfNewer(null); await settle();
-  t('bridge reload: same, older or no version → no reload', () => assert.equal(reloads, 0));
+  const look = async (repo, folder) => { disk = folder; clock += 61e3; await HA.devlog.reloadIfNewer(repo); };
+  await look('1.0.93', '1.0.93'); await look(null, '1.0.92'); await look('1.0.94', '1.0.93'); await settle();
+  t('bridge reload: folder same / older, or only the repo newer (another folder loaded) → no reload', () => assert.equal(reloads, 0));
+  await HA.devlog.reloadIfNewer('1.0.94');
+  t('bridge reload: looks at the folder at most once a minute', () => assert.equal(looks, 3));
   store = { applyState: { running: true } };
-  await HA.devlog.reloadIfNewer('1.0.94'); await settle();
+  await look('1.0.94', '1.0.94'); await settle();
   t('bridge reload: never during an apply run', () => assert.equal(reloads, 0));
   store = {};
-  await HA.devlog.reloadIfNewer('1.0.94'); await HA.devlog.reloadIfNewer('1.0.95'); await settle();
-  t('bridge reload: a newer version on disk reloads once', () => assert.equal(reloads, 1));
+  await look('1.0.94', '1.0.94'); await look('1.0.95', '1.0.95'); await settle();
+  t('bridge reload: a newer version in the extension folder reloads once', () => assert.equal(reloads, 1));
   const bridgeJs = await readFile(new URL('../tools/debug-bridge.mjs', import.meta.url), 'utf8');
   t('bridge answers with the version in src/manifest.json', () => assert.match(bridgeJs, /res\.end\(JSON\.stringify\(\{ version \}\)\)/));
-  globalThis.fetch = saved.fetch; HA.update = saved.update; chrome.runtime.getManifest = saved.getManifest; chrome.storage.local.get = saved.get; delete chrome.runtime.reload;
+  globalThis.fetch = saved.fetch; HA.update = saved.update; chrome.runtime.getManifest = saved.getManifest; chrome.storage.local.get = saved.get; Date.now = saved.now; delete chrome.runtime.reload;
+}
+// the in-app updater writes every top folder of the extension: one left out (debug/) made the diagnostics page vanish after an update
+{
+  const upd = await readFile(new URL('lib/update.js', src), 'utf8');
+  const managed = JSON.parse(upd.match(/const MANAGED = (\[[^\]]*\])/)[1]);
+  const tops = (await readdir(src, { withFileTypes: true })).filter((d) => d.isDirectory()).map((d) => d.name).sort();
+  t('updater MANAGED folders = every folder of src/', () => assert.deepEqual([...managed].sort(), tops));
 }
 console.log(`${n} passed`);
