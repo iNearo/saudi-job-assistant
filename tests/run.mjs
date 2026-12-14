@@ -213,4 +213,27 @@ assert.equal(JSON.parse(await readFile(new URL('data/recruiters.json', src), 'ut
   t('floating panel loads after ui.js', () => assert.ok(ix.indexOf('float.js') > ix.indexOf('ui.js')));
   t('floating panel: hidden where unsupported, has hide + stop', () => { assert.match(fl, /if \(!ok\(\)\) return null;/); assert.match(fl, /"إخفاء"/); assert.match(fl, /\["auto:stop", "apply:stop", "search:stop"\]/); });
 }
+// the debug bridge reloads the extension only for a NEWER version on disk, and never while something runs
+{
+  const cmp = (a, b) => { const p = (s) => String(s).split('.').map(Number); const x = p(a), y = p(b); for (let i = 0; i < 4; i++) { const d = (x[i] || 0) - (y[i] || 0); if (d) return d > 0 ? 1 : -1; } return 0; };
+  const saved = { fetch: globalThis.fetch, update: HA.update, getManifest: chrome.runtime.getManifest, get: chrome.storage.local.get };
+  let reloads = 0, store = {};
+  globalThis.fetch = async () => ({ status: 204 });
+  HA.update = { compareVersions: cmp };
+  chrome.runtime.getManifest = () => ({ version: '1.0.93' });
+  chrome.runtime.reload = () => { reloads++; };
+  chrome.storage.local.get = async (k) => ({ [k]: store[k] });
+  const settle = () => new Promise((r) => setTimeout(r, 700));
+  await HA.devlog.reloadIfNewer('1.0.93'); await HA.devlog.reloadIfNewer('1.0.92'); await HA.devlog.reloadIfNewer(null); await settle();
+  t('bridge reload: same, older or no version → no reload', () => assert.equal(reloads, 0));
+  store = { applyState: { running: true } };
+  await HA.devlog.reloadIfNewer('1.0.94'); await settle();
+  t('bridge reload: never during an apply run', () => assert.equal(reloads, 0));
+  store = {};
+  await HA.devlog.reloadIfNewer('1.0.94'); await HA.devlog.reloadIfNewer('1.0.95'); await settle();
+  t('bridge reload: a newer version on disk reloads once', () => assert.equal(reloads, 1));
+  const bridgeJs = await readFile(new URL('../tools/debug-bridge.mjs', import.meta.url), 'utf8');
+  t('bridge answers with the version in src/manifest.json', () => assert.match(bridgeJs, /res\.end\(JSON\.stringify\(\{ version \}\)\)/));
+  globalThis.fetch = saved.fetch; HA.update = saved.update; chrome.runtime.getManifest = saved.getManifest; chrome.storage.local.get = saved.get; delete chrome.runtime.reload;
+}
 console.log(`${n} passed`);
