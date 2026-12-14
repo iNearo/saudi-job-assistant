@@ -166,26 +166,37 @@
      A page left for the person to finish (keepOpen) stays theirs: that window stops being the work window and the next job gets a new one. */
   let WORK = null, workIdle = null;          // { winId, tabId, free, prev }
   ext.windows?.onRemoved?.addListener((id) => { if (WORK?.winId === id) { clearTimeout(workIdle); WORK = null; } });
-  /* its place and size: small, in the screen's corner the first time — then wherever the person drags / resizes it, remembered (workWinBounds) */
-  const WB = "workWinBounds";
-  const keepBounds = (w) => { if (w?.width && (!w.state || w.state === "normal")) HA.store.set(WB, { width: w.width, height: w.height, left: w.left, top: w.top }).catch(() => {}); };
-  ext.windows?.onBoundsChanged?.addListener((w) => { if (WORK?.winId === w.id) keepBounds(w); });          // Chromium; Firefox: read when it closes
+  /* its place and size: small, always in the bottom-right corner (the same frame as the pop-ups, background/popups.js) */
   async function workBounds() {
-    const saved = await HA.store.get(WB, null); if (saved?.width) return saved;
-    let b = null; try { b = await ext.windows.getLastFocused(); } catch { /* */ }
-    const bw = b?.width || 1280, bh = b?.height || 800, bl = b?.left ?? 0, bt = b?.top ?? 0, w = Math.min(560, bw - 40), h = Math.min(720, bh - 40);
+    let b = null; try { b = await ext.windows.getLastFocused({ windowTypes: ["normal"] }); } catch { /* */ }          // the person's browser window (never a pop-up): its bottom-right corner
+    const bw = b?.width || 1280, bh = b?.height || 800, bl = b?.left ?? 0, bt = b?.top ?? 0, w = Math.min(560, bw - 40), h = Math.min(720, bh - 40);          // a small corner window — the page inside is zoomed out (workZoom) so sites still show their desktop layout
     return { width: w, height: h, left: Math.max(0, bl + bw - w - 16), top: Math.max(0, bt + bh - h - 16) };
   }
+  /* a small window would make sites switch to their PHONE layout (other buttons, other pop-ups — the rules here are written for the desktop one).
+     So the page inside is zoomed out until it is ~1200 CSS px wide: desktop layout in a small window. Only this tab (per-tab), set again after each navigation. */
+  const DESK = 1200;
+  async function workZoom(tabId) {
+    try {
+      const t = await ext.tabs.get(tabId), w = await ext.windows.get(t.windowId); const z = Math.max(0.4, Math.min(1, Math.round(((w.width || DESK) - 20) / DESK * 100) / 100));
+      await ext.tabs.setZoomSettings?.(tabId, { mode: "automatic", scope: "per-tab" }).catch(() => {});
+      if (Math.abs(((await ext.tabs.getZoom(tabId).catch(() => 1)) || 1) - z) > 0.01) await ext.tabs.setZoom(tabId, z);
+    } catch { /* closed / no zoom API */ }
+  }
+  ext.tabs?.onUpdated?.addListener((id, ch) => { if (WORK?.tabId === id && ch.status === "loading") workZoom(id); });
+  ext.windows?.onBoundsChanged?.addListener((w) => { if (WORK?.winId === w.id) workZoom(WORK.tabId); });
   async function createWork(url) {          // saved place first; a place now off-screen (another monitor) falls back to the size alone, then the browser's default
     const b = await workBounds(), base = { url, type: "popup", focused: true };
     for (const t of [b, { width: b.width, height: b.height }, {}]) { try { return await ext.windows.create({ ...base, ...t }); } catch { /* next */ } }
     return null;
   }
+  /* while the person signs in, the idle work window (empty, between jobs) goes down to the taskbar: one window on screen, not two */
+  const workDown = () => { if (WORK?.free) ext.windows.update(WORK.winId, { state: "minimized" }).catch(() => {}); };
   async function workReuse(url) {
     if (!WORK?.free) return null;
     const cur = await ext.tabs.get(WORK.tabId).catch(() => null);
     if (!cur || cur.windowId !== WORK.winId) { WORK = null; return null; }
     clearTimeout(workIdle); WORK.free = false;
+    await ext.windows.update(WORK.winId, { state: "normal" }).catch(() => {});          // back from the taskbar (it went down while a sign-in pop-up waited)
     const wait = loadDone(cur.id); await ext.tabs.update(cur.id, { url }).catch(() => {}); await wait;
     return (await ext.tabs.get(cur.id).catch(() => null)) || cur;
   }
@@ -199,7 +210,7 @@
       if (tab) { win = { id: WORK.winId, work: true }; if (kind === "search") PERF.reused++; }
       else {
         try { win = await createWork(url); tab = win?.tabs?.[0] || null; if (win && kind === "search") PERF.wins++; } catch { win = null; tab = null; }
-        if (win && tab) { win.work = true; WORK = { winId: win.id, tabId: tab.id, free: false, prev }; }
+        if (win && tab) { win.work = true; WORK = { winId: win.id, tabId: tab.id, free: false, prev }; workZoom(tab.id); }
       }
     }
     if (!tab) tab = await ext.tabs.create({ url, active });
@@ -213,7 +224,7 @@
       clearTimeout(workIdle);
       workIdle = setTimeout(async () => {
         if (!WORK?.free) return;
-        const w = WORK; WORK = null; keepBounds(await ext.windows.get(w.winId).catch(() => null)); await ext.windows.remove(w.winId).catch(() => {});
+        const w = WORK; WORK = null; await ext.windows.remove(w.winId).catch(() => {});
         if (w.prev?.id) { ext.tabs.update(w.prev.id, { active: true }).catch(() => {}); if (w.prev.windowId != null) ext.windows?.update?.(w.prev.windowId, { focused: true }).catch(() => {}); }
       }, 20000);
       return;
@@ -643,7 +654,7 @@
     if (!queue.length) throw new Error("التقديم معطّل للمنصات اللي اخترت منها الوظائف — فعّله من اللوحة اليمنى.");
     const cap = (await HA.applySettings()).dailyCap;
     if (applying && (await HA.store.get("applyState", null))?.running) throw new Error("فيه تقديم شغّال الحين — أوقفه أولاً أو انتظر ينتهي.");
-    await HA.store.set("applyState", { running: true, devRun: test, queue, idx: 0, warns, dryRun: !!dryRun, assist: !!assist, tailor: !!tailor, agentFirst: !!agentFirst, tabId: tabId || null, results: {}, blocked: [], waits: {}, lanes: {}, startedAt: Date.now(), msg: gateSkipped ? `نبدأ… (استبعدنا ${gateSkipped} لأنها ما تطابق هدفك/مكانك)` : "نبدأ…", cap, gateSkipped });
+    await HA.store.set("applyState", { running: true, startedAt: Date.now(), devRun: test, queue, idx: 0, warns, dryRun: !!dryRun, assist: !!assist, tailor: !!tailor, agentFirst: !!agentFirst, tabId: tabId || null, results: {}, blocked: [], waits: {}, lanes: {}, startedAt: Date.now(), msg: gateSkipped ? `نبدأ… (استبعدنا ${gateSkipped} لأنها ما تطابق هدفك/مكانك)` : "نبدأ…", cap, gateSkipped });
     HA.devlog.auto("info", `apply run started: ${queue.length} jobs${dryRun ? " (Dry-Run: stops before every final submit)" : " (LIVE: real submissions)"}`, { sees: { queue: queue.slice(0, 40).map((id) => `${jobs[id]?.title || id} — ${jobs[id]?.source || ""}`), skippedByGate: gateSkipped, warnings: Object.keys(warns).length } });
     if (!dryRun) HA.devlog.safety("warn", "Dry-Run is OFF — this run submits applications for real", {});
     if (test) HA.devlog.test(`test run of ${queue.length} jobs: daily / hourly limits and the pause between jobs are not applied; every job stops before its final submit`);
@@ -695,7 +706,9 @@
       try {
         await HA.agent.start({ url: job.url, jobId: id });
         let run = null;
-        for (let t = 0; t < 240; t++) { await HA.sleep(2000); run = (await HA.agent.handlers["agent:state"]()).run; if (!run || run.stage === "done" || !(await HA.store.get("applyState", null))?.running) break; }
+        /* up to 8 min, but a test never waits for the person (an agent question) and never sits still: no new step for 2 min → it ends here */
+        let lastStep = -1, still = 0;
+        for (let t = 0; t < 240; t++) { await HA.sleep(2000); run = (await HA.agent.handlers["agent:state"]()).run; if (!run || run.stage === "done" || !(await HA.store.get("applyState", null))?.running) break; if (run.waiting) { HA.devlog.test("the agent asks the person — a test does not wait; the attempt ends here", job); break; } if (run.step !== lastStep) { lastStep = run.step; still = 0; } else if (++still >= 60) { HA.devlog.test("the agent made no step for 2 min — the attempt ends here", job); break; } }
         if (run?.tabId) await devShot(id, run.tabId);
         if (run && run.stage !== "done") await HA.agent.stop("انتهت مهلة المحاولة الثانية");
         const s = run?.result?.status;
@@ -736,6 +749,7 @@
       const [jobs, prefs] = [await HA.store.get("jobs", {}), await HA.applySettings()], job = jobs[id];
       if (!job) { await HA.store.patch("applyState", (s) => ({ ...s, idx: (s.idx || 0) + 1, results: { ...s.results, [id]: "failed" } }), {}); continue; }
       /* caps are shared by all lanes: look at what was sent today + what is being sent right now */
+      if (capped.has(job.source) && job.source === "linkedin") { await HA.store.patch("applyState", (x) => ({ ...x, idx: (x.idx || 0) + 1, results: { ...x.results, [id]: "cap" } }), {}); continue; }      // LinkedIn said «daily Easy Apply limit»: its other jobs wait for tomorrow
       let counted = false; const capKey = lane === "email" ? "gmail" : LISTING.includes(job.source) && lane !== "other" ? lane : (job.source || lane);   // an ad that leads to Bayt counts against Bayt
       if (!st.dryRun) {
         for (;;) {
@@ -769,6 +783,7 @@
         try { res = await applyOne(job, st); } finally { clearTimeout(wd); }
         res.ms = Date.now() - t0;
       } catch (e) { res = { status: "failed", reason: String(e.message || e).slice(0, 120), trace: [] }; }
+      if (res?.reason === "daily_limit") { capped.add(job.source); await HA.store.patch("applyState", (x) => ({ ...x, capped: [...new Set([...(x.capped || []), job.source])] }), {}); }
       try { if (!st?.devRun) /* a diagnostics run writes nothing to «طلباتي» */ await recordApply(job, res, st?.dryRun, capKey); } finally { if (counted) { inflight = Math.max(0, inflight - 1); laneInf[capKey] = Math.max(0, (laneInf[capKey] || 0) - 1); } }
       const cur = await HA.store.get("applyState");
       if (!cur?.running) return "stopped";
@@ -797,6 +812,8 @@
       const a = await autoCfg(), order = HA.plan.ORDER_ON(a), rank = (l) => { const k = l === "email" ? "email" : ["linkedin", "jadarat", "bayt"].includes(l) ? l : "others"; const i = order.indexOf(k); return i < 0 ? 99 : i; };
       for (const l of Object.keys(lanes)) if (rank(l) >= 99) delete lanes[l];        // a channel the person un-ticked in «ترتيب التقديم» does not run
       HA.devlog.auto("scan", `lanes chosen (${(a.flow || "queue") === "queue" ? "one after the other" : "all at once"})`, { sees: Object.fromEntries(Object.entries(lanes).sort((x, y) => rank(x[0]) - rank(y[0])).map(([l, ids]) => [laneName(l), ids.length])) });
+      /* sign-in check for EVERY chosen site right at the start (all at once, not waiting for each lane): a site the person is signed out of gets its sign-in page opened now, so they sign in while the first lanes run */
+      if (!st0.isolated) for (const pl of Object.keys(lanes).filter((l) => LOGIN_URL[l])) preLogin(pl, jobs[lanes[pl][0]]).catch(() => {});
       let why;
       if ((a.flow || "queue") === "queue") { why = []; for (const [lane, ids] of Object.entries(lanes).sort((x, y) => rank(x[0]) - rank(y[0]))) { const w = await runLane(lane, ids); why.push(w); if (w === "stopped") break; } }
       else why = await Promise.all(Object.entries(lanes).map(([lane, ids]) => runLane(lane, ids)));
@@ -881,7 +898,7 @@
   }
   /* the sign-in itself is the person's: open the login page and notice by ourselves once they're in */
   async function startLoginWatch(pl) {
-    await HA.popups.enqueue({ kind: "login", key: "login:" + pl, url: LOGIN_URL[pl] || PROBE_URL[pl], w: 900, h: 860, data: { platform: pl } });
+    workDown(); await HA.popups.enqueue({ kind: "login", key: "login:" + pl, url: LOGIN_URL[pl] || PROBE_URL[pl], w: 900, h: 860, data: { platform: pl } });
     return { queued: true };
   }
   HA.popups.handlers.login = {
@@ -909,6 +926,16 @@
     const first = Object.entries(waits)[0];
     return { ...x, waits, waiting: first ? { platform: first[0], ...first[1] } : null, ...(w && msg ? { lanes: { ...(x.lanes || {}), [pl]: msg } } : {}) };
   }, {});
+  async function preLogin(pl, job) {
+    if (loginOk[pl] && Date.now() - loginOk[pl] < 15 * 60e3) return;
+    let r = null; try { r = await probe(PROBE_URL[pl] || job?.url, pl); } catch { return; }
+    if (!r?.ready) return;                                                     // could not tell: the lane's own check decides later
+    if (r.loggedIn) { loginOk[pl] = Date.now(); await setAccount(pl, { loggedIn: true, why: "" }); return; }
+    await setAccount(pl, { loggedIn: false, why: "" });
+    HA.devlog?.auto("warn", `login check at the start: ${PNAME[pl] || pl} — signed OUT → its sign-in page opened now`);
+    workDown(); await HA.popups.enqueue({ kind: "login", key: "login:" + pl, url: LOGIN_URL[pl], w: 900, h: 860, data: { platform: pl } });
+    note("ha-login-" + pl, `سجّل دخولك في ${PNAME[pl]}`, `فتحنا لك صفحة الدخول في ${PNAME[pl]} من البداية — سجّل دخولك بنفسك وكمّل، والتقديم شغّال في المواقع الثانية.`);
+  }
   async function ensureLogin(job) {
     const pl = job.source;
     if (loginOk[pl] && Date.now() - loginOk[pl] < 15 * 60e3) return true;
@@ -918,11 +945,13 @@
       if (!cur?.running) { if (opened) HA.popups.closeByKey("login:" + pl); return false; }
       if ((cur.force || []).includes(pl)) { loginOk[pl] = Date.now(); if (opened) HA.popups.closeByKey("login:" + pl); await setWait(pl, null); return true; }
       if ((cur.skip || []).includes(pl)) { if (opened) HA.popups.closeByKey("login:" + pl); await setWait(pl, null); return false; }
-      let r = null; try { r = await probe(job.url, pl); } catch { /* retry */ }
+      /* LinkedIn: a job page is public and its code always mentions «sign-in» / «authwall», even for a member — only a members-only page (/feed) tells */
+      let r = null; try { r = await probe(pl === "linkedin" ? PROBE_URL.linkedin : job.url, pl); } catch { /* retry */ }
       if (r?.ready && r.loggedIn) { loginOk[pl] = Date.now(); await setAccount(pl, { loggedIn: true, why: "" }); if (opened) HA.popups.closeByKey("login:" + pl); await setWait(pl, null); return true; }
       if (!opened && (r?.ready || waited >= 14)) {
         await setAccount(pl, { loggedIn: r?.ready ? false : null, why: r?.ready ? "" : "ما قدرنا نتأكد" });
-        await HA.popups.enqueue({ kind: "login", key: "login:" + pl, url: LOGIN_URL[pl] || job.url, w: 900, h: 860, data: { platform: pl } }); opened = true;
+        { let host = ""; try { host = new URL(r?.url || "").hostname; } catch { /* */ } HA.devlog?.auto("warn", `login check: ${PNAME[pl] || pl} — ${r?.ready ? "the page says signed OUT" : "could not tell from the page"}${r?.wall ? " (a human check)" : ""}${host ? " at " + host : ""}${r?.silent ? " (background read)" : " (tab)"} → opened the sign-in window, the run waits up to 10 min`); }      // why the run stopped for a sign-in
+        workDown(); await HA.popups.enqueue({ kind: "login", key: "login:" + pl, url: LOGIN_URL[pl] || job.url, w: 900, h: 860, data: { platform: pl } }); opened = true;
         await setWait(pl, { since: Date.now() }, `بانتظار تسجيل دخولك في ${PNAME[pl]}`);
         note("ha-login-" + pl, `سجّل دخولك في ${PNAME[pl]}`, `التقديم واقف عند ${PNAME[pl]} لين تسجّل دخولك بنفسك (أو تنشئ حساب جديد وتكتب بياناتك) — ينفتح لك الموقع في نافذة، وبعدها يكمّل لحاله.`, true);
       }
@@ -988,7 +1017,7 @@
     const opened = await openTab(url, "apply", bt), t = opened.tab, taskId = HA.uid();
     EXT_TABS.add(t.id);
     await HA.store.patch("applyTasks", (m) => { m[taskId] = { taskId, id: job.id, tabId: t.id, job: { id: job.id, url, title: job.title, company: job.company, source: "external" }, dryRun: !!st.dryRun, hops: 0, startedAt: Date.now(), ext: true }; return m; }, {});
-    await waitComplete(t.id).catch(() => {}); await injectExt(t.id); await banner(t.id, bt);
+    await waitComplete(t.id).catch(() => {}); await injectExt(t.id); await banner(t.id, bt); ext.tabs.sendMessage(t.id, { type: "apply:kick" }).catch(() => {});
     let result = null;
     for (let i = 0; i < 200; i++) {
       await HA.sleep(1000);
@@ -1015,14 +1044,15 @@
   /* LinkedIn «Apply» (not Easy Apply) opens the company's page in a NEW tab through LinkedIn's /externalApply or /safety/go redirect.
      We read the real address from that tab (or from the job tab if it navigated itself), close the stray tab, and continue on the company's site in our own tab. */
   async function captureExternal(jobTabId, before, ms = 24000) {
-    const realOf = (u) => { try { const x = new URL(u); const h = x.hostname.replace(/^www\./, ""); if (/(^|\.)linkedin\.com$/.test(h)) { const p = x.searchParams.get("url"); return p && /(externalApply|safety\/go)/.test(x.pathname) ? p : ""; } return /^https?:$/.test(x.protocol) ? x.href : ""; } catch { return ""; } };
+    const realOf = (u) => { try { const x = new URL(u); const h = x.hostname.replace(/^www\./, ""); if (/(^|\.)linkedin\.com$/.test(h)) { const p = x.searchParams.get("url"); return p && /(externalApply|safety\/go)/.test(x.pathname) ? p : ""; } if (/(^|\.)bayt\.com$/.test(h)) return ""; return /^https?:$/.test(x.protocol) ? x.href : ""; } catch { return ""; } };
+    const jw = (await ext.tabs.get(jobTabId).catch(() => null))?.windowId;
     const t0 = Date.now();
     while (Date.now() - t0 < ms) {
       const all = await ext.tabs.query({}).catch(() => []);
       for (const x of all) {
         const u = x.pendingUrl || x.url || ""; if (!u) continue;
         if (x.id === jobTabId) { const r = realOf(u); if (r) return { url: r, stray: 0 }; continue; }
-        if (!before.has(x.id) && (x.openerTabId === jobTabId)) { const r = realOf(u); if (r) return { url: r, stray: x.id }; }
+        if (!before.has(x.id) && (x.openerTabId === jobTabId || (jw && x.windowId === jw))) { const r = realOf(u); if (r) return { url: r, stray: x.id }; }      // a new tab in the same work window counts too (sites that open it with «noopener» leave no opener)
       }
       await HA.sleep(600);
     }
@@ -1070,7 +1100,7 @@
     const t = tab || opened.tab;
     const taskId = HA.uid();
     await HA.store.patch("applyTasks", (m) => { m[taskId] = { taskId, id: job.id, tabId: t.id, job: { id: job.id, url: job.url, title: job.title, company: job.company, source: job.source }, dryRun: !!st.dryRun, hops: 0, startedAt: Date.now() }; return m; }, {});
-    if (tab) { BANNER.set(t.id, { text: bt, lines: BANNER.get(t.id)?.lines || [] }); await ext.tabs.update(t.id, { url: job.url }); } else { await waitComplete(t.id).catch(() => {}); await banner(t.id, bt); }
+    if (tab) { BANNER.set(t.id, { text: bt, lines: BANNER.get(t.id)?.lines || [] }); await ext.tabs.update(t.id, { url: job.url }); } else { await waitComplete(t.id).catch(() => {}); await banner(t.id, bt); ext.tabs.sendMessage(t.id, { type: "apply:kick" }).catch(() => {}); }      // a re-used work window has loaded the page BEFORE the task existed: its one poll found nothing — tell it now
     let result = null;
     for (let i = 0; i < 160; i++) {
       await HA.sleep(1000);
@@ -1081,7 +1111,7 @@
     }
     await HA.store.patch("applyTasks", (m) => { delete m[taskId]; return m; }, {});
     let via = "";
-    if (result && result.status === "needs_user" && result.reason === "external" && !result.url && job.source === "linkedin" && !st.tabId) {
+    if (result && result.status === "needs_user" && result.reason === "external" && !result.url && ["linkedin", "bayt"].includes(job.source) && !st.tabId) {
       const cap = await captureExternal(t.id, before);
       if (cap?.url) { result = { ...result, url: cap.url }; via = (() => { try { return new URL(cap.url).hostname; } catch { return ""; } })(); if (cap.stray) await ext.tabs.remove(cap.stray).catch(() => {}); }
     }
@@ -1238,7 +1268,7 @@
       if (!Object.values(await HA.store.get("applyTasks", {})).some((t) => t.tabId === tabId)) return { ok: false, why: "not an application tab" };
       let has = false; try { has = await ext.permissions.contains({ permissions: ["debugger"] }); } catch { /* */ }
       if (!has || !ext.debugger) return { ok: false, why: "إذن «debugger» غير مفعّل (يطلبه البرنامج عند «ابدأ»)" };
-      const tgt = { tabId };
+      const tgt = { tabId }, z = (await ext.tabs.getZoom(tabId).catch(() => 1)) || 1; x *= z; y *= z;          // the page may be zoomed out (the small work window): the browser clicks in screen units, not the page's
       try {
         await ext.debugger.attach(tgt, "1.3");
         try {
@@ -1274,6 +1304,27 @@
     "inbox:star": async ({ id }) => { await HA.store.patch("inbox", (all) => { if (all[id]) all[id].starred = !all[id].starred; return all; }, {}); return {}; },
     "inbox:grantStar": async () => { await HA.gmail.grantModify(); return { ok: true }; },
     "inbox:hasStar": async () => ({ ok: await HA.gmail.hasModify() }),
+    /* lib/apply.js → aiLook: one look at a whole form step; only fixes that fit the question's real options, never a sensitive / AI-trap question */
+    "ai:look": async ({ items, jobTitle }) => {
+      const PRIVATE_Q = /name|اسم|phone|mobile|جوال|e-?mail|بريد|address|عنوان|city|مدينة|university|جامعة/i;      // personal / per-profile facts are not kept as reusable answers
+      const ai = await HA.ai.cfg(); if (!HA.ai.usable(ai)) return { ok: false, why: "no_ai", fixes: [] };
+      if (((await HA.store.get("settings", {})).answers || {}).aiForms === false) return { ok: false, why: "off", fixes: [] };
+      const list = (items || []).filter((x) => x && x.q && !HA.SENSITIVE_Q.test(x.q) && !HA.guard?.isAiTrap(x.q)).slice(0, 40);
+      if (!list.length) return { ok: true, fixes: [] };
+      const [profile, cv, A] = [await HA.store.get("profile", {}), await HA.store.get("cv", null), await HA.getAnswers()];
+      const got = await HA.ai.lookStep({ items: list, profile, cvText: String(cv?.text || ""), answers: A, jobTitle });
+      if (!got) return { ok: false, why: "ai_failed", fixes: [] };
+      const byId = new Map(list.map((x) => [x.id, x])), fixes = [];
+      for (const f of got) {
+        const x = byId.get(f.id), v = String(f.value ?? "").trim().slice(0, 300);
+        if (!x || !v || /^unknown$/i.test(v) || HA.norm(v) === HA.norm(x.value) || x.value === "(filled)") continue;
+        if (x.options?.length && !x.options.some((o) => HA.norm(o) === HA.norm(v))) continue;
+        fixes.push({ id: x.id, value: v, why: String(f.why || "").slice(0, 80) });
+      }
+      const keep = fixes.map((f) => ({ q: byId.get(f.id).q, a: f.value, ev: f.why })).filter((o) => !PRIVATE_Q.test(o.q));
+      if (keep.length) await HA.store.patch("settings", (st) => { const an = st.answers || {}; const cur = an.autoCustom || []; for (const o of keep) { const old = cur.find((c) => HA.norm(c.k) === HA.norm(o.q)); if (old) Object.assign(old, { a: o.a, ev: o.ev, at: Date.now() }); else cur.push({ k: String(o.q).replace(/\s+/g, " ").slice(0, 160), a: o.a, ev: o.ev, at: Date.now() }); } st.answers = { ...an, autoCustom: cur.slice(-300) }; return st; }, {});
+      return { ok: true, fixes };
+    },
     "ai:test": async ({ cfg }) => HA.ai.diagnose(cfg),
     "ai:draftOutreach": async (m) => { const r = await HA.ai.draftOutreach({ ...m, profile: await HA.store.get("profile", {}), cvText: (await HA.store.get("cv", null))?.text }); if (!r) throw new Error("المساعد الذكي غير مفعّل أو ما رجع رد — فعّله وأضف المفتاح من الإعدادات."); return r; },
     "ai:reviewCv": async (m) => { const r = await HA.ai.reviewCv(m); if (!r) throw new Error("المساعد غير مفعّل أو ما رجع رد. تأكد من المفتاح في الإعدادات."); return r; },

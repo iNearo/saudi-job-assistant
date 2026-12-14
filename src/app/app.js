@@ -4,7 +4,7 @@
   const $main = document.getElementById("main"), $top = document.getElementById("top");
   const S = { profile: null, cv: null, goals: null, settings: {}, view: "jobs" };
   const STATUS_AR = { applied: "قدّمت", replied: "ردّوا", interview: "مقابلة", offer: "عرض", rejected: "رُفضت", needs_user: "تحتاج منك", dry_run: "تجربة (ما أُرسل)", failed: "ما تم", withdrawn: "سحبت" };
-  const REASON_AR = { final: "عبّينا الطلب في LinkedIn ووقفنا عند زر الإرسال — اضغطه بنفسك من الصفحة المفتوحة", selfheal: "الموقع رفض يثبّت قيمة حقل حتى بعد إعادة المحاولة (Self-Debug) — سلّمناه للوكيل الذكي، أو عبّه بنفسك", manual: "قلت إنك تقدّم على هذا الموقع بنفسك — افتح الرابط وكمّل (بياناتك وسيرتك جاهزة)", cancelled: "ألغيت التقديم من لوحة المراجعة قبل الإرسال — ما أُرسل شي", review_edit: "أوقفناه قبل الإرسال عشان تعدّل بنفسك — النافذة باقية مفتوحة، عدّل واضغط Submit", external_li: "تقديمها على موقع الشركة (مو Easy Apply) — التركيز الحين على Easy Apply، افتحها وقدّم بنفسك", cv_unverified: "ما أخذنا سيرة جاهزة من LinkedIn (ما نقدر نتأكد إنها تناسب ATS والوظيفة) — ارفع سيرتك من هنا أو اختر السيرة بنفسك.", ext_perm: "نحتاج إذن «كل المواقع» عشان نفتح مواقع الشركات بالسكربت — فعّله من الإعدادات ← التقديم على مواقع الشركات.", no_form: "ما لقينا نموذج تقديم في صفحة الشركة — افتحه وقدّم بنفسك.", requirements: "سيرتك ما تغطي متطلباً في الوظيفة (التفاصيل تحت). قدّم يدوياً لو تبي، أو أوقف «فحص السيرة» من الإعدادات.", login: "ما فيه جلسة دخول في الموقع — سجّل دخولك من المتصفح ثم أعد المحاولة.", captcha: "الموقع طلب اختبار تحقق (كابتشا) — أكمله بنفسك.", questions: "فيه أسئلة ما عندنا جواب لها — أجب عنها هنا ثم أعد المحاولة.", external: "التقديم عبر الرابط الرسمي للجهة (غالباً يحتاج حسابك أو نفاذ) — افتحه وأكمل هناك.", unconfirmed: "ما تأكدنا أن الطلب انرسل — افتح الوظيفة وتحقق.", no_apply_button: "ما لقينا زر التقديم في الصفحة.", no_button: "وقفنا في نموذج ما فهمنا خطوته.", validation: "الموقع طلب تصحيح بيانات.", no_modal: "ما فتح نموذج التقديم.", too_many_steps: "النموذج طويل أو متكرر.", no_profile: "بياناتك ناقصة.", closed: "الوظيفة مغلقة.", disabled: "التقديم معطّل لهذه المنصة من اللوحة اليمنى — فعّله وأعد المحاولة.", review: "المسودة جاهزة — راجعها وأرسلها من النافذة المنبثقة.", confirm: "مع تدخلك: الوكيل الذكي يجهّز الطلب ويوقف قبل «إرسال» عشان تراجعه — شغّل الوكيل، أو افتح الوظيفة وقدّم بنفسك.", agent: "الوكيل الذكي يقدّم عنك — إذا وقف على خطوة منك (تسجيل دخول أو رمز) يجيك إشعار.", gmail_draft: "حفظنا المسودة في Gmail — راجعها وأرسلها من هناك.", template: "قالب الرسالة فيه متغيّرات غير معروفة — صحّحه من الإعدادات." };
+  const REASON_AR = { final: "عبّينا الطلب في LinkedIn ووقفنا عند زر الإرسال — اضغطه بنفسك من الصفحة المفتوحة", selfheal: "الموقع رفض يثبّت قيمة حقل حتى بعد إعادة المحاولة (Self-Debug) — سلّمناه للوكيل الذكي، أو عبّه بنفسك", manual: "قلت إنك تقدّم على هذا الموقع بنفسك — افتح الرابط وكمّل (بياناتك وسيرتك جاهزة)", cancelled: "ألغيت التقديم من لوحة المراجعة قبل الإرسال — ما أُرسل شي", review_edit: "أوقفناه قبل الإرسال عشان تعدّل بنفسك — النافذة باقية مفتوحة، عدّل واضغط Submit", external_li: "تقديمها على موقع الشركة (مو Easy Apply) — التركيز الحين على Easy Apply، افتحها وقدّم بنفسك", cv_unverified: "ما أخذنا سيرة جاهزة من LinkedIn (ما نقدر نتأكد إنها تناسب ATS والوظيفة) — ارفع سيرتك من هنا أو اختر السيرة بنفسك.", ext_perm: "نحتاج إذن «كل المواقع» عشان نفتح مواقع الشركات بالسكربت — فعّله من الإعدادات ← التقديم على مواقع الشركات.", no_form: "ما لقينا نموذج تقديم في صفحة الشركة — افتحه وقدّم بنفسك.", requirements: "سيرتك ما تغطي متطلباً في الوظيفة (التفاصيل تحت). قدّم يدوياً لو تبي، أو أوقف «فحص السيرة» من الإعدادات.", login: "ما فيه جلسة دخول في الموقع — سجّل دخولك من المتصفح ثم أعد المحاولة.", captcha: "الموقع طلب اختبار تحقق (كابتشا) — أكمله بنفسك.", questions: "فيه أسئلة ما عندنا جواب لها — أجب عنها هنا ثم أعد المحاولة.", external: "التقديم عبر الرابط الرسمي للجهة (غالباً يحتاج حسابك أو نفاذ) — افتحه وأكمل هناك.", unconfirmed: "ما تأكدنا أن الطلب انرسل — افتح الوظيفة وتحقق.", no_apply_button: "ما لقينا زر التقديم في الصفحة.", daily_limit: "لنكدن وقّف التقديم السهل لليوم (حدّه اليومي) — نكمّل بكرة", no_button: "وقفنا في نموذج ما فهمنا خطوته.", validation: "الموقع طلب تصحيح بيانات.", no_modal: "ما فتح نموذج التقديم.", too_many_steps: "النموذج طويل أو متكرر.", no_profile: "بياناتك ناقصة.", closed: "الوظيفة مغلقة.", disabled: "التقديم معطّل لهذه المنصة من اللوحة اليمنى — فعّله وأعد المحاولة.", review: "المسودة جاهزة — راجعها وأرسلها من النافذة المنبثقة.", confirm: "مع تدخلك: الوكيل الذكي يجهّز الطلب ويوقف قبل «إرسال» عشان تراجعه — شغّل الوكيل، أو افتح الوظيفة وقدّم بنفسك.", agent: "الوكيل الذكي يقدّم عنك — إذا وقف على خطوة منك (تسجيل دخول أو رمز) يجيك إشعار.", gmail_draft: "حفظنا المسودة في Gmail — راجعها وأرسلها من هناك.", template: "قالب الرسالة فيه متغيّرات غير معروفة — صحّحه من الإعدادات." };
   const STATUS_CLS = { applied: "", replied: "gray", interview: "good", offer: "good", rejected: "weak", needs_user: "maybe", dry_run: "gray", failed: "weak", withdrawn: "gray" };
   const PNAME = HA.PNAME;
   const MODES = [["onsite", "حضوري"], ["hybrid", "هجين"], ["remote", "عن بعد"]];
@@ -225,9 +225,10 @@
   async function eduDocText() {
     const d = (await HA.store.get("docs", [])).filter((x) => ["grad", "transcript"].includes(x.kind) && !x.noFile).sort((a, b) => (b.at || 0) - (a.at || 0))[0];
     if (!d) return { text: "", why: "none" };
-    if (d.type !== "application/pdf") return { text: "", why: "image", name: d.title || d.name };
-    try { const b64 = await HA.store.get("docb:" + d.id, ""); const text = await HA._cv.pdfText(HA.fromB64(b64).buffer); return { text, why: text.trim().length > 40 ? "" : "scan", name: d.title || d.name }; }
-    catch { return { text: "", why: "scan", name: d.title || d.name }; }
+    const base = { name: d.title || d.name, id: d.id, type: d.type };
+    if (d.type !== "application/pdf") return { ...base, text: "", why: "image" };
+    try { const b64 = await HA.store.get("docb:" + d.id, ""); const text = await HA._cv.pdfText(HA.fromB64(b64).buffer); return { ...base, text, why: text.trim().length > 40 ? "" : "scan" }; }
+    catch { return { ...base, text: "", why: "scan" }; }
   }
   function eduMore() {
     const p = S.profile || (S.profile = {}), inputs = {};
@@ -240,15 +241,34 @@
       await HA.store.set("profile", S.profile);
     };
     const read = async (quiet) => {
-      const doc = await eduDocText(), sg = HA.eduparse.suggest({ cvText: S.cv?.text || "", docText: doc.text });
+      const doc = await eduDocText(), scan = doc.why === "image" || doc.why === "scan";
+      /* with the AI agent on, the CV and the document (the file itself: a scan or a PDF with text) are UNDERSTOOD, not just searched for words.
+         Once per CV + document: the answer is kept («profileAi») and read again only when one of them changes. Without the AI: the rules (lib/eduparse.js). */
+      const cvText = S.cv?.text || "", key = `${doc.id || "-"}:${S.cv?.at || 0}:${cvText.length}`, kept = await HA.store.get("profileAi", null);
+      let aiDoc = kept?.key === key ? kept.out : null, aiFail = "", aiOff = false;
+      if (!aiDoc && (doc.id || cvText.trim())) {
+        const cfg = await HA.ai.cfg();
+        if (!HA.ai.usable(cfg)) aiOff = true;
+        else if (eduMore.busy !== key) {
+          eduMore.busy = key;
+          box.replaceChildren(h("div", { class: "hint", id: "eduAiBusy", style: "margin:8px 0" }, `📄 نقرأ ${doc.id ? "سيرتك ووثيقتك" : "سيرتك"} ونفهمها بالذكاء الاصطناعي… (ثواني)`));
+          try { aiDoc = await HA.ai.readProfile({ cvText, file: doc.id ? { type: doc.type, b64: await HA.store.get("docb:" + doc.id, "") } : null }); } catch { aiDoc = null; } finally { eduMore.busy = null; }
+          if (aiDoc) await HA.store.set("profileAi", { key, out: aiDoc, at: Date.now() });
+          else aiFail = HA.ai.lastError() || "ما رجع رد";
+        } else return;
+      }
+      const sg0 = HA.eduparse.suggest({ cvText: S.cv?.text || "", docText: doc.text });
+      const sg = aiDoc ? { ...sg0, ...Object.fromEntries(Object.entries(aiDoc).filter(([, v]) => v)) } : sg0;
       const rows = Object.entries(EDU_NAMES).filter(([k]) => sg[k] && HA.norm(String(sg[k])) !== HA.norm(String(S.profile[k] || "")));
       const lvl = (v) => (HA.EDU.find((e) => e.id === v) || {}).ar || v;
-      const note = doc.why === "image" || doc.why === "scan" ? h("div", { class: "hint" }, `«${doc.name}» صورة أو ملف ممسوح ما فيه نص نقدر نقراه — اكتب بياناته بيدك فوق، أو ارفعه PDF فيه نص.`)
+      const note = scan && aiDoc ? null
+        : aiFail ? h("div", { class: "hint err" }, `ما قدرنا نفهم ${scan ? `«${doc.name}»` : "سيرتك ووثيقتك"} بالذكاء الاصطناعي (${aiFail})${scan ? ". اكتب بياناته بيدك فوق." : " — هذي اقتراحات من القراءة العادية."}`)
+        : scan ? h("div", { class: "hint" }, `«${doc.name}» صورة أو ملف ممسوح ما فيه نص نقدر نقراه${aiOff ? " — فعّل «وكيل الذكاء الاصطناعي» من الإعدادات ونقراها لك، أو اكتب بياناته بيدك فوق." : " — اكتب بياناته بيدك فوق."}`)
         : doc.why === "none" ? h("div", { class: "hint" }, "ما رفعت «وثيقة تخرج» بعد — ارفعها تحت (PDF) ونقرا منها التخصص والجامعة وسنة التخرج.") : null;
       const titles = HA.plan.suggestTitles(sg.eduMajor || S.profile.eduMajor, S.cv?.text || ""), has = new Set((S.goals.titles || []).map((t) => (typeof t === "string" ? t : t.en || t.ar || "").toLowerCase()));
       const fresh = titles.filter((t) => !has.has(t.en));
       box.replaceChildren(
-        rows.length ? h("div", { class: "card", style: "margin:10px 0;padding:12px" }, h("b", {}, `لقينا في ${doc.text ? "وثيقتك وسيرتك" : "سيرتك"}:`),
+        rows.length ? h("div", { class: "card", style: "margin:10px 0;padding:12px" }, h("b", {}, aiDoc ? `فهمنا من ${doc.id ? "سيرتك ووثيقتك" : "سيرتك"} (بالذكاء الاصطناعي):` : `لقينا في ${doc.text ? "وثيقتك وسيرتك" : "سيرتك"}:`),
           h("ul", { class: "dv-res" }, rows.map(([k, l]) => h("li", {}, h("span", {}, `${l}: `), h("b", {}, k === "eduLevel" ? lvl(sg[k]) : sg[k]), " ",
             h("button", { type: "button", class: "btn sm", onclick: async (e) => { await setField(k, sg[k]); e.target.closest("li").remove(); UI.toast("تم الحفظ"); } }, "استخدم")))),
           h("div", { class: "row", style: "margin-top:6px" }, h("button", { type: "button", class: "btn p sm", id: "eduUseAll", onclick: async () => { for (const [k] of rows) await setField(k, sg[k]); UI.toast("حفظنا الكل — تقدر تعدّل أي خانة"); read(true); } }, "استخدم الكل")))
@@ -579,6 +599,8 @@
     { id: "claude", name: "Claude", by: "Anthropic", key: "claudeKey", model: "claudeModel", url: "claudeUrl", ph: "claude-sonnet-5-5", keyPh: "مفتاح Claude API (sk-ant-…)" },
     { id: "gemini", name: "Gemini", by: "Google", key: "geminiKey", model: "geminiModel", url: "geminiUrl", ph: "gemini-3.8-flash", keyPh: "مفتاح Gemini API" },
     { id: "openai", name: "ChatGPT", by: "OpenAI", key: "openaiKey", model: "openaiModel", url: "openaiUrl", ph: "gpt-5.6", keyPh: "مفتاح OpenAI API (sk-…)" },
+    /* for the developer's own testing: shown only while the debug bridge runs (or when already picked) — answers come from `claude -p` on this computer */
+    { id: "local", name: "Claude Code", by: "على جهازي", local: true },
   ];
   function aiBlock() {
     const a = { ...HA.ai.DEFAULTS, ...(S.settings.ai || {}) };
@@ -591,6 +613,14 @@
     const cur = () => AGENTS.find((x) => x.id === a.provider);
     const drawFields = () => {
       const A = cur();
+      if (A?.local) {
+        const t = h("button", { class: "btn sm", id: "ai-test", onclick: (e) => UI.busy(e.target, async () => {
+          res.className = "hint"; res.textContent = "نختبر… (أول مرة ممكن تاخذ نص دقيقة)";
+          try { const r = await send({ type: "ai:test", cfg: { ...a, enabled: true } }); const woke = r.passed ? await turnOn() : false; res.className = "hint " + (r.passed ? "ok" : "err"); res.textContent = (r.passed ? "✔ " : "✘ ") + (r.why || "") + (woke ? " — وفعّلنا الوكيل." : ""); }
+          catch (er) { res.className = "hint err"; res.textContent = "✘ " + er.message; }
+        }) }, "اختبار");
+        return fields.replaceChildren(h("p", { class: "hint", id: "aiLocalModel" }, "النموذج تلقائي حسب الاحتياج: Haiku السريع للخطوات الصغيرة (الفرز وتعبئة النماذج)، Sonnet لفهم السيرة والوثائق والرسائل، وOpus الأقوى بس لما يعلق الوكيل."), h("p", { class: "hint", id: "aiLocalNote" }, "بدون مفتاح ولا فلوس API: الأسئلة يجاوبها Claude Code على جهازك باشتراكك في Claude. يشتغل بس وجسر التشخيص (npm run debug) شغّال، وأبطأ من الـ API (كل سؤال ثواني)، وينحسب من حد استخدام اشتراكك. لتجربتك أنت بس."), h("div", { class: "row" }, t, res));
+      }
       if (!A) return fields.replaceChildren(h("p", { class: "hint", id: "aiPick" }, "اختر الوكيل اللي تبي تستخدمه (Claude أو Gemini أو ChatGPT/OpenAI) وبعدها حط مفتاحه."));
       const key = h("input", { type: "password", value: a[A.key], dir: "ltr", autocomplete: "off", placeholder: A.keyPh, id: "ai-key" }), model = h("input", { type: "text", value: a[A.model], dir: "ltr", autocomplete: "off", placeholder: A.ph, id: "ai-model" });
       if (a[A.url] && HA.ai.isWebsiteUrl(a[A.url])) { upd({ [A.url]: HA.ai.URLS[A.id] }); a[A.url] = HA.ai.URLS[A.id]; }      // a page link pasted here earlier → back to the official API address
@@ -633,6 +663,7 @@
     const seg = h("div", { class: "row", role: "radiogroup", "aria-label": "الوكيل", id: "aiAgents", style: "gap:8px;margin:4px 0 10px" }, AGENTS.map((A) => {
       const b = h("button", { type: "button", class: "btn" + (a.provider === A.id ? " p" : ""), role: "radio", "aria-checked": String(a.provider === A.id), id: "ai-" + A.id, style: "flex:1;min-width:110px;flex-direction:column;gap:2px;padding:8px 10px" }, h("b", {}, A.name), h("small", { style: "opacity:.8" }, A.by));
       b.addEventListener("click", async () => { await upd({ provider: A.id }); if (a[A.key]) await turnOn(); seg.querySelectorAll("button").forEach((x) => { const on = x.id === "ai-" + A.id; x.classList.toggle("p", on); x.setAttribute("aria-checked", String(on)); }); res.textContent = ""; drawFields(); });
+      if (A.local && a.provider !== "local") { b.hidden = true; fetch("http://127.0.0.1:47321/", { cache: "no-store", signal: AbortSignal.timeout(1500) }).then((r) => { if (r.ok) b.hidden = false; }).catch(() => {}); }      // the bridge runs → show it
       return b;
     }));
     drawFields();
@@ -1105,7 +1136,7 @@
 
   const VIEWS = { jobs: viewJobs, apps: viewApps, recruiters: viewRecruiters, profile: viewProfile, cv: viewCv, settings: viewSettings };
   const firstStep = () => (!(S.profile?.firstName && S.profile?.lastName) ? 1 : !S.cv ? 2 : !(S.goals.tracks.length && goalsDone()) ? 3 : 4);
-  /* external pages open as a popup in the middle of the screen, one at a time (a middle-click still opens a normal tab) */
+  /* external pages open in the small pop-up frame, one at a time (a middle-click still opens a normal tab) */
   const popLink = (url, label, cls = "btn sm") => h("a", { class: cls, href: url, target: "_blank", rel: "noopener", onclick: (e) => { e.preventDefault(); send({ type: "popup:open", url }).catch(() => window.open(url, "_blank", "noopener")); } }, label);
   /* smart agent (optional): runs the application on the employer's own site, in a popup, with the person's own AI key */
   const agentOn = () => !!S.settings.agent?.enabled;
@@ -1611,7 +1642,13 @@
       const lanes = st.running ? Object.entries(st.lanes || {}).filter(([, m]) => !/خلّصنا$/.test(m)).map(([l, m]) => [l === "email" ? "الإيميل" : PNAME[l] || l, String(m).replace(/^[^:]{1,20}:\s*/, ""), ""]) : [];
       const title = st.running ? (st.dryRun ? "التقديم جاري — اختبار (يوقف قبل الإرسال)" : "التقديم جاري") : "آخر دفعة تقديم";
       const sub = `${st.running ? `طلب ${Math.min((st.idx || 0) + 1, st.queue.length)} من ${st.queue.length} • ` : ""}تم ${okN} • تنتظرك ${needN}${failN ? ` • ما نجح ${failN}` : ""}${st.msg ? " — " + st.msg : ""}`;
+      /* «النشاط» — the 0.x log: time · the job (a link) · what happened · a coloured tag, newest first. From «طلباتي» history, so it is the same for every run */
+      const apps = await HA.store.get("apps", {}), jobsAll = await HA.store.get("jobs", {}), since = st.startedAt || 0, ACTAG = { applied: ["applied", "قدّمت"], needs_user: ["review", "راجعها"], skipped: ["skipped", "تخطيت"], failed: ["error", "خطأ"], error: ["error", "خطأ"] };
+      const acts = st.queue.flatMap((id) => (apps[id]?.history || []).filter((x) => x.t >= since && ACTAG[x.status]).map((x) => ({ id, x }))).sort((p, q) => q.x.t - p.x.t).slice(0, 60);
+      const actList = acts.length ? h("div", { style: "margin-top:10px" }, h("b", {}, "النشاط"), h("ul", { class: "activity", id: "applyActivity" }, acts.map(({ id, x }) => { const j = jobsAll[id] || {}, a = apps[id] || {}, url = j.url || a.url, tg = ACTAG[x.status];
+        return h("li", { class: tg[0] }, h("span", { class: "when" }, new Date(x.t).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })), h(url ? "a" : "span", { class: "what", ...(url ? { href: url, target: "_blank", rel: "noopener" } : {}) }, h("b", {}, String(j.title || a.title || "وظيفة").slice(0, 60)), (j.company || a.company) ? " — " + (j.company || a.company) : "", x.note ? " — " + String(x.note).slice(0, 90) : ""), h("span", { class: "tag" }, tg[1])); }))) : null;
       aprog.replaceChildren(runCard("📨", title, sub, st.running ? Math.round(((st.idx || 0) / st.queue.length) * 100) : null, lanes, [...waits,
+        actList,
         st.running ? h("p", { class: "hint", style: "margin:8px 0 0" }, "اترك المتصفح مفتوح — نقدّم في تبويبات بالخلفية بحساباتك. الإيقاف من «■ إيقاف الكل».") : h("div", { class: "row", style: "margin-top:8px" }, h("button", { class: "btn sm", onclick: async () => { await HA.store.remove("applyState"); drawApplyProg(); } }, "إخفاء"))]));
     };
     const drawBar = () => {

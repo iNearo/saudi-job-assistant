@@ -77,7 +77,17 @@
 
   /* «اختبار بدون تقديم»: up to 3 saved jobs on every site, each filled step by step and stopped at its last step (nothing is sent, nothing goes to «طلباتي»).
      The ones that did not make it get one more try (smart agent, else the script). The result: per site, how many of 3 reached the last step, and why the others did not. */
-  const RLAB = (r) => (r === "dry_run" ? "✔ وصل لآخر خطوة" : /^needs_user:login/.test(r || "") ? "يحتاج تسجيل دخولك" : /^needs_user:captcha/.test(r || "") ? "كابتشا — تحتاجك" : /^needs_user/.test(r || "") ? "وقف — يحتاجك" : r === "failed" ? "✖ ما نجح" : r ? String(r) : "⏳ ينتظر دوره");
+  const RLAB = (r) => (r === "dry_run" ? "✔ وصل لآخر خطوة" : /^needs_user:login/.test(r || "") ? "يحتاج تسجيل دخولك" : /^needs_user:captcha/.test(r || "") ? "كابتشا — تحتاجك" : /^needs_user/.test(r || "") ? "ما كمّلت — تحتاج مراجعتك" : r === "failed" ? "✖ ما نجح" : r ? String(r) : "⏳ ينتظر دوره");
+  /* «النشاط» — the old log look (v0.4): time · bold job · what happened · a coloured tag; newest first. Built from this run's Live Debug events */
+  const ACT = [[/PAUSED BEFORE FINAL SUBMIT|وقفنا قبل زر/, "test", "تجربة", "وصل لآخر خطوة — وقف قبل الإرسال"], [/^applied|تم التقديم/i, "applied", "قدّمت", "تم التقديم"],
+    [/^needs you: (\w+)/, "review", "راجعها", (m) => RLAB("needs_user:" + m[1]).replace(/^✔\s*/, "")], [/^agent finished: (stuck|stopped|failed)/, "review", "راجعها", "الوكيل الذكي وقف"], [/^login check.*signed OUT/, "review", "راجعها", "يحتاج تسجيل دخولك"]];
+  async function activity() {
+    const a = await HA.store.get("applyState", null), since = a?.startedAt || a?.at || 0, list = ((await HA.store.get("devLog", [])) || []).filter((e) => !since || Date.parse(e.at) >= since - 5000);
+    const rows = [];
+    for (const e of list) { const hit = ACT.find(([re]) => re.test(String(e.msg || ""))); if (!hit) continue; const m = String(e.msg).match(hit[0]), what = typeof hit[3] === "function" ? hit[3](m) : hit[3];
+      rows.push(h("li", { class: hit[1] }, h("span", { class: "when" }, new Date(e.at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })), h(/^https?:/.test(e.url || "") ? "a" : "span", { class: "what", ...(/^https?:/.test(e.url || "") ? { href: e.url, target: "_blank", rel: "noopener" } : {}) }, e.job ? h("b", {}, String(e.job).replace(/&amp;/g, "&").slice(0, 60)) : null, e.job ? " — " + what : what), h("span", { class: "tag" }, hit[2]))); }
+    return rows.length ? h("div", {}, h("b", { style: "display:block;margin-top:12px" }, "النشاط"), h("ul", { class: "activity", id: "dvActivity" }, rows.reverse().slice(0, 60))) : null;
+  }
   async function runResults() {
     const a = await HA.store.get("applyState", null), box = h("div", { id: "dvRunRes" });
     if (!a?.devRun || !a.queue?.length) return box;
@@ -86,7 +96,13 @@
     const jobs = await HA.store.get("jobs", {}), by = {}, okOf = (id) => a.results?.[id] === "dry_run" || a.retry?.[id]?.status === "dry_run";
     for (const id of a.queue) (by[a.siteOf?.[id] || jobs[id]?.source || "?"] ||= []).push(id);
     const done = a.queue.filter((id) => id in (a.results || {})).length, ok = a.queue.filter(okOf).length;
-    box.append(h("div", { class: "hint", style: "margin:12px 0 6px" }, a.running ? `⏳ شغّال — خلص ${done} من ${a.queue.length}${a.retried ? " • نحاول مرة ثانية على اللي ما نجحت" : ""}` : `النتيجة: ${ok} من ${a.queue.length} وصلت لآخر خطوة`));
+    const act = await activity().catch(() => null);
+    /* the state of the whole test, in one clear line: testing now (and on what) / waiting for the person / finished */
+    const now = Object.values(a.lanes || {}).filter(Boolean).slice(-1)[0] || a.msg || "", wait = a.running && a.waiting;
+    box.append(h("div", { class: `dv-state ${!a.running ? "done" : wait ? "wait" : "run"}`, id: "dvState", role: "status" },
+      h("b", {}, !a.running ? `■ الاختبار خلص — ${ok} من ${a.queue.length} وصلت لآخر خطوة` : wait ? `⏸ الاختبار ينتظرك — ${a.siteName?.[a.waiting.platform] || a.waiting.platform}` : `▶ يختبر الحين — خلص ${done} من ${a.queue.length}${a.retried ? " • المحاولة الثانية" : ""}`),
+      a.running && now ? h("div", {}, String(now).slice(0, 140)) : null));
+    if (act) box.append(act);          // «النشاط» right under the state, as the 0.x side panel had it
     for (const [k, ids] of Object.entries(by)) {
       const n = ids.filter(okOf).length;
       box.append(h("div", { class: "dv-site" },
