@@ -255,7 +255,7 @@
       switch (m.type) {
         case "agent:ping": return { ok: true, url: location.href };
         case "agent:snapshot": return { ok: true, snap: snapshot() };
-        case "agent:boxes": { const n = boxes(!!m.on); if (m.on) await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); return { ok: true, n }; }
+        case "agent:boxes": { const n = boxes(!!m.on); if (m.on) await new Promise((r) => { requestAnimationFrame(() => requestAnimationFrame(r)); setTimeout(r, 400); });          /* a minimized window draws no frames: never wait on them forever */ return { ok: true, n }; }
         case "agent:act": return await act(m.action || {});
         case "agent:autofill": return await autofill();
         case "agent:typeCode": return { ok: typeCode(m.code) };

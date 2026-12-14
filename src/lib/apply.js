@@ -123,7 +123,7 @@
     return null;
   }
   const scrollEnd = async (root) => { try { (root && root !== document ? root : document.scrollingElement).scrollTo?.({ top: 1e6, behavior: "instant" }); window.scrollTo(0, document.body.scrollHeight); } catch { /* */ } await HA.sleep(1500); };
-  const relaxedBtn = (root) => deepAll("button[type=submit], input[type=submit], button:not([type])", root).filter((e) => vis(e) && !e.disabled && !/search|filter|بحث|فلتر|تصفية/i.test(`${LBL(e)} ${e.closest("form")?.getAttribute("action") || ""} ${e.closest("form")?.getAttribute("role") || ""}`) && !e.closest("[role=search], header, nav") && !NOT_A_STEP.test(LBL(e)) && !CLOSE_RE.test(LBL(e).trim()) && !/back|previous|cancel|السابق|رجوع|إلغاء|الغاء/i.test(LBL(e))).pop() || null;
+  const relaxedBtn = (root) => deepAll("button[type=submit], input[type=submit], button:not([type])", root).filter((e) => vis(e) && !e.disabled && !/search|filter|بحث|فلتر|تصفية/i.test(`${LBL(e)} ${e.closest("form")?.getAttribute("action") || ""} ${e.closest("form")?.getAttribute("role") || ""}`) && !e.closest("[role=search], header, nav") && LBL(e).trim() && !/search|filter|baytgpt|بحث|فلتر|تصفية/i.test(`${e.closest("form, [class*=gpt i], [class*=search i]")?.textContent?.slice(0, 400) || ""} ${e.closest("form")?.querySelector("input[type=search], input[name*=search i], input[name*=keyword i], textarea[placeholder*=job i]") ? "search" : ""}`) && !NOT_A_STEP.test(LBL(e)) && !CLOSE_RE.test(LBL(e).trim()) && !/back|previous|cancel|السابق|رجوع|إلغاء|الغاء/i.test(LBL(e))).pop() || null;
   const scrollTop = async () => { try { window.scrollTo(0, 0); } catch { /* */ } await HA.sleep(1500); };
   /* the Apply button is not there: pop-ups, a lazy page, a slow page — then look again */
   const healFind = (o, step, finder) => engineer({ ar: "ما لقينا زر التقديم", en: "no Apply button found" }, step, o,
@@ -155,7 +155,7 @@
       el.scrollIntoView?.({ block: "center" }); await HA.sleep(350);
       const r = el.getBoundingClientRect(); let x = r.left + r.width / 2, y = r.top + r.height / 2, w = el.ownerDocument.defaultView;
       while (w && w.frameElement) { const fr = w.frameElement.getBoundingClientRect(); x += fr.left; y += fr.top; w = w.parent; }
-      return await ext.runtime.sendMessage({ type: "apply:trustedClick", x: Math.round(x), y: Math.round(y) });
+      return await Promise.race([ext.runtime.sendMessage({ type: "apply:trustedClick", x: Math.round(x), y: Math.round(y) }), HA.sleep(8000).then(() => ({ ok: false, why: "no answer in 8 s" }))]);          // one click never holds the whole form
     } catch (e) { return { ok: false, why: String(e.message || e) }; }
   }
   HA.trustedClick = trustedClick;
@@ -516,6 +516,13 @@
   /* ---------- Bayt: job page → Easy Apply link → (register/login | form) ---------- */
   async function bayt(o, step, need, done) {
     if (/\/(register|login|signin|sign-in)/i.test(location.pathname)) { step("وصلنا لصفحة تسجيل/دخول Bayt"); return need("login"); }
+    /* Bayt's «You're about to leave Bayt» page: its «Skip CV download and apply» link goes to the company site — never «Download CV and apply» (nothing is downloaded) */
+    if (/\/job\/apply\/external\/\d+/.test(location.pathname)) {
+      const links = [...document.querySelectorAll("a[onclick*=openNewTab]")], a = links.find((x) => /skip/i.test(T(x))) || links.find((x) => !/download/i.test(T(x)));
+      let url = ""; try { const m = a && /openNewTab\(\s*['"]([^'"]+)/.exec(a.getAttribute("onclick")); url = m ? new URL(m[1], location.href).href : ""; } catch { /* */ }
+      step(url ? "Bayt: صفحة «تغادر Bayt» — نروح لموقع الشركة بدون تنزيل السيرة" : "Bayt: صفحة «تغادر Bayt» بدون رابط لموقع الشركة");
+      return need("external", { url });
+    }
     const isJob = /\/jobs\/[^/]+-\d{5,}\/?/.test(location.pathname);
     if (isJob) {
       const body = document.body.innerText;
@@ -545,7 +552,7 @@
       const CTRL = "input:not([type=hidden]), select, textarea", before = new Set(document.querySelectorAll(CTRL));      // fields on the page before the click: the form is whatever NEW fields appear (Bayt may open it in a panel that is no «dialog»)
       const u0 = location.href; await gclick(btn);
       /* the pop-up with the FORM in it — not the first empty shell / loading box (it showed «0 fields, 0 buttons»): wait for one that has controls, else take the shell */
-      const DLG = '[role="dialog"], dialog[open], .modal.is-open, [class*="modal"][class*="open"]', COOKIE = /cookie|consent|gdpr|privacy (settings|preferences)|ملفات تعريف الارتباط/i, shells = () => [...document.querySelectorAll(DLG)].filter((d) => vis(d) && !COOKIE.test(`${d.id} ${typeof d.className === "string" ? d.className : ""} ${d.getAttribute("aria-label") || ""} ${T(d).slice(0, 300)}`));      // the cookie-settings window is a dialog too: never the form
+      const DLG = '[role="dialog"], dialog[open], .modal.is-open, [class*="modal"][class*="open"]', COOKIE = /cookie|consent|gdpr|privacy (settings|preferences)|ملفات تعريف الارتباط|baytgpt|filter jobs with/i, shells = () => [...document.querySelectorAll(DLG)].filter((d) => vis(d) && !COOKIE.test(`${d.id} ${typeof d.className === "string" ? d.className : ""} ${d.getAttribute("aria-label") || ""} ${T(d).slice(0, 300)}`));      // the cookie-settings window is a dialog too: never the form
       const oldDlg = new Set(document.querySelectorAll(DLG));
       const fresh = () => { const e = [...document.querySelectorAll(CTRL)].find((x) => !before.has(x) && vis(x) && x.type !== "search" && !x.closest("[role=search], header, nav, form[action*=search i], form[action*=jobs i]") && !/search|filter|keyword|بحث/i.test(`${x.name} ${x.placeholder} ${x.getAttribute("aria-label") || ""}`) && !COOKIE.test(T(x.closest(DLG) || document.createElement("i")).slice(0, 300))); return e && (e.closest("form, " + DLG + ", [class*=popup], [class*=drawer], [class*=panel], [class*=apply]") || e.closest("section, main") || document); };
       const dlg = (await waitFor(() => (location.href !== u0 ? "nav" : shells().find((d) => !oldDlg.has(d) && d.querySelector("input:not([type=hidden]), select, textarea, button, [role=button]")) || fresh()), 12000)) || shells().find((d) => !oldDlg.has(d)) || null;      // only a window that opened AFTER the click (Bayt keeps its «BaytGPT» filter panel open on the page)

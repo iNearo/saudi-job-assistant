@@ -261,7 +261,7 @@ ${run.hands ? `9. HANDS-OFF: the candidate is NOT watching and must not be inter
   /* a picture of the page with numbered boxes — only when the agent is stuck (the stronger model): costs more, so never on a normal step (v0.4 activity-overlay + autopilot) */
   async function shot(run) {
     try {
-      const t = await ext.tabs.get(run.tabId); if (!t?.active) return null;      // the browser can only photograph the tab in front
+      const t = await ext.tabs.get(run.tabId); if (!t?.active || (await ext.windows.get(t.windowId).catch(() => null))?.state === "minimized") return null;      // the browser can only photograph the tab in front
       const on = await toTab(run.tabId, { type: "agent:boxes", on: true }); if (!on?.ok) return null;
       let url = ""; try { url = await ext.tabs.captureVisibleTab(t.windowId, { format: "jpeg", quality: 60 }); } finally { await toTab(run.tabId, { type: "agent:boxes", on: false }); }
       const b64 = String(url || "").split(",")[1]; if (!b64) return null;
