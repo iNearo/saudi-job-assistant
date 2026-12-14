@@ -87,7 +87,7 @@
         s.done.push(id); s.nextAt = Date.now() + rand(settings.email.delayMin, settings.email.delayMax); await setSt(ch, s);
         return void (await schedule(ch, s.nextAt - Date.now()));
       }
-      /* LinkedIn: open the profile as a popup in the middle of the screen */
+      /* LinkedIn: open the profile in the small pop-up frame */
       s.cur = { id, at: Date.now() }; await setSt(ch, s);
       await HA.popups.enqueue({ kind: "li", key: "li:" + id, url: r.linkedin, w: 1000, h: 860, data: { id } });
     } catch (e) { HA.log("outreach_error", { why: String(e.message || e).slice(0, 120) }); await finishRun(ch, "خطأ: " + String(e.message || e).slice(0, 100)); }

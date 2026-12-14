@@ -19,7 +19,7 @@
       if (!parts.filter(Boolean).length) { const c = el.closest("[class*='form-element'], [class*='field'], [class*='Field'], .form-group, .form-row, div"); if (c) parts.push((c.querySelector("label, legend, [class*='label'], span")?.innerText) || ""); }
     }
     if (!parts.filter(Boolean).length) parts.push(el.placeholder, el.title);
-    return clean(parts.filter(Boolean).join(" "));
+    const seen = new Set(); return clean(parts.filter(Boolean).map((p) => clean(p)).filter((p) => p && !seen.has(HA.norm(p)) && seen.add(HA.norm(p))).join(" "));      // <label> and aria-label often say the same thing («Country Country»): once
   }
   const blobOf = (el) => HA.norm([labelOf(el), el.getAttribute("autocomplete"), el.name, el.id, el.type].filter(Boolean).join(" "));
   const isRequired = (el) => el.required || el.getAttribute("aria-required") === "true" || /[*＊]/.test([...(el.labels || [])].map((l) => l.innerText).join(" ")) || /\b(required|مطلوب)\b/i.test([...(el.labels || [])].map((l) => l.innerText).join(" "));
@@ -27,9 +27,27 @@
   const setVal = (el, v) => {
     const proto = el.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : el.tagName === "SELECT" ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
     Object.getOwnPropertyDescriptor(proto, "value").set.call(el, v);
-    for (const t of ["input", "change", "blur"]) el.dispatchEvent(new Event(t, { bubbles: true }));
+    const typeahead = el.getAttribute?.("role") === "combobox" || !!el.getAttribute?.("aria-autocomplete");          // a type-and-pick box (react-select on Greenhouse, Workday): no «change»/«blur» — they close the list and clear what was typed before a suggestion is picked
+    if (typeahead && !document.hasFocus()) { el.dispatchEvent(new FocusEvent("focus")); el.dispatchEvent(new FocusEvent("focusin", { bubbles: true })); }      // a window in the back (a sign-in pop-up has the focus) gets no focus event from .focus(): the list would never open
+    for (const t of typeahead ? ["input"] : ["input", "change", "blur"]) el.dispatchEvent(new Event(t, { bubbles: true }));
   };
-  const mark = (el) => { try { el.style.outline = "2px solid #0e9f6e"; el.style.outlineOffset = "2px"; el.setAttribute("data-ha-filled", "1"); } catch { /* */ } };
+  const mark = (el) => { try { el.style.outline = "2px solid #2563eb"; el.style.outlineOffset = "2px"; el.setAttribute("data-ha-filled", "1"); } catch { /* */ } };
+  /* the page in colours (v0.4): blue = we filled it (check it), yellow = required and still empty, red = a question about AI (answer it yourself) — with a small key in the corner */
+  function paint(root) {
+    let need = 0, ai = 0;
+    for (const el of root.querySelectorAll("input, textarea, select")) {
+      if (el.disabled || el.type === "hidden" || /^(submit|button|image|reset)$/.test(el.type) || !vis(el) || el.hasAttribute("data-ha-filled")) continue;
+      const q = labelOf(el), empty = el.type === "radio" || el.type === "checkbox" ? !root.querySelector(`input[name="${CSS.escape(el.name || "-")}"]:checked`) && !el.checked : !String(el.value || "").trim();
+      const c = HA.guard?.isAiTrap?.(q) ? "#dc2626" : isRequired(el) && empty ? "#f59e0b" : ""; if (!c) continue;
+      try { el.style.outline = `2px solid ${c}`; el.style.outlineOffset = "2px"; } catch { /* */ } if (c === "#dc2626") ai++; else need++;
+    }
+    if (document.getElementById("ha-key")) return;
+    const k = document.createElement("div"); k.id = "ha-key"; k.dir = "rtl";
+    k.style.cssText = "position:fixed;left:12px;bottom:12px;z-index:2147483646;background:#111827;color:#f9fafb;font:12px/1.7 system-ui,sans-serif;padding:8px 12px;border-radius:10px;box-shadow:0 4px 14px rgba(0,0,0,.3);opacity:.93;cursor:pointer";
+    const dot = (c, t) => { const r = document.createElement("div"), d = document.createElement("span"); d.style.cssText = `display:inline-block;width:10px;height:10px;border-radius:3px;margin-inline-end:6px;border:2px solid ${c}`; r.append(d, t); return r; };
+    k.append(dot("#2563eb", "عبّيناها — راجعها"), dot("#f59e0b", `مطلوبة وفاضية${need ? ` (${need})` : ""}`), dot("#dc2626", `سؤال عن الذكاء الاصطناعي — جاوبه أنت${ai ? ` (${ai})` : ""}`));
+    k.title = "اضغط لإخفاء"; k.onclick = () => k.remove(); document.body.appendChild(k);
+  }
 
   /* phone numbers: «05xxxxxxxx» / «+9665…» / «009665…» → which country-code option to pick, and the national number to type next to it */
   const digits = (v) => String(v || "").replace(/[^\d+]/g, "");
@@ -283,7 +301,52 @@
   const pickOne = (opts, ans) => {
     const a = HA.norm(String(ans));
     const isYes = YES.test(String(ans)), isNo = NO.test(String(ans));
-    return opts.find((o) => HA.norm(o.text) === a) || (isYes ? opts.find((o) => YES.test(o.text)) : isNo ? opts.find((o) => NO.test(o.text)) : null) || opts.find((o) => HA.norm(o.text).includes(a) && a.length > 1) || null;
+    return opts.find((o) => HA.norm(o.text) === a) || (isYes ? opts.find((o) => YES.test(o.text)) : isNo ? opts.find((o) => NO.test(o.text)) : null) || opts.find((o) => HA.norm(o.text).includes(a) && a.length > 1) || sameMeaning(opts, a);
+  };
+  /* «ذكر» saved once, «Male» on the page; «Bachelor» → «Bachelor's Degree (BSc)»: same meaning across Arabic / English and wording (from v0.4 option-match.js).
+     Whole words only, never a placeholder, never an option that says the opposite («I do not wish…» for «Yes»); nothing close → null (the field is left alone). */
+  const SAME = [["yes", "نعم", "ايوه"], ["no", "لا"], ["male", "ذكر", "man", "رجل"], ["female", "انثي", "woman", "امراه"],
+    ["saudi arabia", "المملكه العربيه السعوديه", "السعوديه", "ksa", "kingdom of saudi arabia"], ["saudi", "سعودي", "saudi arabian", "سعوديه"],
+    ["single", "اعزب", "عزباء", "unmarried"], ["married", "متزوج", "متزوجه"], ["high school", "ثانوي", "ثانويه", "secondary"], ["diploma", "دبلوم"],
+    ["bachelor", "bachelors", "bachelor degree", "bachelors degree", "بكالوريوس", "bsc", "undergraduate"], ["master", "masters", "master degree", "masters degree", "ماجستير", "msc"],
+    ["phd", "doctorate", "دكتوراه"], ["full time", "دوام كامل"], ["part time", "دوام جزئي"], ["remote", "عن بعد", "work from home"], ["on site", "onsite", "حضوري"], ["hybrid", "هجين"],
+    ["immediately", "immediate", "available immediately", "فورا", "فوري"], ["riyadh", "الرياض"], ["jeddah", "jiddah", "جده"], ["dammam", "الدمام"], ["khobar", "al khobar", "الخبر"],
+    ["dhahran", "الظهران"], ["makkah", "mecca", "مكه", "مكه المكرمه"], ["madinah", "medina", "المدينه المنوره"], ["arabic", "العربيه", "عربي"], ["english", "الانجليزيه", "انجليزي"],
+    ["native", "اللغه الام", "mother tongue"], ["fluent", "بطلاقه", "متقدم", "advanced", "proficient"], ["intermediate", "متوسط"], ["beginner", "مبتدئ", "basic"],
+    ["prefer not to say", "prefer not to answer", "i do not wish to answer", "decline to answer", "decline to self identify", "افضل عدم الاجابه"]];
+  const sm = (s) => HA.norm(s).replace(/['’`]/g, "").replace(/[^\p{L}\p{N}+]+/gu, " ").trim();
+  const SAME_OF = new Map(); for (const g of SAME) for (const w of g) if (!SAME_OF.has(w)) SAME_OF.set(w, g);
+  const PLACEHOLDER = /^(select|choose|please select|اختر|اختار|الرجاء الاختيار|none selected)( one| an option| من القائمه)?$/;
+  const NEGATED = /\b(not|don ?t|do not|never|no)\b|لا |لست|غير /;
+  function sameMeaning(opts, ans) {
+    const a = sm(ans); if (!a) return null;
+    const alts = SAME_OF.has(a) ? [a, ...SAME_OF.get(a).filter((w) => w !== a)] : [a];
+    const neg = NEGATED.test(` ${a} `), list = opts.map((o) => ({ o, n: sm(o.text) })).filter((x) => x.n && !PLACEHOLDER.test(x.n) && NEGATED.test(` ${x.n} `) === neg);
+    const has = (hay, w) => ` ${hay} `.includes(` ${w} `), pick = (f) => list.find(f)?.o || null;
+    return pick((x) => alts.includes(x.n)) || pick((x) => alts.some((w) => w.length >= 3 && has(x.n, w))) || pick((x) => x.n.length >= 4 && has(a, x.n))
+      || (() => { const aw = new Set(a.split(" ")); let best = null, top = 0; for (const x of list) { const ow = new Set(x.n.split(" ")), k = [...aw].filter((w) => ow.has(w)).length / Math.max(aw.size, ow.size); if (k > top) { top = k; best = x.o; } } return top >= 0.6 ? best : null; })();
+  }
+  /* a type-ahead (city, school, skill): wait for the list and click the suggestion that MEANS the value — never just the first one (v0.4 form-fill.js) */
+  async function pickSuggestion(el, value) {
+    const rt = el.getRootNode?.() || document, Q = '[role="listbox"] [role="option"], [role="option"], [data-automation-id="promptOption"], .basic-typeahead__selectable';
+    for (let t = 0; t < 10; t++) {
+      await HA.sleep(t ? 250 : 600);
+      const opts = [...new Set([...(rt.querySelectorAll?.(Q) || []), ...document.querySelectorAll(Q)])].filter(vis).map((o) => ({ o, text: clean(o.innerText || o.textContent || "") })).filter((x) => x.text);
+      if (!opts.length) continue;
+      const hit = pickOption(opts, value) || (opts.length === 1 ? opts[0] : null);
+      if (hit) { hit.o.click(); return true; }
+      if (t >= 4) return false;                      // a list is there but nothing in it is our value: leave it (a wrong city is worse than an empty one)
+    }
+    return false;
+  }
+  /* bot traps (Workday «beecatcher», an off-screen «leave this empty» box): a person never sees or reaches them — filling one flags the application (v0.4 form-fill.js) */
+  const honeypot = (el) => {
+    if (el.matches?.('[data-automation-id="beecatcher"]')) return true;
+    const hint = `${el.name} ${el.id} ${typeof el.className === "string" ? el.className : ""} ${el.getAttribute("autocomplete") || ""} ${el.getAttribute("aria-label") || ""} ${el.placeholder || ""}`;
+    if (/honey ?pot|\bhpot\b|bot.?(trap|check|catcher)|leave (this )?(field )?(blank|empty)|do ?not ?fill|اتركه فارغ|لا تعبئ/i.test(hint)) return true;
+    const r = el.getBoundingClientRect(), away = r.right + scrollX < 0 || r.bottom + scrollY < 0 || r.left + scrollX > document.documentElement.scrollWidth + 50;
+    const seeThrough = el.checkVisibility && !el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+    return (away || seeThrough || (r.width <= 1 && r.height <= 1)) && (el.tabIndex < 0 || !!el.closest('[aria-hidden="true"]'));
   };
 
   /* what is a file input for? decides what (if anything) we are allowed to put in it */
@@ -316,8 +379,9 @@
     };
     const seenRadio = new Set();
     for (const el of root.querySelectorAll("input, textarea, select")) {
+      if (HA.autofill) HA.autofill.at = el.name || el.id || el.getAttribute("aria-label") || el.type;          // the field being filled now (its name, never its value): a stalled fill says where
       if (el.disabled || el.readOnly || el.type === "hidden" || el.type === "file" || /submit|button|image|reset|password/.test(el.type)) continue;
-      if (!vis(el)) continue;
+      if (!vis(el) || honeypot(el)) continue;
       const b = blobOf(el), q = labelOf(el);
       if (BLOCK.test(b)) { if (isRequired(el) && !el.value) unknown.push({ q: q || el.name || "حقل حساس", why: "حقل حساس لا نعبّيه (هوية/رمز/كلمة سر)" }); continue; }
 
@@ -353,10 +417,11 @@
       if (ans != null && el.type === "number") { const n = String(ans).match(/\d+(?:\.\d+)?/); ans = n ? n[0] : null; }
       if (ans == null || String(ans).trim() === "") { if (isRequired(el) && !el.value) unknown.push({ q: q || el.name, why: "سؤال ما عندنا إجابة له" }); continue; }
       ans = textAns(ans, q); if (!ans) continue;
+      if (isPick(el) && /^\+?[\d\s()-]{7,}$/.test(String(ans))) ans = /^\+?966|^05/.test(String(ans).replace(/\s/g, "")) ? "Saudi Arabia" : null;      // a «Phone» pick-list is the COUNTRY-CODE box (Greenhouse): the country, never the number
+      if (!ans) continue;
       el.focus?.(); setVal(el, String(ans)); mark(el); exp.push({ el, q: q || el.name, kind: "text", v: String(ans), loose: el.getAttribute("role") === "combobox" || !!el.getAttribute("aria-autocomplete") || /^(number|date|tel|month|time)$/.test(el.type) }); filled.push(q || el.name); if (q) detail.push({ q, a: String(ans).slice(0, 120), src: srcNow() });
-      if (el.getAttribute("role") === "combobox" || el.getAttribute("aria-autocomplete")) {         // typeahead: take the first suggestion
-        await HA.sleep(900);
-        const rt = el.getRootNode?.() || document, opt = rt.querySelector?.('[role="listbox"] [role="option"], [role="option"]') || document.querySelector('[role="listbox"] [role="option"], [role="option"]'); if (opt) opt.click();
+      if (el.getAttribute("role") === "combobox" || el.getAttribute("aria-autocomplete")) {         // typeahead: the suggestion that means the answer, not the first one
+        await pickSuggestion(el, String(ans));
       }
     }
     const files = [];
@@ -391,6 +456,7 @@
     }
     const file = files.length > 0;
     const stuck = exp.length && (await Promise.resolve(HA.devlog?.healOn?.()).catch(() => true)) !== false ? await selfHeal(exp, root).catch(() => []) : [];       // Live Debug → «Self-Debug Auto-Heal» (ON by default)
+    try { paint(root); } catch { /* */ }
     return { filled, unknown, file, files, detail, stuck };
   }
 
@@ -401,11 +467,15 @@
      Each cycle is written to the Live Debug stream as [SELF-DEBUG] Detected → Diagnosed → Retried → Resolved / Escalated. Passwords / codes / IDs are never filled at all (BLOCK). */
   const nv = (s) => String(s == null ? "" : s).replace(/\s+/g, " ").trim().toLowerCase();
   const protoOf = (el) => (el.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : el.tagName === "SELECT" ? HTMLSelectElement.prototype : HTMLInputElement.prototype);
+  const isPick = (el) => el?.getAttribute?.("role") === "combobox" || !!el?.getAttribute?.("aria-autocomplete");
   function held(x, el = x.el) {
-    if (!el?.isConnected) return false;
+    if (!el?.isConnected) {      // the page re-drew the question after the answer (LinkedIn does): the answer counts if the new copy of the same question has it ticked
+      const q = nv(x.q).slice(0, 40); return x.kind === "radio" && !!q && [...document.querySelectorAll("input[type=radio]:checked")].some((r) => nv(r.labels?.[0]?.innerText || r.value) === nv(x.text) && nv(r.closest("fieldset, [role=radiogroup], [data-test-form-element], [class*=form-element i]")?.innerText || "").includes(q));
+    }
     if (x.kind === "radio") return !!el.checked;
     if (x.kind === "select") return el.value === x.v;
     if (el.getAttribute("aria-invalid") === "true") return false;
+    if (isPick(el)) { const shown = nv((el.closest("[class*=container i], [class*=control i]") || el.parentElement)?.innerText), w = nv(x.v); if (w && shown && (shown.includes(w) || (shown.length > 2 && w.includes(shown)))) return true; }      // a type-and-pick box empties its typing area once a choice is made: the choice shows beside it
     const v = nv(el.value), w = nv(x.v);
     return v === w || (x.loose && !!v && (v.includes(w) || w.includes(v)));
   }
@@ -429,6 +499,7 @@
   }
   async function retryOn(x, el) {
     if (x.kind === "radio") { const cap = el.labels?.[0] || el.closest("label"); try { (cap || el).click(); } catch { /* */ } await HA.sleep(200); if (!el.checked && HA.trustedClick) { try { await HA.trustedClick(cap || el); } catch { /* */ } await HA.sleep(300); } return held(x, el); }
+    if (isPick(el)) { el.focus(); setVal(el, x.v); await pickSuggestion(el, x.v); await HA.sleep(300); return held(x, el); }      // no blur here: it would close the list and clear the box
     forceSet(el, x.v); await HA.sleep(250); return held(x, el);
   }
   /* step 2: the same field found again by its label / aria-label / placeholder; a hidden <select> through the custom dropdown that replaces it */
@@ -464,7 +535,68 @@
     return stuck;
   }
 
+  /* ---------- «يفهم الصفحة مثل الإنسان»: the whole step as a person sees it ----------
+     Every visible question with its type, options, what it holds NOW and the page's own error beside it — for one AI look per step (lib/apply.js → aiLook).
+     Never in it: sensitive fields (BLOCK: ID / codes / passwords / bank), passwords, files, checkboxes (consent stays with the person). Contact details go as «(filled)». */
+  const PRIVATE = /phone|mobile|tel\b|جوال|هاتف|e-?mail|بريد|address|عنوان/;
+  const errNear = (el) => {
+    let t = "";
+    try {
+      for (const id of (el.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean)) t += " " + (document.getElementById(id)?.innerText || "");
+      const box = el.closest("fieldset, [class*='form-element'], [class*='form-group'], [class*='field']");
+      const near = clean(box?.querySelector("[role=alert], [class*='error'], [class*='invalid'], [data-testid='text-input-helper-text'] > p:not([aria-live])")?.innerText || el.closest("fieldset")?.nextElementSibling?.matches?.("p") && el.closest("fieldset").nextElementSibling.innerText || ""); if (near && !clean(t).includes(near)) t += " " + near;
+    } catch { /* */ }
+    return clean(t).slice(0, 140);
+  };
+  const radioQuestion = (el) => clean(el.closest("fieldset")?.querySelector("legend")?.innerText || el.closest("[class*='form-element'], [class*='field'], div")?.querySelector("legend, label, span")?.innerText || labelOf(el));
+  function snapshot(root) {
+    const items = [], els = [], seen = new Set();
+    for (const el of root.querySelectorAll("input, textarea, select")) {
+      if (items.length >= 40) break;
+      if (el.disabled || el.readOnly || el.type === "hidden" || /^(file|submit|button|image|reset|password|checkbox)$/.test(el.type) || !vis(el) || honeypot(el)) continue;
+      const b = blobOf(el); if (BLOCK.test(b)) continue;
+      const base = { id: items.length, required: isRequired(el), error: errNear(el) };
+      if (el.type === "radio") {
+        const name = el.name || labelOf(el); if (seen.has(name)) continue; seen.add(name);
+        const group = [...root.querySelectorAll("input[type=radio]")].filter((r) => (r.name || labelOf(r)) === name && vis(r)), q = radioQuestion(el);
+        if (/resume|\bcv\b|سيره/.test(HA.norm(q))) continue;       // saved-resume cards: the apply engine picks those
+        const opts = group.map((r) => ({ r, text: optText(r, q) })).filter((o) => o.text);
+        if (!q || !opts.length) continue;
+        items.push({ ...base, type: "choice", q: q.slice(0, 200), options: opts.map((o) => o.text).slice(0, 30), value: opts.find((o) => o.r.checked)?.text || "", required: base.required || group.some(isRequired) });
+        els.push({ kind: "radio", opts }); continue;
+      }
+      const q = clean(labelOf(el) || el.placeholder || el.name || "").slice(0, 200); if (!q) continue;
+      if (el.tagName === "SELECT") {
+        const opts = [...el.options].filter((o) => o.value && !/^(select|choose|اختر|--)/i.test(o.textContent.trim()));
+        items.push({ ...base, type: "select", q, options: opts.map((o) => clean(o.textContent)).slice(0, 60), value: opts.includes(el.selectedOptions[0]) ? clean(el.selectedOptions[0].textContent) : "" });
+        els.push({ kind: "select", el, opts }); continue;
+      }
+      const v = String(el.value || "").trim();
+      items.push({ ...base, type: el.tagName === "TEXTAREA" ? "long text" : /^(number|date|month|email|tel|url)$/.test(el.type) ? el.type : "text", q, value: v && PRIVATE.test(b) ? "(filled)" : v.slice(0, 200) });
+      els.push({ kind: "text", el, priv: PRIVATE.test(b) });
+    }
+    return { items, els };
+  }
+  /* one fix from the AI look: the value must be one of the real options for a choice; contact / sensitive fields are never changed */
+  async function applyFix(snap, id, value) {
+    const e = snap.els[id], v = String(value ?? "").trim(); if (!e || !v) return false;
+    if (e.kind === "radio") {
+      const hit = e.opts.find((o) => HA.norm(o.text) === HA.norm(v)); if (!hit) return false;
+      const r = hit.r; try { r.scrollIntoView?.({ block: "center" }); } catch { /* */ }
+      r.click(); await HA.sleep(180);
+      if (!r.checked) { const cap = r.labels?.[0] || r.closest("label") || r.parentElement; try { cap?.click(); } catch { /* */ } await HA.sleep(180); if (!r.checked && HA.trustedClick) { try { await HA.trustedClick(cap || r); } catch { /* */ } await HA.sleep(250); } }
+      mark(r); return !!r.checked;
+    }
+    if (e.kind === "select") { const o = e.opts.find((x) => HA.norm(clean(x.textContent)) === HA.norm(v)); if (!o) return false; setVal(e.el, o.value); mark(e.el); return e.el.value === o.value; }
+    if (e.priv || BLOCK.test(blobOf(e.el))) return false;
+    let val = v; if (e.el.type === "number") { const n = v.match(/\d+(?:\.\d+)?/); if (!n) return false; val = n[0]; }
+    e.el.focus?.(); setVal(e.el, val); mark(e.el);
+    if (e.el.getAttribute("role") === "combobox" || e.el.getAttribute("aria-autocomplete")) await pickSuggestion(e.el, val);
+    return true;
+  }
+
   HA.autofill = {
+    snapshot, applyFix, pickOption, honeypot,
     moreFacts, selfHeal, labelOf, vis, fileKind, BLOCK, IDISH, birthFor, blobOf, isRequired, setVal, mark, clean,
     fillIn,
     /* the helper-panel "fill my details" button */

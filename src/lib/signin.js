@@ -3,7 +3,7 @@
    the caller then looks at a tab that is ALREADY open, and otherwise says it could not confirm — it never opens pages just to look. */
 (function (g) {
   const HA = g.HA || (g.HA = {});
-  const WALL = /just a moment|cf-chl|challenge-platform|verify (that )?you are (a )?human|unusual traffic|px-captcha|attention required|access denied|التحقق من أنك/i;
+  const WALL = /just a moment|cf-chl|challenge-platform\/(?!scripts\/jsd)|verify (that )?you are (a )?human|unusual traffic|px-captcha|attention required|access denied|التحقق من أنك/i;
   const has = (re, h) => re.test(h);
   const link = (re) => new RegExp(`<a[^>]+href=["'][^"']*(?:${re})`, "i");
   const txt = (re) => new RegExp(`>\\s*(?:${re})\\s*<`, "i");

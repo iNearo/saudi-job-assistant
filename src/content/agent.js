@@ -50,14 +50,19 @@
       for (const el of root.querySelectorAll("*")) if (el.shadowRoot) walk(el.shadowRoot);
     };
     walk(document);
-    return out.filter((el) => !el.closest("[aria-hidden=true]") && !el.disabled && vis(el) && el !== document.getElementById("ha-fx-host"));
+    const ok = out.filter((el) => !el.closest("[aria-hidden=true]") && !el.disabled && vis(el) && el !== document.getElementById("ha-fx-host"));
+    /* the open pop-up first (LinkedIn's form sits at the end of the page and fell past the 110-item cap), then the step buttons, then the rest (v0.4 page-agent.js) */
+    const dlg = [...document.querySelectorAll('[role="dialog"], [aria-modal="true"], dialog[open]')].filter(vis), inDlg = (el) => dlg.some((d) => d.contains(el));
+    const STEPBTN = /^(next|continue|review|submit|apply|easy apply|التالي|متابعة|مراجعة|إرسال|ارسال|تقديم|قدّم)/i, isStep = (el) => STEPBTN.test(String(el.innerText || el.value || el.getAttribute("aria-label") || "").trim());
+    const APPLYBTN = /^(apply|easy apply|تقديم|قدّم)/i, first = ok.filter(inDlg), steps = ok.filter((el) => !inDlg(el) && isStep(el) && (el.closest("form") || APPLYBTN.test(String(el.innerText || el.getAttribute("aria-label") || "").trim())));      // a lone «Next» outside any form is a carousel arrow: not lifted
+    return [...first, ...steps, ...ok.filter((el) => !inDlg(el) && !isStep(el))];
   }
   /* what would clicking this do? login | account | final (submits an application) | null */
   const classify = (el, n) => {
     if (LOGIN.test(n) && !SUBMIT.test(n)) return "login";
     if (ACCOUNT.test(n) && !SUBMIT.test(n)) return "account";
     const form = el.closest("form"), inForm = !!form && !!form.querySelector("input:not([type=hidden]):not([type=submit]):not([type=button]),select,textarea");
-    if (SUBMIT.test(n) || (APPLYWORD.test(n) && (el.type === "submit" || inForm))) return "final";
+    if (SUBMIT.test(n) || (APPLYWORD.test(n) && (el.type === "submit" || inForm || /(^|\.)(naukrigulf|gulftalent)\.com$/i.test(location.hostname)))) return "final";          /* there the job page's «Apply» may send the application in one click */
     return null;
   };
   const describe = () => {
@@ -67,7 +72,7 @@
       const kind = kindOf(el), label = labelOf(el, kind);
       if (!label && !["input", "textarea", "select", "file", "password", "checkbox", "radio"].includes(kind)) continue;
       const i = els.push(el) - 1, sens = sensitiveEl(el, kind), n = N(label);
-      const d = { i, kind, label: HA.guard ? HA.guard.text(label).text : label };
+      const d = { i, kind, label: HA.guard ? HA.guard.text(label).text : label }; if (el.closest("form, [role=dialog], [aria-modal=true], dialog")) d.inForm = true;
       if (HA.guard?.isAiTrap(label)) d.aiTrap = true;
       if (el.type && !["text", "button", "submit"].includes(el.type) && el.tagName === "INPUT") d.type = el.type;
       if (kind === "input" || kind === "textarea" || kind === "select" || kind === "password") {
@@ -225,12 +230,32 @@
     return { ok: true, filled: r.filled.slice(0, 30), unknown: r.unknown.slice(0, 12), files: r.files, stuck: (r.stuck || []).slice(0, 8) };
   }
 
+  /* numbered yellow boxes over what the agent can act on (v0.4 markButtons): drawn only for the moment of a screenshot when it is stuck, then removed.
+     Our own frame / panel is hidden meanwhile so the picture shows the page itself. */
+  function boxes(on) {
+    document.getElementById("ha-boxes")?.remove();
+    const fx = document.getElementById("ha-fx-host"); if (fx) fx.style.visibility = on ? "hidden" : "";
+    const key = document.getElementById("ha-key"); if (key) key.style.visibility = on ? "hidden" : "";
+    if (!on) return 0;
+    const host = document.createElement("div"); host.id = "ha-boxes"; host.style.cssText = "position:fixed;inset:0;pointer-events:none;z-index:2147483647";
+    let n = 0;
+    els.forEach((el, i) => {
+      if (!el?.isConnected || n >= 60) return; const r = el.getBoundingClientRect();
+      if (r.width < 4 || r.height < 4 || r.bottom < 0 || r.top > innerHeight || r.right < 0 || r.left > innerWidth) return;
+      const b = document.createElement("div"); b.style.cssText = `position:fixed;left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px;border:2px solid #facc15;box-sizing:border-box`;
+      const t = document.createElement("span"); t.textContent = i; t.style.cssText = "position:absolute;left:-2px;top:-16px;background:#facc15;color:#000;font:bold 11px/14px monospace;padding:0 3px";
+      b.appendChild(t); host.appendChild(b); n++;
+    });
+    document.documentElement.appendChild(host); return n;
+  }
+
   ext.runtime.onMessage.addListener((m, sender, reply) => {
     if (!m || sender.id !== ext.runtime.id) return false;
     const run = async () => {
       switch (m.type) {
         case "agent:ping": return { ok: true, url: location.href };
         case "agent:snapshot": return { ok: true, snap: snapshot() };
+        case "agent:boxes": { const n = boxes(!!m.on); if (m.on) await new Promise((r) => { requestAnimationFrame(() => requestAnimationFrame(r)); setTimeout(r, 400); });          /* a minimized window draws no frames: never wait on them forever */ return { ok: true, n }; }
         case "agent:act": return await act(m.action || {});
         case "agent:autofill": return await autofill();
         case "agent:typeCode": return { ok: typeCode(m.code) };
