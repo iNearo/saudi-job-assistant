@@ -1256,8 +1256,9 @@
     "popup:open": async ({ url, key }) => { if (!/^https?:\/\//i.test(url || "")) throw new Error("رابط غير صالح"); await HA.popups.enqueue({ kind: "page", key: key || "page:" + HA.hash(url), url, w: 980, h: 860 }); return {}; },
     "popup:state": async () => HA.popups.state(),
     "fx:test": async () => { HA.pulse?.burst(4500); return {}; },
-    "dev:testUrl": async (m) => devTest(m),
-    "dev:siteRun": async () => devSiteRun(),
+    /* a test the diagnostics page asked for and that was refused (no saved jobs, profile missing, a run already going…) goes to the log too: the page's toast is gone after a few seconds */
+    "dev:testUrl": async (m) => devTest(m).catch((e) => { HA.devlog.auto("warn", `quick test refused: ${e?.message || e}`); throw e; }),
+    "dev:siteRun": async () => devSiteRun().catch((e) => { HA.devlog.auto("warn", `site test run refused: ${e?.message || e}`); throw e; }),
     "dev:testStop": async () => { await HA.store.patch("devTest", (x) => ({ ...(x || {}), running: false, status: "stopped" }), null); return {}; },
     "review:skip": async ({ id }) => { if (String(id).startsWith("r:")) await HA.outreachBg.skipReview(id.slice(2)); await removeReview(id); return {}; },
     "gmail:connect": async () => {
