@@ -5,7 +5,7 @@
    (same extension, safe file paths, no new permissions without a visible warning). */
 (function (g) {
   const HA = g.HA, ext = HA.ext;
-  const MANAGED = ["app", "background", "content", "data", "icons", "lib", "popup", "vendor"];
+  const MANAGED = ["app", "background", "content", "data", "debug", "fonts", "icons", "lib", "popup", "vendor"];   // every top folder of src/: one left out is never written (an update without debug/ broke the diagnostics page)
   const LIMITS = { files: 1200, one: 30 * 1024 * 1024, total: 90 * 1024 * 1024 };
 
   /* ---------- small helpers ---------- */
