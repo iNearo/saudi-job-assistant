@@ -544,4 +544,16 @@ assert.equal(JSON.parse(await readFile(new URL('data/recruiters.json', src), 'ut
     assert.doesNotMatch(mn, /\bWORK\b/);
   });
 }
+// «معاينة حيّة»: a small picture of each site window, in memory only, asked by the program page while it is open
+{
+  const mn = await readFile(new URL('background/main.js', src), 'utf8'), ap = await readFile(new URL('app/app.js', src), 'utf8');
+  t('live preview: pictures kept in memory, never stored', () => {
+    assert.match(mn, /const PREVIEW = new Map\(\);/);
+    assert.match(mn, /captureVisibleTab\(w\.winId, \{ format: "jpeg", quality: 35 \}\)/);
+    assert.match(mn, /"apply:preview": async \(\) => \(\{ list: applying \? await previews\(\) : \[\] \}\)/);
+    assert.doesNotMatch(mn.slice(mn.indexOf('async function previews'), mn.indexOf('async function devSiteRun')), /HA\.store|devlog/);
+    assert.match(ap, /if \(!live\.isConnected \|\| document\.hidden\) return;/);
+    assert.match(ap, /send\(\{ type: "apply:showWin", slot: p\.slot \}\)/);
+  });
+}
 console.log(`${n} passed`);

@@ -862,3 +862,12 @@ body.nav-enter #main>*>.card:nth-child(n+5),body.nav-enter #main .job:nth-child(
 .dv-state.done b{color:var(--ink)}
 .activity a.what{color:var(--ink2);text-decoration:none}
 .activity a.what:hover b{text-decoration:underline}
+/* «معاينة حيّة» — a small live picture of each site's window while a run goes */
+.live-prev{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px;margin-top:10px}
+.live-prev:empty{display:none}
+.lp-card{border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--card)}
+.lp-card.need{border-color:var(--maybe)}
+.lp-h{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border-bottom:1px solid var(--line)}
+.lp-img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;object-position:top;background:var(--field)}
+.lp-none{display:flex;align-items:center;justify-content:center;padding:10px;text-align:center;font-size:12px;color:var(--mute)}
+.lp-msg{padding:7px 10px;font-size:12px;line-height:1.5;color:var(--ink2);overflow-wrap:anywhere}

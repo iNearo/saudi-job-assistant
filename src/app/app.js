@@ -1657,7 +1657,7 @@
   const DONE = ["applied", "replied", "interview", "offer"];
   let DUPK = new Set();                                   // title|company of every job already applied to (the same job on another site counts as applied)
   async function viewJobs() {
-    const wrap = h("div"), prog = h("div"), aprog = h("div"), lbox = h("div", { id: "listingBox" }), list = h("div"), bar = h("div", { class: "selbar", hidden: true });
+    const wrap = h("div"), prog = h("div"), aprog = h("div"), live = h("div", { class: "live-prev" }), lbox = h("div", { id: "listingBox" }), list = h("div"), bar = h("div", { class: "selbar", hidden: true });
     const acard = HA.autoui.card({ noStop: true });          // the live automation status, made ONCE (it redraws itself) and kept right under the start box
     $main.replaceChildren(wrap); wrap.append(prog, acard, aprog, lbox, list, bar);
     /* board D: one card per running job — title, one status line, a bar, one row per site / lane */
@@ -1707,7 +1707,7 @@
       const acts = st.queue.flatMap((id) => (apps[id]?.history || []).filter((x) => x.t >= since && ACTAG[x.status]).map((x) => ({ id, x }))).sort((p, q) => q.x.t - p.x.t).slice(0, 60);
       const actList = acts.length ? h("div", { style: "margin-top:10px" }, h("b", {}, "النشاط"), h("ul", { class: "activity", id: "applyActivity" }, acts.map(({ id, x }) => { const j = jobsAll[id] || {}, a = apps[id] || {}, url = j.url || a.url, tg = ACTAG[x.status];
         return h("li", { class: tg[0] }, h("span", { class: "when" }, new Date(x.t).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })), h(url ? "a" : "span", { class: "what", ...(url ? { href: url, target: "_blank", rel: "noopener" } : {}) }, h("b", {}, String(j.title || a.title || "وظيفة").slice(0, 60)), (j.company || a.company) ? " — " + (j.company || a.company) : "", x.note ? " — " + String(x.note).slice(0, 90) : ""), h("span", { class: "tag" }, tg[1])); }))) : null;
-      aprog.replaceChildren(runCard("📨", title, sub, st.running ? Math.round(((st.idx || 0) / st.queue.length) * 100) : null, lanes, [...waits,
+      aprog.replaceChildren(runCard("📨", title, sub, st.running ? Math.round(((st.idx || 0) / st.queue.length) * 100) : null, lanes, [...waits, st.running ? live : null,
         actList,
         st.running ? h("p", { class: "hint", style: "margin:8px 0 0" }, "اترك المتصفح مفتوح — نقدّم في تبويبات بالخلفية بحساباتك. الإيقاف من «■ إيقاف الكل».") : h("div", { class: "row", style: "margin-top:8px" }, h("button", { class: "btn sm", onclick: async () => { await HA.store.remove("applyState"); drawApplyProg(); } }, "إخفاء"))]));
     };
@@ -1784,6 +1784,19 @@
             n > 10 ? h("button", { class: "btn sm", onclick: () => { F.platform = id; F.showAll = true; drawList(); list.scrollIntoView({ behavior: "smooth", block: "start" }); } }, `اعرض الكل في القائمة (${n})`) : null));
       }));
     };
+    /* «معاينة حيّة»: while a run goes, a small picture of each site's window (asked every few seconds, only while this page is in front) and what it does now */
+    const drawLive = async () => {
+      if (!live.isConnected || document.hidden) return;
+      const r = await send({ type: "apply:preview" }).catch(() => null), st = await HA.store.get("applyState", {});
+      live.replaceChildren(...(r?.list || []).map((p) => {
+        const name = p.name || "نافذة التقديم", msg = p.free ? "تنتظر الوظيفة الجاية" : String((p.slot === "main" ? st.msg : st.lanes?.[p.slot]) || "…").replace(/^[^:]{1,20}:\s*/, "");
+        return h("div", { class: "lp-card" + (st.waits?.[p.slot] ? " need" : "") },
+          h("div", { class: "lp-h" }, h("b", {}, name), h("button", { class: "btn sm", onclick: () => send({ type: "apply:showWin", slot: p.slot }) }, "افتح النافذة")),
+          p.url ? h("img", { class: "lp-img", src: p.url, alt: "صورة نافذة " + name }) : h("div", { class: "lp-img lp-none" }, "النافذة مصغّرة أو مغطّاة — ما تنصوّر"),
+          h("div", { class: "lp-msg" }, msg));
+      }));
+    };
+    clearInterval(viewJobs._lp); viewJobs._lp = setInterval(drawLive, 4000);
     S.refreshJobs = drawList; S.refreshListing = drawListing;
     await drawProg(); await drawApplyProg(); await drawListing(); await drawList();
     const onChange = (c, area) => { if (area !== "local" || S.view !== "jobs") return; if (c.searchState || c.autoState || (c.applyState && !!c.applyState.oldValue?.running !== !!c.applyState.newValue?.running) || c["outreachState:email"] || c["outreachState:li"]) drawProg(); else if (c.accounts || c.jobs || c.profile || c.cvFile) { clearTimeout(onChange._p); onChange._p = setTimeout(() => { if (S.view === "jobs") drawProg(); }, 400); } if (c.applyState) drawApplyProg(); if (c.listingState || c.jobs) { clearTimeout(onChange._l); onChange._l = setTimeout(drawListing, 300); } if (c.jobs || c.apps || c.settings) { clearTimeout(onChange._t); onChange._t = setTimeout(drawList, 400); } if (c.settings) { clearTimeout(onChange._s); onChange._s = setTimeout(drawListing, 500); } };
