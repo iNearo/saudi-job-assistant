@@ -62,7 +62,7 @@
     if (LOGIN.test(n) && !SUBMIT.test(n)) return "login";
     if (ACCOUNT.test(n) && !SUBMIT.test(n)) return "account";
     const form = el.closest("form"), inForm = !!form && !!form.querySelector("input:not([type=hidden]):not([type=submit]):not([type=button]),select,textarea");
-    if (SUBMIT.test(n) || (APPLYWORD.test(n) && (el.type === "submit" || inForm))) return "final";
+    if (SUBMIT.test(n) || (APPLYWORD.test(n) && (el.type === "submit" || inForm || /(^|\.)(naukrigulf|gulftalent)\.com$/i.test(location.hostname)))) return "final";          /* there the job page's «Apply» may send the application in one click */
     return null;
   };
   const describe = () => {
