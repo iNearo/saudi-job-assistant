@@ -60,7 +60,23 @@
     if (Date.now() < bridgeDownUntil) return;
     const send = bridgeQ; bridgeQ = [];
     fetch(BRIDGE, { method: "POST", headers: { "content-type": "text/plain" }, body: JSON.stringify(send), cache: "no-store" })
+      .then(async (r) => { if (r.status === 200) reloadIfNewer((await r.json().catch(() => null))?.version); })
       .catch(() => { bridgeDownUntil = Date.now() + 20e3; bridgeQ = send.concat(bridgeQ).slice(-300); });       // keep the last events: they arrive once the bridge starts
+  }
+  /* the bridge answers with the version of the files on disk (src/manifest.json). Newer than the one running (after a git pull / a new
+     release) → the extension reloads itself, so a developer never has to press ↻. Only while the bridge runs, only to a HIGHER version,
+     once per worker, and never in the middle of a search, an apply run or a test. */
+  let reloading = false;
+  async function reloadIfNewer(v) {
+    try {
+      const cur = ext.runtime.getManifest().version, cmp = HA.update?.compareVersions;
+      if (reloading || !v || !cmp || cmp(String(v), cur) <= 0 || typeof ext.runtime.reload !== "function") return;
+      for (const k of ["applyState", "searchState", "devTest"]) if ((await HA.store.get(k, null))?.running) return;
+      reloading = true;
+      push({ src: "AUTO", kind: "info", msg: `reloading: the files on disk are v${v}, running v${cur}` });
+      await flush();
+      setTimeout(() => ext.runtime.reload(), 500);
+    } catch { /* a reload check never breaks the logging */ }
   }
   function push(e) {
     try {
@@ -92,7 +108,7 @@
   }
 
   HA.devlog = {
-    KEY, MAX, SRC, PAUSE_MSG, clean, pair, push, flush, dry, dryOf, setDry, healOf, healOn, setHeal, testOn,
+    KEY, MAX, SRC, PAUSE_MSG, clean, pair, push, flush, dry, dryOf, setDry, healOf, healOn, setHeal, testOn, reloadIfNewer,
     /* one line per filter a test run skipped: what a normal run would have rejected, and why. Returns true (used inside .filter) */
     test: (msg, job) => { push({ src: "AUTO", kind: "test", msg: `[TEST MODE] ${msg}`, job: job?.title || "", url: job?.url || "" }); return true; },
     auto: mk("AUTO"), apply: mk("APPLY"), fill: mk("FILL"), agent: mk("AGENT"), safety: mk("SAFETY"),
