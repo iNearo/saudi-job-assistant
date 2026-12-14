@@ -379,6 +379,7 @@
     };
     const seenRadio = new Set();
     for (const el of root.querySelectorAll("input, textarea, select")) {
+      if (HA.autofill) HA.autofill.at = el.name || el.id || el.getAttribute("aria-label") || el.type;          // the field being filled now (its name, never its value): a stalled fill says where
       if (el.disabled || el.readOnly || el.type === "hidden" || el.type === "file" || /submit|button|image|reset|password/.test(el.type)) continue;
       if (!vis(el) || honeypot(el)) continue;
       const b = blobOf(el), q = labelOf(el);
