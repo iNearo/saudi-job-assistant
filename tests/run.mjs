@@ -198,14 +198,14 @@ assert.equal(JSON.parse(await readFile(new URL('data/recruiters.json', src), 'ut
 // one fixed work window: jobs reuse it, it waits between jobs, a page left for the person is never taken back
 {
   const mj = await readFile(new URL('background/main.js', src), 'utf8');
-  t('jobs reuse the work window', () => { assert.match(mj, /tab = await workReuse\(url\);/); assert.match(mj, /if \(!WORK\?\.free\) return null;/); });
-  t('between jobs the window waits, then closes itself', () => { assert.match(mj, /WORK\.free = true; await ext\.tabs\.update\(o\.tab\.id, \{ url: ext\.runtime\.getURL\("app\/wait\.html"\) \}\)/); assert.match(mj, /\}, 20000\);/); });
-  t('a closed work window is forgotten', () => assert.match(mj, /ext\.windows\?\.onRemoved\?\.addListener\(\(id\) => \{ if \(WORK\?\.winId === id\)/));
+  t('jobs reuse the work window', () => { assert.match(mj, /tab = await workReuse\(url, slot\);/); assert.match(mj, /const W = WORKS\.get\(slot\); if \(!W\?\.free\) return null;/); });
+  t('between jobs the window waits, then closes itself', () => { assert.match(mj, /W\.free = true; await ext\.tabs\.update\(o\.tab\.id, \{ url: ext\.runtime\.getURL\("app\/wait\.html"\) \}\)/); assert.match(mj, /\}, 20000\);/); });
+  t('a closed work window is forgotten', () => assert.match(mj, /ext\.windows\?\.onRemoved\?\.addListener\(\(id\) => \{ for \(const \[k, w\] of WORKS\) if \(w\.winId === id\)/));
 }
 // the work window is small the first time and then keeps the place / size the person gave it
 {
   const mj2 = await readFile(new URL('background/main.js', src), 'utf8');
-  t('work window: always the bottom-right corner of the browser window', () => { assert.doesNotMatch(mj2, /keepBounds|applyWinBounds/); assert.match(mj2, /getLastFocused\(\{ windowTypes: \["normal"\] \}\)/); assert.match(mj2, /win = await createWork\(url\);/); assert.match(mj2, /Math\.min\(560, bw - 40\)/); });
+  t('work window: always the bottom-right corner of the browser window', () => { assert.doesNotMatch(mj2, /keepBounds|applyWinBounds/); assert.match(mj2, /getLastFocused\(\{ windowTypes: \["normal"\] \}\)/); assert.match(mj2, /win = await createWork\(url, slot\);/); assert.match(mj2, /Math\.min\(560, bw - 40\)/); });
 }
 // the floating panel: only where the browser has it, a hide button, stop sends the real stop messages
 {
@@ -384,7 +384,7 @@ assert.equal(JSON.parse(await readFile(new URL('data/recruiters.json', src), 'ut
 // the apply window is desktop-sized (sites switch to a phone layout below ~1000 px); the small frame is only for pop-ups
 {
   const mj = await readFile(new URL('background/main.js', src), 'utf8');
-  t('apply window: small, page zoomed to desktop width, clicks scaled', () => { assert.match(mj, /const DESK = 1200;/); assert.match(mj, /scope: "per-tab"/); assert.match(mj, /if \(WORK\?\.tabId === id && ch\.status === "loading"\) workZoom\(id\)/); assert.match(mj, /x \*= z; y \*= z;/); });
+  t('apply window: small, page zoomed to desktop width, clicks scaled', () => { assert.match(mj, /const DESK = 1200;/); assert.match(mj, /scope: "per-tab"/); assert.match(mj, /if \(ch\.status === "loading" && \[\.\.\.WORKS\.values\(\)\]\.some\(\(w\) => w\.tabId === id\)\) workZoom\(id\)/); assert.match(mj, /x \*= z; y \*= z;/); });
 }
 // Greenhouse «Phone» pick-list is the country-code box: the country, never the phone number; back-window focus for pick-lists
 {
@@ -395,7 +395,7 @@ assert.equal(JSON.parse(await readFile(new URL('data/recruiters.json', src), 'ut
 // while a sign-in pop-up waits, the idle work window goes to the taskbar, and comes back for the next job
 {
   const mj = await readFile(new URL('background/main.js', src), 'utf8');
-  t('one window while signing in', () => { assert.equal((mj.match(/workDown\(\); await HA\.popups\.enqueue\(\{ kind: "login"/g) || []).length, 3); assert.match(mj, /if \(WORK\?\.free\) ext\.windows\.update\(WORK\.winId, \{ state: "minimized" \}\)/); assert.match(mj, /await ext\.windows\.update\(WORK\.winId, \{ state: "normal" \}\)/); });
+  t('one window while signing in', () => { assert.equal((mj.match(/workDown\(\); await HA\.popups\.enqueue\(\{ kind: "login"/g) || []).length, 3); assert.match(mj, /if \(SLOTS\.length < 2 && w\?\.free\) ext\.windows\.update\(w\.winId, \{ state: "minimized" \}\)/); assert.match(mj, /await ext\.windows\.update\(W\.winId, \{ state: "normal" \}\)/); });
 }
 // Live Debug: «النشاط» in the old log look (time · bold job · what happened · coloured tag)
 {
@@ -522,6 +522,26 @@ assert.equal(JSON.parse(await readFile(new URL('data/recruiters.json', src), 'ut
     assert.match(ap, /if \(trustedDead \|\| document\.visibilityState === "hidden"\) return \{ ok: false/);
     assert.match(ap, /if \(\/ما ردّت خلال\|hidden\/\.test\(r\?\.why \|\| ""\)\) trustedDead = true;/);
     assert.match(ap, /HA\.sleep\(8000\)\.then\(\(\) => \{ trustedDead = true;/);
+  });
+}
+// Jadarat: a fully drawn page with no sign-in button counts as signed in (the member links sit in a closed menu)
+{
+  const sj = await readFile(new URL('lib/sites.js', src), 'utf8');
+  t('jadarat signed-in without visible member links', () => assert.match(sj, /\/تفاصيل الوظيفة\|الوصف الوظيفي\|الإعلانات الوظيفية\|عن جدارات\/\.test\(body\)/));
+}
+// «دفعة وحدة»: each site gets ONE fixed, visible window (its tile of a grid), re-used job after job; the grid stays (never minimized) and never steals focus
+{
+  const mn = await readFile(new URL('background/main.js', src), 'utf8');
+  t('parallel: one tiled window per site', () => {
+    assert.match(mn, /const showTabs = async \(\) => \(await autoCfg\(\)\)\.showTabs !== false;/);
+    assert.match(mn, /const slotOf = async \(job\) => \(SLOTS\.length > 1 \? await laneOf\(job\) : "main"\);/);
+    assert.match(mn, /cols = Math\.ceil\(Math\.sqrt\(n\)\), rows = Math\.ceil\(n \/ cols\)/);
+    assert.match(mn, /focused: SLOTS\.length < 2/);
+    assert.match(mn, /if \(SLOTS\.length < 2 && w\?\.free\) ext\.windows\.update\(w\.winId, \{ state: "minimized" \}\)/);
+    assert.match(mn, /SLOTS = \(a\.flow \|\| "queue"\) === "queue" \? \[\] : Object\.keys\(lanes\)/);
+    assert.equal((mn.match(/await openTab\([^\n]*"apply", bt[^\n]*await slotOf\(job\)\)/g) || []).length, 2);
+    assert.match(mn, /applying = false; SLOTS = \[\];/);
+    assert.doesNotMatch(mn, /\bWORK\b/);
   });
 }
 console.log(`${n} passed`);
