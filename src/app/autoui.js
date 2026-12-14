@@ -98,7 +98,7 @@
     const pop = h("input", { type: "checkbox", id: id + "Pop", checked: auto.window !== "tab" || undefined }); pop.addEventListener("change", () => save({ window: pop.checked ? "popup" : "tab" }));
     return h("div", { class: "card", id, style: "margin:8px 0;padding:10px" }, h("b", {}, "ترتيب التقديم"), h("div", { class: "hint", style: "margin:2px 0 0" }, "علّم القنوات اللي تبيها (تقدر تختار قناتين مثلاً) ورتّبها بالأسهم — اللي ما علّمتها ما تشتغل."), list,
       rad("queue", "🚶 طابور — واحد ورا الثاني بهالترتيب", "نخلّص الأول ثم الثاني… وتشوف كل صفحة وهي تشتغل. الأدق والأوضح."),
-      rad("parallel", "⚡ دفعة وحدة — كلها مع بعض", "كل قناة بمسارها في نفس الوقت (أسرع)، وصفحات التقديم تشتغل بالخلفية."),
+      rad("parallel", "⚡ دفعة وحدة — كلها مع بعض", "كل قناة بمسارها في نفس الوقت (أسرع): كل موقع له نافذة ثابتة، والنوافذ موزّعة جنب بعض على الشاشة."),
       h("label", { class: "row", for: id + "Show", style: "gap:6px;cursor:pointer;margin:6px 0 0" }, show, h("span", {}, "اعرض صفحات التقديم وهي تشتغل (شريط أخضر فوق كل صفحة + بطاقة تحت). صفحات البحث لها خيار في الإعدادات.")),
       h("label", { class: "row", for: id + "Pop", style: "gap:6px;cursor:pointer;margin:6px 0 0" }, pop, h("span", {}, "افتحها في نافذة منبثقة (Pop-up) بدل تبويب جديد — ما تختلط بتبويباتك")));
   };

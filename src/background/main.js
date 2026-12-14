@@ -120,8 +120,8 @@
     throw new Error("الصفحة ما استجابت" + (last ? ` (${String(last.message || last).slice(0, 60)})` : ""));
   }
   /* the pages the automation opens: in front (the person sees each page — and a hidden tab is slowed down by the browser, which made LinkedIn half-work),
-     with a green bar on top saying what is happening there. «auto.showTabs: false» keeps them in the background. With «دفعة وحدة» (all lanes at once) the
-     application tabs stay in the background (several can't be in front together). */
+     with a green bar on top saying what is happening there. «auto.showTabs: false» keeps them in the background. With «دفعة وحدة» (all lanes at once)
+     each site has its own window, side by side (see WORKS below). */
   const themeArgs = async () => [await HA.theme.mode().catch(() => "auto"), HA.theme.pal(false), HA.theme.pal(true)];
   const BANNER = new Map();          // tabId → { text, lines: [{t, key}] }
   /* the green bar on top (what the page is for) + a live feed card at the bottom (what we just did / noticed). Runs INSIDE the page: no outside references. */
@@ -158,18 +158,23 @@
   ext.tabs.onUpdated.addListener((tabId, ch) => { if (ch.status === "complete" && BANNER.has(tabId)) { const st = BANNER.get(tabId); banner(tabId, st.text); } });
   ext.tabs.onRemoved.addListener((tabId) => BANNER.delete(tabId));
   const autoCfg = async () => (await HA.store.get("settings", {})).auto || {};
-  const showTabs = async (kind) => { const a = await autoCfg(); if (a.showTabs === false) return false; return kind === "apply" ? (a.flow || "queue") === "queue" : true; };
+  const showTabs = async () => (await autoCfg()).showTabs !== false;          // «دفعة وحدة» too: each site has its own visible window (a hidden page draws nothing and real clicks wait on it)
   /* the work pages open in a small pop-up WINDOW (no tab bar, nothing mixed into the person's own tabs) — «auto.window: "tab"» brings back a normal tab */
   const PERF = { tabs: 0, wins: 0, reused: 0, t0: 0 };          // [PERF] what a search opens (Live Debug / debug bridge)
   /* ONE fixed work window: each job (and each shown search page) loads in the same window instead of a new window opening and closing per job.
      Between jobs it shows «نجهّز الوظيفة الجاية» (app/wait.html) and does not grab the focus again; it closes itself 20 s after the last job.
      A page left for the person to finish (keepOpen) stays theirs: that window stops being the work window and the next job gets a new one. */
-  let WORK = null, workIdle = null;          // { winId, tabId, free, prev }
-  ext.windows?.onRemoved?.addListener((id) => { if (WORK?.winId === id) { clearTimeout(workIdle); WORK = null; } });
+  /* «طابور»: one window (slot "main"). «دفعة وحدة»: one FIXED window per site (slot = its lane), side by side as a grid, each re-used job after job */
+  const WORKS = new Map();                   // slot → { winId, tabId, free, prev, idle }
+  let SLOTS = [];                            // the lanes running at once (set by applyLoop); empty = one window
+  const slotOf = async (job) => (SLOTS.length > 1 ? await laneOf(job) : "main");
+  ext.windows?.onRemoved?.addListener((id) => { for (const [k, w] of WORKS) if (w.winId === id) { clearTimeout(w.idle); WORKS.delete(k); } });
   /* its place and size: small, always in the bottom-right corner (the same frame as the pop-ups, background/popups.js) */
-  async function workBounds() {
+  async function workBounds(slot) {
     let b = null; try { b = await ext.windows.getLastFocused({ windowTypes: ["normal"] }); } catch { /* */ }          // the person's browser window (never a pop-up): its bottom-right corner
-    const bw = b?.width || 1280, bh = b?.height || 800, bl = b?.left ?? 0, bt = b?.top ?? 0, w = Math.min(560, bw - 40), h = Math.min(720, bh - 40);          // a small corner window — the page inside is zoomed out (workZoom) so sites still show their desktop layout
+    const bw = b?.width || 1280, bh = b?.height || 800, bl = b?.left ?? 0, bt = b?.top ?? 0, w = Math.min(560, bw - 40), h = Math.min(720, bh - 40);
+    const i = SLOTS.indexOf(slot);
+    if (SLOTS.length > 1 && i >= 0) { const n = SLOTS.length, cols = Math.ceil(Math.sqrt(n)), rows = Math.ceil(n / cols), cw = Math.floor(bw / cols), ch = Math.floor(bh / rows); return { width: cw, height: ch, left: bl + (i % cols) * cw, top: bt + Math.floor(i / cols) * ch }; }          // its tile of the grid          // a small corner window — the page inside is zoomed out (workZoom) so sites still show their desktop layout
     return { width: w, height: h, left: Math.max(0, bl + bw - w - 16), top: Math.max(0, bt + bh - h - 16) };
   }
   /* a small window would make sites switch to their PHONE layout (other buttons, other pop-ups — the rules here are written for the desktop one).
@@ -182,35 +187,35 @@
       if (Math.abs(((await ext.tabs.getZoom(tabId).catch(() => 1)) || 1) - z) > 0.01) await ext.tabs.setZoom(tabId, z);
     } catch { /* closed / no zoom API */ }
   }
-  ext.tabs?.onUpdated?.addListener((id, ch) => { if (WORK?.tabId === id && ch.status === "loading") workZoom(id); });
-  ext.windows?.onBoundsChanged?.addListener((w) => { if (WORK?.winId === w.id) workZoom(WORK.tabId); });
-  async function createWork(url) {          // saved place first; a place now off-screen (another monitor) falls back to the size alone, then the browser's default
-    const b = await workBounds(), base = { url, type: "popup", focused: true };
+  ext.tabs?.onUpdated?.addListener((id, ch) => { if (ch.status === "loading" && [...WORKS.values()].some((w) => w.tabId === id)) workZoom(id); });
+  ext.windows?.onBoundsChanged?.addListener((x) => { for (const w of WORKS.values()) if (w.winId === x.id) workZoom(w.tabId); });
+  async function createWork(url, slot) {          // saved place first; a place now off-screen (another monitor) falls back to the size alone, then the browser's default
+    const b = await workBounds(slot), base = { url, type: "popup", focused: SLOTS.length < 2 };          // side-by-side windows never take the focus from each other
     for (const t of [b, { width: b.width, height: b.height }, {}]) { try { return await ext.windows.create({ ...base, ...t }); } catch { /* next */ } }
     return null;
   }
   /* while the person signs in, the idle work window (empty, between jobs) goes down to the taskbar: one window on screen, not two */
-  const workDown = () => { if (WORK?.free) ext.windows.update(WORK.winId, { state: "minimized" }).catch(() => {}); };
-  async function workReuse(url) {
-    if (!WORK?.free) return null;
-    const cur = await ext.tabs.get(WORK.tabId).catch(() => null);
-    if (!cur || cur.windowId !== WORK.winId) { WORK = null; return null; }
-    clearTimeout(workIdle); WORK.free = false;
-    await ext.windows.update(WORK.winId, { state: "normal" }).catch(() => {});          // back from the taskbar (it went down while a sign-in pop-up waited)
+  const workDown = () => { const w = WORKS.get("main"); if (SLOTS.length < 2 && w?.free) ext.windows.update(w.winId, { state: "minimized" }).catch(() => {}); };          // the grid windows stay where they are
+  async function workReuse(url, slot) {
+    const W = WORKS.get(slot); if (!W?.free) return null;
+    const cur = await ext.tabs.get(W.tabId).catch(() => null);
+    if (!cur || cur.windowId !== W.winId) { WORKS.delete(slot); return null; }
+    clearTimeout(W.idle); W.free = false;
+    await ext.windows.update(W.winId, { state: "normal" }).catch(() => {});          // back from the taskbar (it went down while a sign-in pop-up waited)
     const wait = loadDone(cur.id); await ext.tabs.update(cur.id, { url }).catch(() => {}); await wait;
     return (await ext.tabs.get(cur.id).catch(() => null)) || cur;
   }
-  async function openTab(url, kind, text) {
+  async function openTab(url, kind, text, slot = "main") {
     const cfg = await autoCfg(), active = await showTabs(kind);
     if (kind === "search") PERF.tabs++;
     const prev = active ? (await ext.tabs.query({ active: true, lastFocusedWindow: true }).catch(() => []))[0] : null;
     let tab = null, win = null;
     if (active && cfg.window !== "tab" && ext.windows?.create) {
-      tab = await workReuse(url);
-      if (tab) { win = { id: WORK.winId, work: true }; if (kind === "search") PERF.reused++; }
+      tab = await workReuse(url, slot);
+      if (tab) { win = { id: WORKS.get(slot).winId, work: true }; if (kind === "search") PERF.reused++; }
       else {
-        try { win = await createWork(url); tab = win?.tabs?.[0] || null; if (win && kind === "search") PERF.wins++; } catch { win = null; tab = null; }
-        if (win && tab) { win.work = true; WORK = { winId: win.id, tabId: tab.id, free: false, prev }; workZoom(tab.id); }
+        try { win = await createWork(url, slot); tab = win?.tabs?.[0] || null; if (win && kind === "search") PERF.wins++; } catch { win = null; tab = null; }
+        if (win && tab) { win.work = true; WORKS.set(slot, { winId: win.id, tabId: tab.id, free: false, prev }); workZoom(tab.id); }
       }
     }
     if (!tab) tab = await ext.tabs.create({ url, active });
@@ -219,12 +224,13 @@
   }
   async function closeTab(o) {
     BANNER.delete(o.tab.id);
-    if (o.win?.work && WORK && o.win.id === WORK.winId && o.tab.id === WORK.tabId) {          // the work window stays: it waits for the next job
-      WORK.free = true; await ext.tabs.update(o.tab.id, { url: ext.runtime.getURL("app/wait.html") }).catch(() => {});
-      clearTimeout(workIdle);
-      workIdle = setTimeout(async () => {
-        if (!WORK?.free) return;
-        const w = WORK; WORK = null; await ext.windows.remove(w.winId).catch(() => {});
+    const slot = o.win?.work ? [...WORKS].find(([, w]) => w.winId === o.win.id && w.tabId === o.tab.id)?.[0] : null, W = slot && WORKS.get(slot);
+    if (W) {          // the work window stays: it waits for the next job
+      W.free = true; await ext.tabs.update(o.tab.id, { url: ext.runtime.getURL("app/wait.html") }).catch(() => {});
+      clearTimeout(W.idle);
+      W.idle = setTimeout(async () => {
+        if (!W.free || WORKS.get(slot) !== W) return;
+        const w = W; WORKS.delete(slot); await ext.windows.remove(w.winId).catch(() => {});
         if (w.prev?.id) { ext.tabs.update(w.prev.id, { active: true }).catch(() => {}); if (w.prev.windowId != null) ext.windows?.update?.(w.prev.windowId, { focused: true }).catch(() => {}); }
       }, 20000);
       return;
@@ -815,6 +821,7 @@
       /* sign-in check for EVERY chosen site right at the start (all at once, not waiting for each lane): a site the person is signed out of gets its sign-in page opened now, so they sign in while the first lanes run */
       if (!st0.isolated) for (const pl of Object.keys(lanes).filter((l) => LOGIN_URL[l])) preLogin(pl, jobs[lanes[pl][0]]).catch(() => {});
       let why;
+      SLOTS = (a.flow || "queue") === "queue" ? [] : Object.keys(lanes).sort((x, y) => rank(x) - rank(y));
       if ((a.flow || "queue") === "queue") { why = []; for (const [lane, ids] of Object.entries(lanes).sort((x, y) => rank(x[0]) - rank(y[0]))) { const w = await runLane(lane, ids); why.push(w); if (w === "stopped") break; } }
       else why = await Promise.all(Object.entries(lanes).map(([lane, ids]) => runLane(lane, ids)));
       const cur = await HA.store.get("applyState", null);
@@ -830,7 +837,7 @@
           note("ha-run-done", "انتهى التشغيل", `${ok} طلب مُرسل • ${wait} ينتظرك • ${bad} ما نجح`, false, { type: "done", target: "apps" }); }
         await setApply({ running: false, waits: {}, waiting: null, msg: why.includes("cap") ? `وصلنا الحد اليومي لـ ${(cur.capped || []).map((k) => (k === "gmail" ? "Gmail" : PNAME[k] || k)).join("، ") || "موقع"} — ${ok} طلب مرسل. الباقي يكمل بكرة.` : `انتهينا — ${ok} طلب مرسل` });
       }
-    } finally { clearInterval(ka); applying = false; await ext.alarms.clear("ha-watch").catch(() => {});
+    } finally { clearInterval(ka); applying = false; SLOTS = []; await ext.alarms.clear("ha-watch").catch(() => {});
       const q = await getQ(); if (q.length) await note("ha-review", "رسائل تنتظر مراجعتك", `${q.length} رسالة تقديم جاهزة — راجعها وأرسلها من النافذة المنبثقة.`, false); const sst = await HA.store.get("searchState", null); if (sst?.running) ext.alarms.create("ha-watch", { periodInMinutes: 1 });
     }
   }
@@ -940,7 +947,8 @@
     const pl = job.source;
     if (loginOk[pl] && Date.now() - loginOk[pl] < 15 * 60e3) return true;
     let opened = null;
-    for (let waited = 0; waited <= 600; waited += 14) {
+    const w0 = Date.now();                                   /* by the clock: a round (pause + a check that may open the site) takes far longer than 14 s */
+    for (let waited = 0; Date.now() - w0 <= 600e3; waited = Math.round((Date.now() - w0) / 1000)) {
       const cur = await HA.store.get("applyState", null);
       if (!cur?.running) { if (opened) HA.popups.closeByKey("login:" + pl); return false; }
       if ((cur.force || []).includes(pl)) { loginOk[pl] = Date.now(); if (opened) HA.popups.closeByKey("login:" + pl); await setWait(pl, null); return true; }
@@ -1014,7 +1022,7 @@
     if (!/^https?:\/\//i.test(url || "")) return t0;
     if (!(await extAllowed())) return { ...t0, reason: "ext_perm", trace: ["ما عندنا إذن «كل المواقع» لفتح مواقع الشركات بالسكربت — فعّله من الإعدادات ← التقديم (زر «اسمح بمواقع الشركات»)"] };
     const bt = `نقدّم عبر موقع الشركة: ${String(job.title || "").slice(0, 45)}${job.company ? " — " + String(job.company).slice(0, 35) : ""}`;
-    const opened = await openTab(url, "apply", bt), t = opened.tab, taskId = HA.uid();
+    const opened = await openTab(url, "apply", bt, await slotOf(job)), t = opened.tab, taskId = HA.uid();
     EXT_TABS.add(t.id);
     await HA.store.patch("applyTasks", (m) => { m[taskId] = { taskId, id: job.id, tabId: t.id, job: { id: job.id, url, title: job.title, company: job.company, source: "external" }, dryRun: !!st.dryRun, hops: 0, startedAt: Date.now(), ext: true }; return m; }, {});
     await waitComplete(t.id).catch(() => {}); await injectExt(t.id); await banner(t.id, bt); ext.tabs.sendMessage(t.id, { type: "apply:kick" }).catch(() => {});
@@ -1096,7 +1104,7 @@
     const ap0 = await HA.store.get("applyState", {}), nth = Object.keys(ap0?.results || {}).length + 1, tot = (ap0?.queue || []).length;
     const bt = `🔎 جاري فحص الوظيفة والتقديم عليها: ${String(job.title || "").slice(0, 50)}${job.company ? " — " + String(job.company).slice(0, 40) : ""} (${PNAME[job.source] || job.source}) • ${nth} من ${tot}`;
     const before = new Set((await ext.tabs.query({}).catch(() => [])).map((x) => x.id));
-    const opened = tab ? null : await openTab(job.url, "apply", bt);
+    const opened = tab ? null : await openTab(job.url, "apply", bt, await slotOf(job));
     const t = tab || opened.tab;
     const taskId = HA.uid();
     await HA.store.patch("applyTasks", (m) => { m[taskId] = { taskId, id: job.id, tabId: t.id, job: { id: job.id, url: job.url, title: job.title, company: job.company, source: job.source }, dryRun: !!st.dryRun, hops: 0, startedAt: Date.now() }; return m; }, {});
