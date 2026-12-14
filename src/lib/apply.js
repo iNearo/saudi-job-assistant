@@ -150,12 +150,14 @@
   const CLOSEY = /^(dismiss|close|x|✕|إغلاق|اغلاق)$/i;
   const realControls = (r) => deepAll("input:not([type=hidden]), select, textarea", r).filter(vis).length + deepAll("button, [role=button], a[role=button]", r).filter((b) => vis(b) && !CLOSEY.test(T(b)) && !CLOSEY.test((b.getAttribute("aria-label") || "").trim()) && !/dismiss|close/i.test(b.getAttribute("aria-label") || "")).length;
   /* a click the page cannot tell from a real one: the browser itself presses the mouse at the element's centre (needs the optional «debugger» permission; the browser shows its own «debugging» bar while it happens) */
+  let trustedDead = false;                       // a real click that got no answer once will get none on this page: stop waiting on each field
   async function trustedClick(el) {
+    if (trustedDead || document.visibilityState === "hidden") return { ok: false, why: "the page is hidden (minimized or covered) — no real click" };
     try {
       el.scrollIntoView?.({ block: "center" }); await HA.sleep(350);
       const r = el.getBoundingClientRect(); let x = r.left + r.width / 2, y = r.top + r.height / 2, w = el.ownerDocument.defaultView;
       while (w && w.frameElement) { const fr = w.frameElement.getBoundingClientRect(); x += fr.left; y += fr.top; w = w.parent; }
-      return await Promise.race([ext.runtime.sendMessage({ type: "apply:trustedClick", x: Math.round(x), y: Math.round(y) }), HA.sleep(8000).then(() => ({ ok: false, why: "no answer in 8 s" }))]);          // one click never holds the whole form
+      return await Promise.race([ext.runtime.sendMessage({ type: "apply:trustedClick", x: Math.round(x), y: Math.round(y) }).then((r) => { if (/ما ردّت خلال|hidden/.test(r?.why || "")) trustedDead = true; return r; }), HA.sleep(8000).then(() => { trustedDead = true; return { ok: false, why: "no answer in 8 s" }; })]);          // one click never holds the whole form
     } catch (e) { return { ok: false, why: String(e.message || e) }; }
   }
   HA.trustedClick = trustedClick;
