@@ -305,7 +305,7 @@
     if (cur?.screen?.skipped) parts.push(`تخطّينا ${cur.screen.skipped} وظيفة ما تناسبك`);
     if (cur?.agent?.tried) parts.push(`الوكيل الذكي: ${cur.agent.applied || 0}/${cur.agent.tried}`);
     if (ap && !n("applied") && !n("dry_run") && (ap.queue || []).length) {      // nothing was actually applied: say it plainly, with the reasons
-      const RS = { login: "ما فيه جلسة دخول", captcha: "طلب تحقق بشري", no_modal: "ما انفتح نموذج التقديم", no_apply_button: "ما لقينا زر التقديم", external: "التقديم عبر موقع الشركة", questions: "أسئلة تحتاج جوابك", requirements: "السيرة ما تطابق", validation: "الموقع رفض الإرسال", unconfirmed: "ما تأكد الإرسال", no_button: "ما لقينا زر التالي", closed: "الوظيفة مغلقة", disabled: "الموقع معطّل", failed: "فشل" };
+      const RS = { login: "ما فيه جلسة دخول", captcha: "طلب تحقق بشري", no_modal: "ما انفتح نموذج التقديم", no_apply_button: "ما لقينا زر التقديم", daily_limit: "حد لنكدن اليومي", external: "التقديم عبر موقع الشركة", questions: "أسئلة تحتاج جوابك", requirements: "السيرة ما تطابق", validation: "الموقع رفض الإرسال", unconfirmed: "ما تأكد الإرسال", no_button: "ما لقينا زر التالي", closed: "الوظيفة مغلقة", disabled: "الموقع معطّل", failed: "فشل" };
       const cnt = {}; for (const jid of ap.queue) { const a = apps[jid]; const k = a?.reason || a?.status; if (k && a?.status !== "applied") cnt[k] = (cnt[k] || 0) + 1; }
       const top = Object.entries(cnt).sort((x, y) => y[1] - x[1]).slice(0, 3).map(([k, v]) => `${RS[k] || k} (${v})`).join("، ");
       parts.unshift(`⚠ ما تم التقديم على أي وظيفة فعلياً${top ? " — الأسباب: " + top : ""} — افتح «طلباتي» و«تفاصيل ما صار»`);

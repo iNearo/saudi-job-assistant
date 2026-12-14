@@ -837,3 +837,28 @@ body.nav-enter #main>*>.card:nth-child(n+5),body.nav-enter #main .job:nth-child(
 }
 .dv-shot{width:168px;max-height:120px;object-fit:cover;object-position:top;border:1px solid var(--line);border-radius:8px;cursor:zoom-in;transition:transform .15s var(--ease)}
 .dv-shot:hover{transform:scale(1.03)}
+
+/* the run log («النشاط»), the first version's look: time · text · coloured label, newest on top */
+.activity{list-style:none;margin:8px 0 0;padding:0;max-height:240px;overflow:auto;scrollbar-width:thin}
+.activity li{display:grid;grid-template-columns:auto 1fr;grid-template-areas:"when what" "when tag";column-gap:10px;row-gap:3px;align-items:start;padding:8px 0;border-bottom:1px solid var(--line);font-size:13px;animation:fadeUp .25s ease both}
+.activity li:last-child{border-bottom:none}
+.activity .when{grid-area:when;font-size:11px;font-weight:650;color:var(--mute);direction:ltr;font-variant-numeric:tabular-nums;padding-top:2px;min-width:38px}
+.activity .what{grid-area:what;min-width:0;line-height:1.5;overflow-wrap:anywhere;color:var(--ink2)}
+.activity .what b{color:var(--ink);font-weight:650}
+.activity .tag{grid-area:tag;justify-self:start;font-size:10.5px;font-weight:700;line-height:1.7;padding:0 9px;border-radius:999px;color:var(--mute);background:var(--line)}
+.activity .applied .tag{background:var(--good-bg);color:var(--good)}
+.activity .test .tag{background:var(--info-bg);color:var(--info)}
+.activity .review .tag{background:var(--maybe-bg);color:var(--maybe)}
+.activity .error .tag{background:var(--weak-bg);color:var(--weak)}
+.activity .step .what{color:var(--mute)}
+/* Live Debug: the state of the test run in one clear line (testing now / waiting for you / finished) */
+.dv-state{margin:12px 0 8px;padding:10px 14px;border-radius:12px;border:1px solid var(--line);font-size:13.5px;line-height:1.6}
+.dv-state b{display:block;font-size:14.5px}
+.dv-state div{color:var(--mute);margin-top:2px}
+.dv-state.run{background:var(--good-bg);border-color:var(--good)}
+.dv-state.run b{color:var(--good)}
+.dv-state.wait{background:var(--maybe-bg);border-color:var(--maybe)}
+.dv-state.wait b{color:var(--maybe)}
+.dv-state.done b{color:var(--ink)}
+.activity a.what{color:var(--ink2);text-decoration:none}
+.activity a.what:hover b{text-decoration:underline}

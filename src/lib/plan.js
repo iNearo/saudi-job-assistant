@@ -8,7 +8,10 @@
   const PRI = ["أولى", "ثانية", "ثالثة", "رابعة", "خامسة", "سادسة", "سابعة", "ثامنة", "تاسعة", "عاشرة"];
   const PR = (r) => { const m = String(r.priority || "").match(new RegExp(PRI.join("|"))); return m ? PRI.indexOf(m[0]) : 99; };
   const dayStart = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); };
-  const fits = (j) => j.goalOk === true && j.locOk === true;
+  /* a job kept for ANOTHER Gulf nationality (Emiratisation, «Omani nationals only», …) is closed to a Saudi job seeker whatever its title */
+  const OTHER_NAT = /emirati[sz]ation|omani[sz]ation|qatari[sz]ation|kuwaiti[sz]ation|bahraini[sz]ation|(uae|emirati|omani|qatari|kuwaiti|bahraini) nationals?( only)?|للمواطنين (الإماراتيين|العمانيين|القطريين|الكويتيين|البحرينيين)|توطين (الإمارات|عمان|قطر|الكويت|البحرين)/i;
+  const otherNat = (j) => OTHER_NAT.test(`${j.title || ""} ${j.snippet || ""} ${String(j.description || "").slice(0, 3000)}`);
+  const fits = (j) => j.goalOk === true && j.locOk === true && !otherNat(j);
   /* when was it applied: the stamp, or — for an application whose stamp was lost by an older manual status change — the moment its history says «applied» */
   const appliedTime = (a) => a?.appliedAt || (a?.history || []).find((x) => x.status === "applied")?.t || 0;
   const todayCount = (apps) => Object.values(apps || {}).filter((a) => APPLIED.includes(a.status) && appliedTime(a) >= dayStart()).length;
@@ -64,7 +67,8 @@
 
   /* the same job posted on two sites (same title + same company) is ONE job: never apply to it twice */
   const clean = (s) => HA.norm(String(s || "")).replace(/[^\p{L}\p{N} ]/gu, " ").replace(/\s+/g, " ").trim();
-  const dupKey = (j) => { const t = clean(j.title), c = clean(j.company); return t.length >= 4 && c.length >= 2 ? t + "|" + c : ""; };
+  const HIDDEN_CO = /confidenti|undisclosed|not disclosed|سري|غير معلن|شركه (سريه|خاصه)$/i;       // «Confidential» is not ONE company: two such jobs with the same title are two jobs (v0.4 applications.js)
+  const dupKey = (j) => { const t = clean(j.title), c = clean(j.company); return t.length >= 4 && c.length >= 2 && !HIDDEN_CO.test(c) ? t + "|" + c : ""; };
   const appliedKeys = (apps, jobs) => {
     const ks = new Set();
     for (const [id, a] of Object.entries(apps || {})) if (APPLIED.includes(a.status)) { const k = dupKey({ title: a.title || jobs?.[id]?.title, company: a.company || jobs?.[id]?.company }); if (k) ks.add(k); }
@@ -83,7 +87,7 @@
     const done = appliedKeys(s.apps, s.jobs), seen = new Set();
     /* loose = the customer's own filters gave too little: also the jobs whose place is right and that are in HIS field by major / CV (never an excluded word, never another field) */
     const ok = (j) => fits(j) || (loose && j.locOk === true && j.goalOk !== true && jobFit(j, s.goals || {}, { profile: s.profile, cvText: s.cv?.text }) === "field");
-    return Object.values(s.jobs).filter((j) => ok(j) && !APPLIED.includes(s.apps[j.id]?.status) && !applyOff(j, s)).filter((j) => { const k = dupKey(j); if (k && done.has(k)) return false; if (k) { if (seen.has(k)) return false; seen.add(k); } return true; }).sort((a, b) => (b.score || 0) - (a.score || 0));
+    return Object.values(s.jobs).filter((j) => ok(j) && !APPLIED.includes(s.apps[j.id]?.status) && s.apps[j.id]?.reason !== "closed" && !applyOff(j, s))      // a posting found closed is never tried again.filter((j) => { const k = dupKey(j); if (k && done.has(k)) return false; if (k) { if (seen.has(k)) return false; seen.add(k); } return true; }).sort((a, b) => (b.score || 0) - (a.score || 0));
   }
   const SOFT_POOL = 8, SOFT_FLOOR = 3.5;
   /* a diagnostics-page run (s.devRun): every job found (or every job ticked) is queued; `bypassed` says what a normal run would have left out and why */
@@ -289,5 +293,5 @@
   const ORDER_ON = (auto = {}) => { const all = ORDER(auto), on = Array.isArray(auto.orderOn) ? auto.orderOn.filter((x) => all.includes(x)) : null; return on && on.length ? all.filter((k) => on.includes(k)) : all; };
   /* «وظايف تناسبك»: the titles the person's major and CV point to (catalogue names only — the same lists the field gate uses), for him to add to his goals */
   const suggestTitles = (major, cvText) => { const out = []; const byMajor = fieldTitles(String(major || "")); for (const t of byMajor.length ? byMajor : cvTitles(cvText))   /* the major decides; the CV words (e.g. «English» → translator) only when no major is known */ if (!out.some((x) => x.en === t.en)) out.push(t); return out.slice(0, 10); };
-  HA.plan = { suggestTitles, jobFit, isGeneral, ORDER_ON, APPLIED, PR, fits, todayCount, appliedTime, siteKey, capOf, SITE_MAX, obstacles, obstacleKind: kindOf, usedToday, limitBySite, roomTotal, dupKey, appliedKeys, snapshot, eligibleJobs, jobIds, recIds, channel, usable, startCfg, stats, widenStep, applyOff, fieldTitles, cvTitles, GENERAL, CHANNELS, ORDER };
+  HA.plan = { otherNat, suggestTitles, jobFit, isGeneral, ORDER_ON, APPLIED, PR, fits, todayCount, appliedTime, siteKey, capOf, SITE_MAX, obstacles, obstacleKind: kindOf, usedToday, limitBySite, roomTotal, dupKey, appliedKeys, snapshot, eligibleJobs, jobIds, recIds, channel, usable, startCfg, stats, widenStep, applyOff, fieldTitles, cvTitles, GENERAL, CHANNELS, ORDER };
 })(globalThis);

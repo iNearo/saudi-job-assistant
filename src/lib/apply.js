@@ -9,6 +9,7 @@
   const T = (e) => (e?.innerText || e?.textContent || "").replace(/\s+/g, " ").trim();
   const vis = (e) => HA.autofill.vis(e);
   const SUCCESS = /(application (?:was )?(?:sent|submitted)|your application (?:was|has been) (?:sent|submitted)|successfully (?:applied|submitted)|thank you for applying|you(?:'|’)?ve applied|تم (?:التقديم|تقديم|إرسال|ارسال)|تقدمت بنجاح|شكرا لتقديمك|شكراً لتقديمك|تم تقديم طلبك)/i;
+  const LI_LIMIT = /reached (?:today'?s|the daily) easy apply limit|exceeded the daily application limit|continue applying tomorrow|limit daily submissions/i;      // LinkedIn's own daily cap (seen by GodsScion / naumov bots)
   const ALREADY = /(already applied|you(?:'|’)?ve already applied|applied (?:\d|on|today|yesterday|just)|تم التقديم مسبق|سبق وأن قدمت|سبق و قدمت|قدمت مسبق|تم التقديم على هذه الوظيفة)/i;
   const CLOSED = { test: (t) => HA.applyClosed(t) };     /* lib/guard.js: a closing-DATE label is not «closed» */
   const WALL = /(i'?m not a robot|verify you'?re human|security verification|let'?s do a quick security check|التحقق الأمني|لست روبوت)/i;
@@ -100,7 +101,7 @@
     }
     return n;
   }
-  const errorsIn = (root) => [...deepAll('[role=alert], [aria-invalid=true], .artdeco-inline-feedback--error, [class*="error" i], [class*="invalid" i]', root)].filter(vis).map((e) => T(e) || e.getAttribute("aria-label") || e.name || "").filter(Boolean).slice(0, 4);
+  const errorsIn = (root) => [...deepAll('[role=alert], [aria-invalid=true], .artdeco-inline-feedback--error, [class*="error" i], [class*="invalid" i], [data-testid="text-input-helper-text"] > p:not([aria-live]), fieldset + p', root)].filter(vis).map((e) => T(e) || e.getAttribute("aria-label") || e.name || "").filter(Boolean).slice(0, 4);
   /* fixes: [[Arabic for the card, English for the log, async fn → false when it does not apply here]]; verify → a truthy result when it worked */
   async function engineer(problem, step, o, evidence, fixes, verify) {
     if ((await HA.devlog?.healOn?.()) === false) return null;
@@ -122,7 +123,7 @@
     return null;
   }
   const scrollEnd = async (root) => { try { (root && root !== document ? root : document.scrollingElement).scrollTo?.({ top: 1e6, behavior: "instant" }); window.scrollTo(0, document.body.scrollHeight); } catch { /* */ } await HA.sleep(1500); };
-  const relaxedBtn = (root) => deepAll("button[type=submit], input[type=submit], button:not([type])", root).filter((e) => vis(e) && !e.disabled && !NOT_A_STEP.test(LBL(e)) && !CLOSE_RE.test(LBL(e).trim()) && !/back|previous|cancel|السابق|رجوع|إلغاء|الغاء/i.test(LBL(e))).pop() || null;
+  const relaxedBtn = (root) => deepAll("button[type=submit], input[type=submit], button:not([type])", root).filter((e) => vis(e) && !e.disabled && !/search|filter|بحث|فلتر|تصفية/i.test(`${LBL(e)} ${e.closest("form")?.getAttribute("action") || ""} ${e.closest("form")?.getAttribute("role") || ""}`) && !e.closest("[role=search], header, nav") && !NOT_A_STEP.test(LBL(e)) && !CLOSE_RE.test(LBL(e).trim()) && !/back|previous|cancel|السابق|رجوع|إلغاء|الغاء/i.test(LBL(e))).pop() || null;
   const scrollTop = async () => { try { window.scrollTo(0, 0); } catch { /* */ } await HA.sleep(1500); };
   /* the Apply button is not there: pop-ups, a lazy page, a slow page — then look again */
   const healFind = (o, step, finder) => engineer({ ar: "ما لقينا زر التقديم", en: "no Apply button found" }, step, o,
@@ -270,6 +271,22 @@
     return done("dry_run", { keepOpen: true, paused: true, finalLabel: label });
   }
 
+  /* ---------- «يفهم الصفحة مثل الإنسان» ----------
+     After the rules filled a step, ONE quick AI look at the whole step (every question, what it holds now, the page's errors) — like a person checking
+     before «Next»: fills what is empty but answerable, corrects a wrong mapping / choice, answers what the page flagged. Only with the AI agent on and
+     «يجاوب الذكاء الاصطناعي» not switched off; never a sensitive field, a password, a file or a checkbox (lib/autofill.js → snapshot). */
+  async function aiLook(root, o, step) {
+    const snap = HA.autofill.snapshot(root); if (!snap.items.length) return [];
+    const t0 = Date.now(), res = await HA.ext.runtime.sendMessage({ type: "ai:look", items: snap.items, jobTitle: o.job?.title || "" }).catch(() => null);
+    const secs = Math.round((Date.now() - t0) / 1000);
+    if (!res?.ok) return [];
+    const done = [];
+    for (const f of res.fixes || []) { const x = snap.items[f.id]; if (x && (await HA.autofill.applyFix(snap, f.id, f.value).catch(() => false))) done.push({ q: x.q, a: f.value, was: x.value, why: f.why }); }
+    DL?.apply("info", `[LOOK] AI looked at ${snap.items.length} fields in ${secs}s — ${done.length} fixed`, { job: o.job?.title, url: location.href, did: { fixes: done.slice(0, 20).map((d) => DL.pair(d.q, d.a)) } });
+    step(done.length ? `👀 راجعنا الصفحة (${secs} ث) وصلّحنا ${done.length}: ${done.map((d) => `«${String(d.q).slice(0, 40)}» ← ${String(d.a).slice(0, 30)}${d.why ? ` (${String(d.why).slice(0, 40)})` : ""}`).join(" • ")}` : `👀 راجعنا الصفحة (${secs} ث) — كل شي صحيح`);
+    return done;
+  }
+
   /* ---------- shared: walk a (possibly multi-step) form until it is submitted ---------- */
   async function walkForm(o, root, step, need, done, cfg) {
     let lastSig = ""; const nextHealed = new Set(); let forced = null, relaxed = null;      // forced: a button the engineer found when the usual words matched none
@@ -297,6 +314,11 @@
           } else if (ai && ai.why === "no_ai") step("ما فيه مفتاح API شغّال — نرجّع الأسئلة لك (أضف المفتاح من الإعدادات عشان يجاوب عنك)");
           else if (ai?.ok) step("الذكاء الاصطناعي ما لقى الجواب في سيرتك — يرجع لك السؤال بدل ما يخمّن");
         }
+      }
+      if (o.aiForms !== false) {
+        const fixed = await aiLook(root, o, step), was = (q) => fixed.some((d) => HA.norm(d.q) === HA.norm(q));
+        if (r.stuck?.length) { const now = HA.autofill.snapshot(root).items; r.stuck = r.stuck.filter((x) => !now.some((it) => HA.norm(it.q) === HA.norm(x.q) && it.value && HA.norm(it.value) === HA.norm(x.want))); }      // a re-drawn field that DOES show the answer now is not stuck
+        if (fixed.length) { r.filled.push(...fixed.map((d) => d.q)); r.detail = [...(r.detail || []), ...fixed.map((d) => ({ q: d.q, a: d.a, src: "AI" }))]; r.unknown = r.unknown.filter((u) => !was(u.q)); r.stuck = (r.stuck || []).filter((x) => !was(x.q)); }
       }
       DL?.apply("scan", `form step ${i + 1}: what the page shows`, { job: o.job?.title, url: location.href, sees: devSees(root) });
       DL?.fill("fill", `form step ${i + 1}: filled ${r.filled.length}${r.unknown.length ? `, ${r.unknown.length} unanswered` : ""}`, { job: o.job?.title, url: location.href, did: { values: (r.detail || []).slice(0, 40).map((d) => DL.pair(d.q, d.a)), filledLabels: r.filled.slice(0, 40), files: r.files || [], unanswered: r.unknown.slice(0, 20).map((u) => `${u.q}${u.why ? " — " + u.why : ""}`) } });
@@ -347,7 +369,8 @@
         const errs0 = errorsIn(root);
         const moved = await engineer({ ar: `«${T(nxt).slice(0, 30)}» ما حرّك النموذج`, en: `«${T(nxt).slice(0, 30)}» did not move the form` }, step, o,
           errs0.length ? "site validation: " + errs0.join(" | ") : "no error shown — the click was ignored (covered / needs a real click)",
-          [["عبّينا الخطوة من جديد ثم ضغطنا", "re-filled this step and pressed again", async () => { if (!errs0.length) return false; const r2 = await HA.autofill.fillIn(root, fillArgs()); if (!r2.filled.length) return false; return press(); }],
+          [["الذكاء الاصطناعي قرأ أخطاء الموقع وصحّح الأجوبة ثم ضغطنا", "AI read the site's errors, corrected the answers and pressed again", async () => { if (!errs0.length || o.aiForms === false) return false; const fx = await aiLook(root, o, step); if (!fx.length) return false; return press(); }],
+           ["عبّينا الخطوة من جديد ثم ضغطنا", "re-filled this step and pressed again", async () => { if (!errs0.length) return false; const r2 = await HA.autofill.fillIn(root, fillArgs()); if (!r2.filled.length) return false; return press(); }],
            ["سكّرنا نافذة كانت فوق الزر ثم ضغطنا", "closed a pop-up over the button and pressed again", async () => { if (!closeOverlays(root)) return false; await HA.sleep(600); return press(); }],
            ["ضغطة متصفح حقيقية", "real browser click", async () => { if ((o.dryRun || cfg.userSubmits) && FINALISH.test(LBL(nxt))) return false; const tc = await trustedClick(nxt); if (!tc?.ok) for (const t of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) nxt.dispatchEvent(new MouseEvent(t, { bubbles: true, cancelable: true, composed: true, view: window })); await waitFor(() => sigNow() !== sig, 6000); }]],
           () => sigNow() !== sig);
@@ -381,7 +404,7 @@
     if (!/\/apply\//.test(location.pathname)) { try { sessionStorage.removeItem("haApplyNav"); } catch { /* */ } }
     /* the Easy Apply pop-up — and NOT LinkedIn's messaging overlay («You are on the messaging overlay», «Compose message»), which is also a dialog and sits in the same container:
        taking it for the form is what made the walk see «no fields, no buttons» */
-    const MODAL = '.jobs-easy-apply-modal, [role="dialog"][aria-labelledby*="easy-apply"], [data-test-modal-id="easy-apply-modal"], div[role="dialog"], [role="dialog"], [aria-modal="true"], dialog[open], .artdeco-modal, [class*="artdeco-modal" i], [class*="easy-apply" i][class*="modal" i]';
+    const MODAL = '[data-testid="dialog-content"], .jobs-easy-apply-modal, [role="dialog"][aria-labelledby*="easy-apply"], [data-test-modal-id="easy-apply-modal"], div[role="dialog"], [role="dialog"], [aria-modal="true"], dialog[open], .artdeco-modal, [class*="artdeco-modal" i], [class*="easy-apply" i][class*="modal" i]';
     const MSGISH = /msg-overlay|messaging|compose message|you are on the messaging overlay|conversation list/i;
     const APPLYISH = /application (?:was )?(?:sent|submitted)|your application|apply to |contact info|submit application|review your application|additional questions|phone country code|mobile phone number|email address|resume|work experience|home address|voluntary self|equal employment|التقديم على|معلومات الاتصال|إرسال الطلب|مراجعة طلبك/i;
     const looksApply = (e) => { if (!e) return false; const own = `${e.className || ""} ${e.id || ""} ${e.getAttribute?.("aria-label") || ""}`; if (/jobs-easy-apply-modal|easy-apply-modal|easy-apply/i.test(own) && !MSGISH.test(own)) return true; if (MSGISH.test(own)) return false; const t = T(e); return APPLYISH.test(t.slice(0, 2500)) && !/you are on the messaging overlay|compose message/i.test(t.slice(0, 600)); };
@@ -391,7 +414,7 @@
       }
       return null;
     };
-    const STRONG = '.jobs-easy-apply-modal, [role="dialog"][aria-labelledby*="easy-apply"], [data-test-modal-id="easy-apply-modal"], [role="dialog"], [aria-modal="true"], dialog[open]';
+    const STRONG = '[data-testid="dialog-content"], .jobs-easy-apply-modal, [role="dialog"][aria-labelledby*="easy-apply"], [data-test-modal-id="easy-apply-modal"], [role="dialog"], [aria-modal="true"], dialog[open]';
     const hasNext = (e) => deepAll("button, [role=button]", e).some((b) => vis(b) && /^(next|review|submit|continue|done|dismiss|التالي)|submit application|review/i.test(`${T(b)} ${b.getAttribute("aria-label") || ""}`));
     const modalNow = () => {
       const cands = deepAll(STRONG).filter((e) => vis(e) && looksApply(e));
@@ -401,11 +424,12 @@
     };
     const modalPre = () => modalNow();
     const easy = modalPre() ? null : await waitFor(liEasy, 12000);          // the form may already be open (the page was reloaded into «…/apply/?openSDUIApplyFlow=true» by the previous try)
+    if (LI_LIMIT.test(bodyText().slice(0, 6000))) { step("لنكدن: وصلت حد التقديم السهل اليومي — نوقف لنكدن لليوم ونكمّل باقي المواقع"); return need("daily_limit"); }
     if (!easy && !modalPre()) {
       if (ALREADY.test(bodyText()) || findBtn(document, /^applied$|^تم التقديم$/i)) { step("مقدّم مسبقاً"); return done("already"); }
       if (CLOSED.test(bodyText().slice(0, 4000))) { step("الوظيفة مغلقة"); return done("closed"); }
       const EXT_RE = /^apply$|^apply (on|to|at|now)\b|^تقديم$|^التقديم/i;       // the visible text OR the aria-label on its own (a merged «Apply Apply on company website» would match neither anchor)
-      const ext_ = deepAll(BTN).filter((e) => vis(e) && !e.disabled && e.getAttribute("aria-disabled") !== "true" && !/easy apply|تقديم سريع/i.test(`${T(e)} ${e.getAttribute("aria-label") || ""}`) && !e.closest("nav, header, [role=navigation]")).find((e) => EXT_RE.test(T(e).trim()) || EXT_RE.test((e.getAttribute("aria-label") || "").trim()));
+      const ext_ = deepAll(BTN + ', a[href*="/safety/go"], a[aria-label^="apply" i], a[aria-label^="تقديم"]').filter((e) => vis(e) && !e.disabled && e.getAttribute("aria-disabled") !== "true" && !/easy apply|تقديم سريع/i.test(`${T(e)} ${e.getAttribute("aria-label") || ""}`) && !e.closest("nav, header, [role=navigation]")).find((e) => EXT_RE.test(T(e).trim()) || EXT_RE.test((e.getAttribute("aria-label") || "").trim()));
       if (ext_) {                                  // «Apply» (not Easy Apply) leads to the company's own page: hand over its REAL address (LinkedIn wraps it in /safety/go/?url=…)
         const unwrap = (h) => { try { const u = new URL(h, location.href); return /\/safety\/go/.test(u.pathname) && u.searchParams.get("url") ? u.searchParams.get("url") : u.href; } catch { return ""; } };
         const raw = ext_.getAttribute("href") || document.querySelector('a[href*="/safety/go"]')?.getAttribute("href") || "";
@@ -501,9 +525,31 @@
 
       const btn = (await waitFor(findApply, 8000)) || (await healFind(o, step, findApply));
       if (!btn) { step("ما لقينا زر التقديم"); return (logMiss("apply button", o.job?.title), need("no_apply_button")); }
+      /* «Apply on company site» / «Apply via link»: the application is on the employer's own site — hand its address to the company-site lane (no Bayt form to wait for) */
+      if (/company (site|website)|apply via link|external|موقع الشركة/i.test(`${T(btn)} ${btn.getAttribute("aria-label") || ""}`)) {
+        const href = btn.getAttribute("href") || btn.closest("a")?.getAttribute("href") || ""; let url = ""; try { url = href && !/^(javascript|#)/.test(href) ? new URL(href, location.href).href : ""; } catch { /* */ }
+        if (url && !/(^|\.)bayt\.com$/i.test(new URL(url).hostname)) { step("التقديم عبر موقع الشركة: " + url.slice(0, 80)); return need("external", { url }); }
+        const DL0 = new Set(document.querySelectorAll('[role="dialog"], dialog[open], [class*="modal"]'));
+        step(`ضغط «${T(btn).slice(0, 30)}» — يفتح موقع الشركة`); try { await gclick(btn); } catch { /* */ }
+        /* a window Bayt shows first («you are leaving Bayt» / sign-in): its outside link is the company site; else say what it shows */
+        const pop = await waitFor(() => [...document.querySelectorAll('[role="dialog"], dialog[open], [class*="modal"]')].find((d) => !DL0.has(d) && vis(d) && T(d).trim()), 3000);
+        if (pop) {
+          const out = [...pop.querySelectorAll("a[href]")].map((x) => { try { return new URL(x.getAttribute("href"), location.href); } catch { return null; } }).find((u) => u && /^https?:$/.test(u.protocol) && !/(^|\.)bayt\.com$/i.test(u.hostname));
+          if (out) { step("التقديم عبر موقع الشركة: " + out.href.slice(0, 80)); return need("external", { url: out.href }); }
+          if (pop.querySelector("input[type=password]") || /sign in|log in|login|register|تسجيل الدخول/i.test(T(pop).slice(0, 300))) { step("Bayt طلب تسجيل الدخول قبل موقع الشركة"); return need("login"); }
+          step("بعد الضغط طلعت نافذة: «" + T(pop).replace(/\s+/g, " ").slice(0, 140) + "»");
+        }
+        return need("external", { url: "" });
+      }
       step(`ضغط «${T(btn).slice(0, 30)}»`);
+      const CTRL = "input:not([type=hidden]), select, textarea", before = new Set(document.querySelectorAll(CTRL));      // fields on the page before the click: the form is whatever NEW fields appear (Bayt may open it in a panel that is no «dialog»)
       const u0 = location.href; await gclick(btn);
-      const dlg = await waitFor(() => (location.href !== u0 ? "nav" : document.querySelector('[role="dialog"], .modal.is-open, [class*="modal"][class*="open"]')), 6000);
+      /* the pop-up with the FORM in it — not the first empty shell / loading box (it showed «0 fields, 0 buttons»): wait for one that has controls, else take the shell */
+      const DLG = '[role="dialog"], dialog[open], .modal.is-open, [class*="modal"][class*="open"]', COOKIE = /cookie|consent|gdpr|privacy (settings|preferences)|ملفات تعريف الارتباط/i, shells = () => [...document.querySelectorAll(DLG)].filter((d) => vis(d) && !COOKIE.test(`${d.id} ${typeof d.className === "string" ? d.className : ""} ${d.getAttribute("aria-label") || ""} ${T(d).slice(0, 300)}`));      // the cookie-settings window is a dialog too: never the form
+      const oldDlg = new Set(document.querySelectorAll(DLG));
+      const fresh = () => { const e = [...document.querySelectorAll(CTRL)].find((x) => !before.has(x) && vis(x) && x.type !== "search" && !x.closest("[role=search], header, nav, form[action*=search i], form[action*=jobs i]") && !/search|filter|keyword|بحث/i.test(`${x.name} ${x.placeholder} ${x.getAttribute("aria-label") || ""}`) && !COOKIE.test(T(x.closest(DLG) || document.createElement("i")).slice(0, 300))); return e && (e.closest("form, " + DLG + ", [class*=popup], [class*=drawer], [class*=panel], [class*=apply]") || e.closest("section, main") || document); };
+      const dlg = (await waitFor(() => (location.href !== u0 ? "nav" : shells().find((d) => !oldDlg.has(d) && d.querySelector("input:not([type=hidden]), select, textarea, button, [role=button]")) || fresh()), 12000)) || shells().find((d) => !oldDlg.has(d)) || null;      // only a window that opened AFTER the click (Bayt keeps its «BaytGPT» filter panel open on the page)
+      if (dlg && dlg !== "nav" && dlg.querySelector?.("input[type=password]")) { step("Bayt طلب تسجيل الدخول"); return need("login"); }
       if (dlg === "nav" || !dlg) { step(dlg ? "انتقلنا لصفحة التقديم" : "ما صار شي بعد الضغط"); return dlg ? { status: "navigated", trace: [] } : need("no_apply_response"); }
       return walkForm(o, dlg, step, need, done, bFormCfg(dlg));
     }
@@ -623,12 +669,15 @@
   HA.apply = { run, findBtn, FINALISH, NOT_A_STEP, heal: { engineer, closeOverlays, relaxedBtn, healFind } };      // findBtn: also for checking a page from the console (HA.apply.findBtn(document, /apply/i) then .why(el))
 
   /* ---------- pick up a task the background opened this tab for ---------- */
-  (async () => {
+  /* asked once when the page loads, and again when the background says «apply:kick» (the work window is re-used: the page can load before its task is written) */
+  async function boot() {
     if (g.__haApplyBoot) return; g.__haApplyBoot = true;
-    let r; try { r = await ext.runtime.sendMessage({ type: "apply:poll" }); } catch { return; }
-    if (!r?.ok || !r.task) return;
+    let r; try { r = await ext.runtime.sendMessage({ type: "apply:poll" }); } catch { r = null; }
+    if (!r?.ok || !r.task) { g.__haApplyBoot = false; return; }
     const result = await run(r.task);
     if (result.status === "navigated") return;     // the next page load continues the task
     ext.runtime.sendMessage({ type: "apply:report", taskId: r.task.taskId, result }).catch(() => {});
-  })();
+  }
+  if (!g.__haKick) { g.__haKick = true; try { ext.runtime.onMessage.addListener((m) => { if (m?.type === "apply:kick") boot(); }); } catch { /* */ } }
+  boot();
 })(globalThis);
