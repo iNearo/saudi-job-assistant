@@ -681,6 +681,16 @@
       return true;
     } catch (e) { HA.devlog.test(`no screenshot of this page (${String(e.message || e).slice(0, 90)})`); return false; }
   }
+  /* «معاينة حيّة»: the program page asks (only while it is open) for a small picture of each site's work window. Kept in memory only:
+     never stored, logged or backed up. A minimized or covered window draws nothing, so it keeps its last picture. Chrome allows ~2 pictures a second. */
+  const PREVIEW = new Map();                 // slot → { at, url }
+  async function previews() {
+    for (const k of PREVIEW.keys()) if (!WORKS.has(k)) PREVIEW.delete(k);
+    for (const [k, w] of WORKS) {
+      try { const wn = await ext.windows.get(w.winId); if (wn.state !== "minimized") { PREVIEW.set(k, { at: Date.now(), url: await ext.tabs.captureVisibleTab(w.winId, { format: "jpeg", quality: 35 }) }); await HA.sleep(550); } } catch { /* hidden / closed: keep the last one */ }
+    }
+    return [...WORKS.keys()].map((slot) => ({ slot, name: slot === "main" ? "" : laneName(slot), free: !!WORKS.get(slot)?.free, ...(PREVIEW.get(slot) || {}) }));
+  }
   async function devSiteRun() {
     for (const k of (await HA.store.get("applyState", null))?.shots || []) await HA.store.remove("devShot:" + k);      // the pictures of the last test go with it
     const [jobs, apps, pf, gm] = [await HA.store.get("jobs", {}), await HA.store.get("apps", {}), await HA.applySettings(), await HA.gmail.status().catch(() => ({ connected: false }))];
@@ -1259,6 +1269,8 @@
     "accounts:check": async ({ platform, open }) => { for (const pl of platform ? [platform] : SITE_PLATFORMS) await (CHECKING[pl + ":" + !!open] ||= checkAccount(pl, open).finally(() => delete CHECKING[pl + ":" + !!open])); return { accounts: await HA.store.get("accounts", {}) }; },
     "account:login": async ({ platform }) => startLoginWatch(platform),
     "apply:force": async ({ platform }) => { await HA.store.patch("applyState", (x) => ({ ...x, force: [...new Set([...(x.force || []), platform])] }), {}); return {}; },
+    "apply:preview": async () => ({ list: applying ? await previews() : [] }),
+    "apply:showWin": async ({ slot }) => { const w = WORKS.get(slot); if (w) await ext.windows.update(w.winId, { focused: true, state: "normal" }).catch(() => {}); return {}; },
     "apply:skip": async ({ platform }) => { await HA.store.patch("applyState", (x) => ({ ...x, skip: [...new Set([...(x.skip || []), platform])] }), {}); return {}; },
     "apply:poll": async (_m, sender) => {
       if (!sender.tab) return { task: null };
