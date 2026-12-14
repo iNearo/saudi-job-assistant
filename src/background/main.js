@@ -1356,7 +1356,24 @@
       await note("ha-update", "فيه تحديث لمساعد التوظيف", `الإصدار ${r.info.version} متاح (إصدارك ${ext.runtime.getManifest().version}). افتح الإعدادات ← تحديث البرنامج. بياناتك ما تتأثر.`, false);
     } catch (e) { HA.log("update_check_error", { why: String(e.message || e).slice(0, 120) }); }
   }
-  ext.runtime.onStartup?.addListener(resume);
-  (async () => { await resume(); if ((await HA.gmail.status()).connected) ext.alarms.create("ha-gmail", { periodInMinutes: 30 }); })();
+  ext.runtime.onStartup?.addListener(startup);
+  /* a NEW browser session (Chrome closed and opened again, or the extension reloaded): nothing starts by itself. Every run still marked «running» is stopped,
+     with a note — the person presses «ابدأ» again if he wants. Only a worker that went idle and woke up inside the SAME session resumes.
+     storage.session is emptied whenever the browser closes. */
+  async function freshSession() { try { const s = ext.storage?.session; if (!s) return false; if ((await s.get("haAlive"))?.haAlive) return false; await s.set({ haAlive: Date.now() }); return true; } catch { return false; } }
+  async function startup() {
+    if (!(await (startup.fresh ||= freshSession()))) return resume();      // one answer per worker: onStartup and the load call never both decide
+    HA.update?.schedule?.().catch(() => {}); HA.outreachBg?.seed?.().catch(() => {});
+    const was = [];
+    if ((await HA.store.get("applyState", null))?.running) { was.push("التقديم"); await stopApply().catch(() => {}); }
+    if ((await HA.store.get("searchState", null))?.running) { was.push("البحث"); await stopSearch().catch(() => {}); }
+    if ((await HA.auto?.get?.().catch(() => null))?.running) { was.push("الأتمتة"); await HA.auto.stop().catch(() => {}); }
+    const ag = await HA.store.get("agentRun", null); if (ag && ag.stage !== "done") { was.push("الوكيل"); await HA.agent?.stop?.("انقفل المتصفح وهو شغّال").catch(() => {}); }
+    for (const ch of ["email", "li"]) if ((await HA.store.get("outreachState:" + ch, null))?.running) { was.push("الرسائل"); await HA.outreachBg?.stop?.(ch).catch(() => {}); }
+    if (!was.length) return;
+    HA.devlog?.auto("warn", `browser started with a run still marked running (${was.join(", ")}) → stopped, nothing continues by itself`);
+    note("ha-restart", "وقّفنا التشغيل", `انقفل المتصفح و${[...new Set(was)].join(" و")} كان شغّال. ما نكمل لحالنا — اضغط «ابدأ التقديم» إذا تبي تكمل.`, false);
+  }
+  (async () => { await startup(); if ((await HA.gmail.status()).connected) ext.alarms.create("ha-gmail", { periodInMinutes: 30 }); })();
   ext.storage.onChanged.addListener((c) => { if (c.gmailAuth?.newValue?.email && !c.gmailAuth?.oldValue?.email) ext.alarms.create("ha-gmail", { periodInMinutes: 30 }); });
 })(globalThis);

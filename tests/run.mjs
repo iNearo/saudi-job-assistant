@@ -463,4 +463,9 @@ assert.equal(JSON.parse(await readFile(new URL('data/recruiters.json', src), 'ut
   const mj = await readFile(new URL('background/main.js', src), 'utf8');
   t('sign-up uses the connected Gmail', () => assert.match(mj, /ar\.account === "none" && ar\.tabId === sender\?\.tab\?\.id\) \{ const g = await HA\.gmail\.status\(\)/));
 }
+// a fresh browser session never continues a run by itself; a worker waking inside the session still resumes
+{
+  const mj = await readFile(new URL('background/main.js', src), 'utf8');
+  t('browser restart stops leftover runs', () => { assert.match(mj, /ext\.runtime\.onStartup\?\.addListener\(startup\)/); assert.match(mj, /if \(\(await s\.get\("haAlive"\)\)\?\.haAlive\) return false;/); assert.match(mj, /await stopApply\(\)\.catch/); assert.match(mj, /\(async \(\) => \{ await startup\(\);/); });
+}
 console.log(`${n} passed`);
