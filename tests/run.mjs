@@ -515,4 +515,13 @@ assert.equal(JSON.parse(await readFile(new URL('data/recruiters.json', src), 'ut
   const ca = await readFile(new URL('content/agent.js', src), 'utf8');
   t('agent: one-click apply is final', () => assert.match(ca, /inForm \|\| \/\(\^\|\\\.\)\(naukrigulf\|gulftalent\)\\\.com\$\/i\.test\(location\.hostname\)\)\)\) return "final";/));
 }
+// a hidden page (minimized OR covered by another window) gets no real click, and one unanswered click ends them for that page
+{
+  const ap = await readFile(new URL('lib/apply.js', src), 'utf8');
+  t('trusted click skips hidden pages', () => {
+    assert.match(ap, /if \(trustedDead \|\| document\.visibilityState === "hidden"\) return \{ ok: false/);
+    assert.match(ap, /if \(\/ما ردّت خلال\|hidden\/\.test\(r\?\.why \|\| ""\)\) trustedDead = true;/);
+    assert.match(ap, /HA\.sleep\(8000\)\.then\(\(\) => \{ trustedDead = true;/);
+  });
+}
 console.log(`${n} passed`);
