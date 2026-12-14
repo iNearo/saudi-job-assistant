@@ -293,5 +293,35 @@
   const ORDER_ON = (auto = {}) => { const all = ORDER(auto), on = Array.isArray(auto.orderOn) ? auto.orderOn.filter((x) => all.includes(x)) : null; return on && on.length ? all.filter((k) => on.includes(k)) : all; };
   /* «وظايف تناسبك»: the titles the person's major and CV point to (catalogue names only — the same lists the field gate uses), for him to add to his goals */
   const suggestTitles = (major, cvText) => { const out = []; const byMajor = fieldTitles(String(major || "")); for (const t of byMajor.length ? byMajor : cvTitles(cvText))   /* the major decides; the CV words (e.g. «English» → translator) only when no major is known */ if (!out.some((x) => x.en === t.en)) out.push(t); return out.slice(0, 10); };
-  HA.plan = { otherNat, suggestTitles, jobFit, isGeneral, ORDER_ON, APPLIED, PR, fits, todayCount, appliedTime, siteKey, capOf, SITE_MAX, obstacles, obstacleKind: kindOf, usedToday, limitBySite, roomTotal, dupKey, appliedKeys, snapshot, eligibleJobs, jobIds, recIds, channel, usable, startCfg, stats, widenStep, applyOff, fieldTitles, cvTitles, GENERAL, CHANNELS, ORDER };
+  /* «ما نقدّم في موقع غير موثوق ولا شركة وهمية»: is this company site safe to apply / make an account on? Only the address, the company name and the page's own words.
+     scam  → skip the job (asks for a fee / payment / bank details, contact only by WhatsApp / Telegram, «guaranteed job», free website builders, link shorteners, an IP or punycode address);
+     trusted → a known applicant-tracking system / job site, or an address that carries the company's own name; anything else → unknown: the agent may still read it, but never makes an account there. */
+  const ATS_HOST = /(^|\.)(myworkdayjobs\.com|workday\.com|greenhouse\.io|lever\.co|successfactors\.(com|eu)|sapsf\.(com|eu)|taleo\.net|oraclecloud\.com|smartrecruiters\.com|icims\.com|jobvite\.com|ashbyhq\.com|bamboohr\.com|recruitee\.com|workable\.com|teamtailor\.com|breezy\.hr|personio\.(de|com)|zohorecruit\.(com|eu|in|sa)|applytojob\.com|avature\.net|csod\.com|eightfold\.ai|phenompeople\.com|ultipro\.com|paylocity\.com|linkedin\.com|bayt\.com|jadarat\.sa|indeed\.com|gulftalent\.com|naukrigulf\.com)$/i;
+  const NO_SIGNUP = /(^|\.)(gov\.sa|nafath\.sa|absher\.sa|iam\.gov\.sa)$|bank|pay(ment)?s?\b|wallet/i;   // never an account here
+  const FREE_HOST = /(^|\.)(blogspot\.com|wixsite\.com|weebly\.com|sites\.google\.com|forms\.gle|docs\.google\.com|github\.io|netlify\.app|vercel\.app|000webhostapp\.com|ngrok(-free)?\.(io|app)|godaddysites\.com|jimdosite\.com|webflow\.io|carrd\.co|linktr\.ee|bit\.ly|tinyurl\.com|cutt\.ly|rebrand\.ly|t\.me|wa\.me)$/i;
+  const BAD_TLD = /\.(xyz|top|click|buzz|icu|loan|monster|cyou|rest|quest|sbs|cfd|tk|ml|ga|cf|gq)$/i;
+  const RED = [[/\b(registration|processing|application|training|visa|onboarding)\s+fees?\b|\bpay (a |the )?(fee|deposit)\b|رسوم (تسجيل|التسجيل|التقديم|معالجة|المعالجة|التدريب|التأشيرة)|ادفع (مبلغ|رسوم)|تحويل (مبلغ|بنكي)/i, "يطلب رسوم أو دفع"],
+    [/wire transfer|western union|moneygram|bitcoin|\busdt\b|crypto ?(wallet|payment)/i, "يطلب تحويل أموال أو عملات رقمية"],
+    [/\b(iban|card number|cvv|bank account (number|details))\b|رقم (الآيبان|الايبان|البطاقة)|بيانات (حسابك )?البنكي/i, "يطلب بيانات بنكية"],
+    [/guaranteed (job|placement|employment)|وظيفة مضمونة|توظيف مضمون|قبول مضمون/i, "يعد بوظيفة مضمونة"],
+    [/(contact|message|reach) (us|hr|the recruiter)? ?(only )?(on|via|through) (whatsapp|telegram)|تواصل (معنا )?(عبر|على|في) (الواتس|واتساب|الواتساب|تيليجرام|التليجرام)/i, "التواصل بالواتساب أو تيليجرام فقط"]];
+  const CO_STOP = new Set(["company", "co", "ltd", "limited", "llc", "inc", "group", "holding", "holdings", "saudi", "arabia", "ksa", "the", "and", "for", "est", "establishment", "international", "intl", "services", "solutions", "trading", "contracting", "al"]);
+  function siteTrust(url, company, text) {
+    let u; try { u = new URL(url); } catch { return { level: "scam", why: "عنوان غير صالح" }; }
+    const host = u.hostname.toLowerCase(), why = [];
+    if (u.protocol !== "https:") why.push("الموقع بدون https");
+    if (/^\d{1,3}(\.\d{1,3}){3}$|^\[/.test(host)) why.push("العنوان رقم IP بدل اسم");
+    if (/(^|\.)xn--/.test(host)) why.push("عنوان بحروف مموّهة (punycode)");
+    if (FREE_HOST.test(host)) why.push("موقع مجاني أو رابط مختصر — مو موقع شركة");
+    if (BAD_TLD.test(host)) why.push("نطاق يكثر فيه الاحتيال");
+    const t = String(text || "").slice(0, 8000);
+    for (const [re, w] of RED) if (re.test(t)) why.push(w);
+    if (why.length) return { level: "scam", why: why.join("، "), host };
+    if (ATS_HOST.test(host)) return { level: "trusted", host, signup: !NO_SIGNUP.test(host) };
+    const toks = String(company || "").toLowerCase().normalize("NFKD").replace(/[^a-z0-9 ]+/g, " ").split(/\s+/).filter((w) => w.length >= 3 && !CO_STOP.has(w));
+    const flat = host.replace(/[^a-z0-9]/g, "");
+    if (toks.length && toks.some((w) => flat.includes(w))) return { level: "trusted", host, signup: !NO_SIGNUP.test(host) };
+    return { level: "unknown", host, why: "ما قدرنا نربط الموقع باسم الشركة", signup: false };
+  }
+  HA.plan = { siteTrust, otherNat, suggestTitles, jobFit, isGeneral, ORDER_ON, APPLIED, PR, fits, todayCount, appliedTime, siteKey, capOf, SITE_MAX, obstacles, obstacleKind: kindOf, usedToday, limitBySite, roomTotal, dupKey, appliedKeys, snapshot, eligibleJobs, jobIds, recIds, channel, usable, startCfg, stats, widenStep, applyOff, fieldTitles, cvTitles, GENERAL, CHANNELS, ORDER };
 })(globalThis);

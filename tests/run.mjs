@@ -445,4 +445,22 @@ assert.equal(JSON.parse(await readFile(new URL('data/recruiters.json', src), 'ut
   const mj = await readFile(new URL('background/main.js', src), 'utf8');
   t('a wall moves on to a tab, never «signed out»', () => { assert.match(mj, /if \(s\.ready && !s\.wall\) return s;/); assert.match(mj, /loggedIn: r\?\.ready && !r\.wall \? false : null/); assert.match(mj, /if \(!r\?\.ready \|\| r\.wall\) return;/); });
 }
+// company sites: a scam is skipped, an unverified site never gets an account, a known ATS / the company's own domain is trusted
+{
+  globalThis.HA = globalThis.HA || {}; (0, eval)(await readFile(new URL('lib/plan.js', src), 'utf8'));
+  const T = (u, c, x) => HA.plan.siteTrust(u, c, x);
+  t('trust: workday + company domain', () => { assert.equal(T('https://sabic.wd3.myworkdayjobs.com/x', 'SABIC').level, 'trusted'); assert.equal(T('https://careers.almarai.com/job/1', 'Almarai Company').level, 'trusted'); });
+  t('trust: fees / whatsapp / free host / ip / http are scams', () => {
+    assert.equal(T('https://jobs-ksa.example.org/apply', 'X', 'Pay the registration fee of 300 SAR').level, 'scam');
+    assert.equal(T('https://hr.example.org/', 'X', 'تواصل معنا عبر الواتساب لإكمال التوظيف').level, 'scam');
+    assert.equal(T('https://aramco-jobs.blogspot.com/', 'Saudi Aramco').level, 'scam');
+    assert.equal(T('https://45.12.9.1/careers', 'X').level, 'scam');
+    assert.equal(T('http://careers.almarai.com/', 'Almarai').level, 'scam');
+  });
+  t('trust: unknown site, no sign-up; gov site, no sign-up', () => { const u = T('https://jobs-portal.example.org/', 'Almarai'); assert.equal(u.level, 'unknown'); assert.equal(u.signup, false); assert.equal(T('https://hrsd.gov.sa/x', 'HRSD').signup, false); });
+  const ag = await readFile(new URL('background/agent.js', src), 'utf8');
+  t('agent: scam skipped, untrusted never registers', () => { assert.match(ag, /if \(trust\?\.level === "scam"\)/); assert.match(ag, /!run\.trust\?\.\[snap\.host\]\?\.signup\) \{ await done\("refused: this site is not verified/); });
+  const mj = await readFile(new URL('background/main.js', src), 'utf8');
+  t('sign-up uses the connected Gmail', () => assert.match(mj, /ar\.account === "none" && ar\.tabId === sender\?\.tab\?\.id\) \{ const g = await HA\.gmail\.status\(\)/));
+}
 console.log(`${n} passed`);

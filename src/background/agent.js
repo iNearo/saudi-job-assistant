@@ -51,7 +51,7 @@
   async function portal(run, status) {
     const host = run.host; if (!host) return;
     let origin = ""; try { origin = new URL(run.lastUrl || run.url).origin; } catch { /* */ }
-    const email = (await HA.store.get("profile", {}))?.email || (await HA.gmail?.status?.().catch(() => ({})))?.email || "";
+    const email = (await HA.gmail?.status?.().catch(() => ({})))?.email || (await HA.store.get("profile", {}))?.email || "";      // the sign-up uses the connected Gmail first (fill:data)
     await HA.store.patch(PORTALS, (m) => { const o = m[host] || {}; m[host] = { host, name: run.jobCompany || o.name || host, url: o.url || origin, email: o.email || email, job: run.jobTitle || o.job || "", status: (PRANK[o.status] || 0) >= PRANK[status] ? o.status : status, firstAt: o.firstAt || Date.now(), at: Date.now() }; return m; }, {});
   }
   /* «رموز التحقق من Gmail» (off by default): the code / activation link this site just e-mailed while the person signs up — read from his Gmail
@@ -339,6 +339,11 @@ ${run.hands ? `9. HANDS-OFF: the candidate is NOT watching and must not be inter
         const snap = r.snap, key = urlKey(snap.url);
         run.lastUrl = snap.url; run.host = snap.host || run.host;
         const f = snap.flags;
+        /* «لا تقدّم في موقع غير موثوق ولا شركة وهمية» (lib/plan.js siteTrust): once per address. A scam is skipped before anything is typed; an unverified site never gets an account */
+        if (run.jobId && snap.host && !(run.trust ||= {})[snap.host]) { const tr0 = HA.plan.siteTrust(snap.url, run.jobCompany, snap.text); run.trust[snap.host] = tr0; await setRun(run); HA.devlog?.agent(tr0.level === "scam" ? "warn" : "info", `site check: ${snap.host} → ${tr0.level}${tr0.why ? " (" + tr0.why + ")" : ""}`, { url: snap.url, job: run.jobTitle }); }
+        const trust = run.trust?.[snap.host];
+        if (trust?.level === "scam") { await HA.agent.setApp?.(run.jobId, { status: "skipped", reason: "scam", title: run.jobTitle, company: run.jobCompany, url: run.url }, "تخطيناها — موقع مشبوه: " + trust.why); return void (await finish(run, "skipped", `تخطّينا ${snap.host}: ${trust.why}. ما عبّينا ولا أرسلنا أي بيانات.`)); }
+        if (trust && !trust.signup && (f.register || (f.password && run.account === "none")) && !run.ack[key + ":untrusted"]) return void (await need(run, `${snap.host} يطلب إنشاء حساب، وما قدرنا نتأكد إنه موقع الشركة الرسمي (${trust.why || "موقع لا يُنشأ فيه حساب"}) — ما عبّينا ولا شي. لو تعرف الموقع سجّل بنفسك واضغط كمّل.`, { why: "untrusted" }));
         HA.devlog?.agent("scan", `snapshot ${run.step + 1}: ${(snap.elements || []).length} elements${snap.emptyFields ? `, ${snap.emptyFields} empty fields` : ""}`, { url: snap.url, job: run.jobTitle, sees: { elements: (snap.elements || []).slice(0, 30).map((e) => `[${e.i}] ${e.kind}${e.act ? "/" + e.act : ""}: ${String(e.label || "").slice(0, 45)}${e.sensitive ? " (sensitive)" : ""}`), flags: Object.keys(f || {}).filter((k) => f[k]) } });
 
         /* 3) things only the person can do */
@@ -414,6 +419,7 @@ ${run.hands ? `9. HANDS-OFF: the candidate is NOT watching and must not be inter
         if (a.type === "click") {
           if (meta.external) { await done("refused: external link"); continue; }
           if (meta.act === "account") {
+            if (run.jobId && !run.trust?.[snap.host]?.signup) { await done("refused: this site is not verified as the company's own — never make an account here; use need_user"); continue; }
             if (run.account !== "none") { await done("refused: the candidate has an account — do not register; use need_user to let them log in"); continue; }
             const pendingConsent = snap.elements.filter((e) => e.consent && e.required && !e.checked);
             if (pendingConsent.length && !run.ack[key + ":pw"]) { await done("refused: consent box not ticked — use need_user so the person ticks it"); continue; }
