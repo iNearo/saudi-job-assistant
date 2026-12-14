@@ -437,4 +437,12 @@ assert.equal(JSON.parse(await readFile(new URL('data/recruiters.json', src), 'ut
   const ap = await readFile(new URL('app/app.js', src), 'utf8');
   t('cv builder writes a docx CV', () => { assert.match(ap, /function cvBuilder\(onDone\)/); assert.match(ap, /HA\.cvtailor\.buildDocx\(st, \{ order: \{\} \}\)/); assert.match(ap, /ما عندي سيرة — أنشئها لي/); });
 }
+// Jadarat: Cloudflare's script on every page is not a bot check; a bot check is never «signed out» and the check moves on to a real tab
+{
+  globalThis.HA = globalThis.HA || {}; const sg = await readFile(new URL('lib/signin.js', src), 'utf8'); (0, eval)(sg);
+  t('jsd script is not a wall', () => assert.deepEqual(HA.signin.fromHtml('jadarat', '<script>var u="/cdn-cgi/challenge-platform/scripts/jsd/main.js"</script>', 'https://jadarat.sa/Jadarat/ExploreJobs', 200), { ready: false }));
+  t('a real challenge is a wall', () => assert.equal(HA.signin.fromHtml('bayt', '<title>Just a moment...</title>', 'https://x', 200).wall, true));
+  const mj = await readFile(new URL('background/main.js', src), 'utf8');
+  t('a wall moves on to a tab, never «signed out»', () => { assert.match(mj, /if \(s\.ready && !s\.wall\) return s;/); assert.match(mj, /loggedIn: r\?\.ready && !r\.wall \? false : null/); assert.match(mj, /if \(!r\?\.ready \|\| r\.wall\) return;/); });
+}
 console.log(`${n} passed`);

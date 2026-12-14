@@ -872,7 +872,7 @@
   }
   const probe = async (url, pl, { allowTab = true } = {}) => {
     if (pl) {
-      const s = await probeSilent(url, pl); if (s.ready) return s;
+      const s = await probeSilent(url, pl); if (s.ready && !s.wall) return s;      // a bot-check page answered the background read: it says nothing about the sign-in — look at a real tab (the browser passes the check there)
       const o = await probeOpenTab(pl); if (o) return o;
       if (!allowTab) return { ready: false, silent: true, url: s.url || "" };
     }
@@ -929,7 +929,7 @@
   async function preLogin(pl, job) {
     if (loginOk[pl] && Date.now() - loginOk[pl] < 15 * 60e3) return;
     let r = null; try { r = await probe(PROBE_URL[pl] || job?.url, pl); } catch { return; }
-    if (!r?.ready) return;                                                     // could not tell: the lane's own check decides later
+    if (!r?.ready || r.wall) return;      // only a bot check answered: the lane's own check decides later                                                     // could not tell: the lane's own check decides later
     if (r.loggedIn) { loginOk[pl] = Date.now(); await setAccount(pl, { loggedIn: true, why: "" }); return; }
     await setAccount(pl, { loggedIn: false, why: "" });
     HA.devlog?.auto("warn", `login check at the start: ${PNAME[pl] || pl} — signed OUT → its sign-in page opened now`);
@@ -949,8 +949,8 @@
       let r = null; try { r = await probe(pl === "linkedin" ? PROBE_URL.linkedin : job.url, pl); } catch { /* retry */ }
       if (r?.ready && r.loggedIn) { loginOk[pl] = Date.now(); await setAccount(pl, { loggedIn: true, why: "" }); if (opened) HA.popups.closeByKey("login:" + pl); await setWait(pl, null); return true; }
       if (!opened && (r?.ready || waited >= 14)) {
-        await setAccount(pl, { loggedIn: r?.ready ? false : null, why: r?.ready ? "" : "ما قدرنا نتأكد" });
-        { let host = ""; try { host = new URL(r?.url || "").hostname; } catch { /* */ } HA.devlog?.auto("warn", `login check: ${PNAME[pl] || pl} — ${r?.ready ? "the page says signed OUT" : "could not tell from the page"}${r?.wall ? " (a human check)" : ""}${host ? " at " + host : ""}${r?.silent ? " (background read)" : " (tab)"} → opened the sign-in window, the run waits up to 10 min`); }      // why the run stopped for a sign-in
+        await setAccount(pl, { loggedIn: r?.ready && !r.wall ? false : null, why: r?.ready && !r.wall ? "" : r?.wall ? "الموقع طلب اختبار تحقق بشري — أكمله بنفسك" : "ما قدرنا نتأكد" });
+        { let host = ""; try { host = new URL(r?.url || "").hostname; } catch { /* */ } HA.devlog?.auto("warn", `login check: ${PNAME[pl] || pl} — ${r?.ready && !r.wall ? "the page says signed OUT" : "could not tell from the page"}${r?.wall ? " (a human check)" : ""}${host ? " at " + host : ""}${r?.silent ? " (background read)" : " (tab)"} → opened the sign-in window, the run waits up to 10 min`); }      // why the run stopped for a sign-in
         workDown(); await HA.popups.enqueue({ kind: "login", key: "login:" + pl, url: LOGIN_URL[pl] || job.url, w: 900, h: 860, data: { platform: pl } }); opened = true;
         await setWait(pl, { since: Date.now() }, `بانتظار تسجيل دخولك في ${PNAME[pl]}`);
         note("ha-login-" + pl, `سجّل دخولك في ${PNAME[pl]}`, `التقديم واقف عند ${PNAME[pl]} لين تسجّل دخولك بنفسك (أو تنشئ حساب جديد وتكتب بياناتك) — ينفتح لك الموقع في نافذة، وبعدها يكمّل لحاله.`, true);
