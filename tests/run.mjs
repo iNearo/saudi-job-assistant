@@ -432,4 +432,9 @@ assert.equal(JSON.parse(await readFile(new URL('data/recruiters.json', src), 'ut
 {
   t('agent retry: no waiting, no idling', async () => { const mj = await readFile(new URL('background/main.js', src), 'utf8'); assert.match(mj, /if \(run\.waiting\) \{ HA\.devlog\.test/); assert.match(mj, /else if \(\+\+still >= 60\)/); });
 }
+// «ما عندي سيرة»: a CV built from a form with the same .docx writer, saved as the person's CV
+{
+  const ap = await readFile(new URL('app/app.js', src), 'utf8');
+  t('cv builder writes a docx CV', () => { assert.match(ap, /function cvBuilder\(onDone\)/); assert.match(ap, /HA\.cvtailor\.buildDocx\(st, \{ order: \{\} \}\)/); assert.match(ap, /ما عندي سيرة — أنشئها لي/); });
+}
 console.log(`${n} passed`);

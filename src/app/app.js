@@ -158,6 +158,66 @@
     send({ type: "rescore" }).catch(() => {});
     return { text, ats, guess: HA.ats.guessContact(text) };
   }
+  /* «ما عندي سيرة»: a short form → a plain one-column CV (standard headings, no tables / pictures / columns — what ATS systems read best), written with the
+     same .docx writer as the tailored copies (cvtailor.buildDocx). Only what the person types goes in — nothing is invented. It then becomes his CV exactly like
+     an uploaded file: attached to e-mails, uploaded in forms, kept as a version, ATS-checked. The form is kept (`cvDraft`) so he can edit and build it again. */
+  function cvBuilder(onDone) {
+    const p = S.profile || {}, AR = /[؀-ۿ]/;
+    const part = (v, en) => { const s = String(v || "").split("|").map((x) => x.trim()).filter(Boolean); return (en ? s.find((x) => !AR.test(x)) : s.find((x) => AR.test(x))) || s[0] || ""; };
+    const lang = h("select", { id: "cbLang" }, h("option", { value: "en" }, "إنجليزي (الأنسب لأنظمة ATS)"), h("option", { value: "ar" }, "عربي"));
+    const F = {}, inp = (k, ph, area) => { const el = h(area ? "textarea" : "input", { id: "cb_" + k, placeholder: ph, ...(area ? { style: "min-height:96px" } : { type: "text" }) }); el.addEventListener("input", () => { el.dataset.touched = "1"; }); return (F[k] = el); };
+    const fields = [
+      ["name", "الاسم الكامل", "مثال: Abdullah Alzahrani"], ["headline", "المسمى اللي تتقدّم له", "مثال: Civil Engineer"],
+      ["email", "الإيميل", "name@example.com"], ["phone", "الجوال", "05xxxxxxxx"], ["city", "المدينة", "Riyadh"],
+      ["major", "التخصص", "Civil Engineering"], ["uni", "الجامعة / الجهة", "King Saud University"], ["grad", "سنة التخرج", "2025"], ["gpa", "المعدل (اختياري)", "4.2/5"],
+    ].map(([k, l, ph]) => UI.field(l, inp(k, ph)));
+    const big = [
+      ["summary", "نبذة قصيرة (سطرين أو ثلاثة)", "مثال: Civil engineering graduate with site-training experience in…"],
+      ["skills", "المهارات (افصل بفاصلة)", "AutoCAD, Primavera P6, Excel, Teamwork"],
+      ["exp", "الخبرات والتدريب — كل وظيفة في فقرة: أول سطر «المسمى | الجهة | الفترة»، وتحته إنجازاتك سطر سطر", "Site Engineer Trainee | ABC Contracting | 2024\nFollowed up concrete works on a 5-floor building\nPrepared daily site reports"],
+      ["certs", "الشهادات والدورات (سطر لكل وحدة)", "PMP Fundamentals — 2024"], ["langs", "اللغات (افصل بفاصلة)", "Arabic (native), English (good)"],
+    ].map(([k, l, ph]) => UI.field(l, inp(k, ph, k !== "skills" && k !== "langs")));
+    const fill = () => {
+      const en = lang.value === "en", t0 = (S.goals?.titles || [])[0] || {};
+      const v = { name: en ? `${p.firstNameEn || ""} ${p.lastNameEn || ""}` : `${p.firstName || ""} ${p.lastName || ""}`, headline: part(p.curTitle, en) || (en ? t0.en : t0.ar) || "", email: p.email, phone: p.phone,
+        city: (HA.CITIES || []).find((c) => c[0] === p.city || c[1] === p.city)?.[en ? 1 : 0] || p.city, major: part(p.eduMajor, en), uni: part(p.eduUni, en), grad: p.eduGradDate, gpa: p.eduGpa };
+      for (const k in v) if (F[k] && !F[k].dataset.touched) F[k].value = String(v[k] || "").trim();
+    };
+    lang.addEventListener("change", fill);
+    const lines = (s) => String(s || "").split(/\n/).map((x) => x.replace(/^[\s•\-*–]+/, "").trim()).filter(Boolean);
+    const list = (s) => String(s || "").split(/[,،\n]/).map((x) => x.trim()).filter(Boolean);
+    const build = () => {
+      const en = lang.value === "en", V = (k) => F[k].value.trim(), lvl = (HA.EDU || []).find((e) => e.id === p.eduLevel);
+      const experience = V("exp").split(/\n\s*\n/).map(lines).filter((b) => b.length).map((b) => { const [role = "", org = "", period = ""] = b[0].split(/\s*[|]\s*/); return { role, org, period, bullets: b.slice(1) }; });
+      const degree = [lvl ? (en ? lvl.en : lvl.ar) : "", V("major")].filter(Boolean).join(en ? " — " : " — ");
+      const education = degree || V("uni") ? [{ degree, org: V("uni"), period: V("grad"), details: V("gpa") ? (en ? "GPA: " : "المعدل: ") + V("gpa") : "" }] : [];
+      const extra = [];
+      if (lines(V("certs")).length) extra.push({ heading: en ? "Certifications" : "الشهادات والدورات", items: lines(V("certs")) });
+      if (list(V("langs")).length) extra.push({ heading: en ? "Languages" : "اللغات", items: list(V("langs")) });
+      return { name: V("name"), headline: V("headline"), contact: [V("email"), V("phone"), V("city")].filter(Boolean), summary: V("summary"), skills: list(V("skills")), experience, education, extra };
+    };
+    const out = h("div", { id: "cbOut" });
+    const go = h("button", { class: "btn p", type: "button", id: "cbGo", onclick: (e) => UI.busy(e.currentTarget, async () => {
+      const st = build();
+      if (!st.name || !st.contact.some((x) => x.includes("@"))) return UI.toast("اكتب اسمك وإيميلك على الأقل.", 5000);
+      if (!st.experience.length && !st.education.length) return UI.toast("أضف تعليمك أو خبرة وحدة على الأقل.", 5000);
+      const type = "application/vnd.openxmlformats-officedocument.wordprocessingml.document", name = `CV - ${st.name.replace(/[^\p{L}\p{N} .-]/gu, "").trim() || "CV"}.docx`;
+      const b64 = HA.cvtailor.buildDocx(st, { order: {} }), text = HA.cvtailor.docText(st), size = HA.fromB64(b64).length, ats = HA.ats.analyze(text, {});
+      S.cv = { name, size, text, at: Date.now(), ats: ats.total, made: true };
+      await HA.store.set("cv", S.cv); await HA.store.set("cvFile", { name, type, b64 });
+      await HA.cvlib.save({ name, type, size, b64, text, ats: ats.total, at: S.cv.at }).catch(() => {});
+      await HA.store.set("cvDraft", { lang: lang.value, v: Object.fromEntries(Object.entries(F).map(([k, el]) => [k, el.value])) });
+      send({ type: "rescore" }).catch(() => {});
+      const dl = h("a", { class: "btn", id: "cbDl", href: URL.createObjectURL(new Blob([HA.fromB64(b64)], { type })), download: name }, "⬇ نزّل السيرة (Word)");
+      out.replaceChildren(h("p", { class: "ok" }, `✔ سوّينا سيرتك «${name}» — فحص ATS: ${ats.total}/100. صارت هي السيرة اللي ترسل وترفع في التقديم.`), dl);
+      UI.toast("سيرتك جاهزة ✔", 4000);
+      onDone?.({ text, ats });
+    }) }, "✨ أنشئ سيرتي");
+    HA.store.get("cvDraft", null).then((d) => { if (d?.lang) lang.value = d.lang; fill(); for (const [k, v] of Object.entries(d?.v || {})) if (F[k] && v) { F[k].value = v; F[k].dataset.touched = "1"; } }).catch(fill);
+    return h("div", { class: "cv-builder", id: "cvBuilder" },
+      h("p", { class: "hint", style: "margin-top:0" }, "عبّ اللي عندك بس — نكتب منه سيرة بصيغة Word بعمود واحد وعناوين واضحة (الشكل اللي تقرأه أنظمة ATS صح). ما نضيف شي ما كتبته."),
+      UI.field("لغة السيرة", lang), h("div", { class: "grid g2" }, fields), big, h("div", { class: "row", style: "gap:8px;margin-top:10px" }, go), out);
+  }
   function cvDrop(onFile) {
     const input = h("input", { type: "file", accept: ".pdf,.docx,.txt,application/pdf", hidden: true });
     const box = h("div", { class: "drop", tabindex: "0", role: "button", "aria-label": "ارفع السيرة الذاتية" }, h("div", { style: "font-size:34px" }, "📄"), h("b", {}, "اضغط لاختيار السيرة أو اسحبها هنا"), h("div", { class: "hint" }, "PDF أو DOCX أو TXT — حتى 8 ميجابايت. الملف يبقى على جهازك."), input);
@@ -398,7 +458,7 @@
       } catch (e) { out.replaceChildren(drop, h("p", { class: "err" }, e.message)); }
     };
     const drop = cvDrop(onFile);
-    if (S.cv) { const res = { ats: HA.ats.analyze(S.cv.text, {}) }; showCv(res); refreshName(); } else out.append(drop);
+    if (S.cv) { const res = { ats: HA.ats.analyze(S.cv.text, {}) }; showCv(res); refreshName(); } else out.append(drop, h("details", { class: "wiz-more", id: "wizCvMake" }, h("summary", {}, "ما عندي سيرة — أنشئها لي"), cvBuilder((res) => { showCv(res); refreshName(); })));
     return h("div", { class: "card" }, h("h2", {}, "ارفع سيرتك الذاتية"), h("p", { class: "lead" }, "نفحصها فوراً بمعايير أنظمة تتبّع المتقدمين (ATS) ونعطيك تعديلات واضحة. هي نفسها السيرة التي تُرفق مع الإيميل وتُرفع في نماذج التقديم. وتقدر لاحقاً تضيف شهاداتك ووثيقة تخرجك من تبويب «السيرة»."), out,
       nbox, h("div", { class: "row space", style: "margin-top:16px" }, h("button", { class: "btn", onclick: () => go(1) }, "→ السابق"), next));
   }
@@ -2231,6 +2291,7 @@
     const wrap = h("section", { class: "focused-page" }, profileHeading("السيرة الذاتية"));
     $main.replaceChildren(wrap);
     if (!S.cv) {
+      wrap.append(sectionFold("ما عندك سيرة؟ أنشئها هنا", h("div", { class: "card" }, cvBuilder(() => viewCv()))));
       wrap.append(h("div", { class: "card" }, cvDrop(async (file) => {
         try { await ingestCv(file); viewCv(); }
         catch (e) { UI.toast(e.message, 6000); }
@@ -2255,6 +2316,7 @@
       sectionFold("نسخ السيرة", await cvVersionsCard(() => viewCv())),
       sectionFold("السير المعدّلة", await cvTailoredCard(() => viewCv())),
       sectionFold("المؤهل والمستندات", eduCard),
+      sectionFold(S.cv.made ? "عدّل سيرتي المنشأة" : "أنشئ سيرة جديدة من نموذج", h("div", { class: "card" }, cvBuilder(() => viewCv()))),
       sectionFold("مطابقة وصف وظيفة", h("div", {}, kw, h("div", { class: "row", style: "margin-top:8px" }, match, ai), kwOut, aiOut)),
       h("div", { hidden: true }, replace));
   }
