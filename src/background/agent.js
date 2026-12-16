@@ -58,7 +58,7 @@
      (HA.gmail.findVerify: only the employer's / site's own e-mail of these minutes, never a bank / Nafath / payment one), typed in or opened, never kept or logged. */
   const ATS_WORDS = /^(www|careers?|jobs?|apply|join|recruit\w*|talent|hr|myworkdayjobs|myworkday|workday|wd\d+|greenhouse|boards|lever|taleo|successfactors|oraclecloud|smartrecruiters|icims|jobvite|bamboohr|zohorecruit|workable|teamtailor|com|net|org|sa|co|gov|edu)$/i;
   async function mailVerify(run, key, want) {
-    if (!(await cfg()).gmailCodes || !(await HA.gmail.status().catch(() => ({}))).connected) return false;
+    if (!HA.gmail || !(await cfg()).gmailCodes || !(await HA.gmail.status().catch(() => ({}))).connected) return false;
     const keys = [...new Set([...String(run.jobCompany || "").split(/[\s,.()&|/-]+/), ...String(run.host || "").split(".")].map((x) => x.trim().toLowerCase()).filter((x) => x.length >= 4 && !ATS_WORDS.test(x)))];
     if (!keys.length) return false;
     const since = (run.regAt || run.startedAt || Date.now()) - 3 * 60e3;
@@ -85,9 +85,9 @@
   }
 
   /* ---------- run lifecycle ---------- */
-  async function start({ url, tabId, jobId, fromMenu, lane, review, hint } = {}) {
+  async function start({ url, tabId, jobId, fromMenu, lane, review, hint, engine } = {}) {
     const [c, ai] = [await cfg(), await HA.ai.cfg()];
-    if (!c.enabled) throw new Error("الوكيل الذكي مو مفعّل — فعّله من الإعدادات.");
+    if (!c.enabled && !engine) throw new Error("الوكيل الذكي مو مفعّل — فعّله من الإعدادات.");
     if (!HA.ai.ready(ai)) throw new Error("الوكيل يحتاج وكيل ذكاء اصطناعي: اختر Claude أو Gemini أو ChatGPT/OpenAI وحط مفتاحه في الإعدادات.");
     if (!/^https?:\/\//i.test(url || "")) throw new Error("رابط غير صالح");
     const cur = await getRun();
@@ -96,17 +96,13 @@
     if (!tabId && !(await permitted(url))) throw new Error("الوكيل يحتاج صلاحية «كل المواقع» — فعّلها من الإعدادات (زر تفعيل الوكيل).");
     const job = jobId ? (await HA.store.get("jobs", {}))[jobId] : null;
     let host = ""; try { host = new URL(url).hostname; } catch { /* */ }
-    const run = { hands: c.mode === "auto", id: HA.uid(), stage: "setup", url, host, tabId: tabId || null, jobId: jobId || null, jobTitle: job?.title || "", jobCompany: job?.company || "", account: null, mode: null, step: 0, history: [], af: {}, ack: {}, fails: 0, startedAt: Date.now(), waiting: null, stop: false, viaMenu: !!fromMenu, lane: !!lane, review: !!review, deep: false, qd: {} };
+    const run = { hands: c.mode === "auto", id: HA.uid(), stage: "setup", url, host, tabId: tabId || null, jobId: jobId || null, jobTitle: job?.title || "", jobCompany: job?.company || "", account: null, mode: null, step: 0, history: [], af: {}, ack: {}, fails: 0, startedAt: Date.now(), waiting: null, stop: false, viaMenu: !!fromMenu, lane: !!lane, review: !!review, deep: false, qd: {}, ...(engine ? { engine: true, dry: !!engine.dry, account: engine.account || null, mode: engine.dry ? "review" : "direct", hands: true } : {}) };
     await setRun(run);
     if (hint) { run.hint = clip(hint, 900); await setRun(run); HA.devlog?.agent("heal", "[SELF-DEBUG] Escalated to the AI agent: " + clip(hint, 200), { url, job: run.jobTitle }); }      // fields the script could not make stick (lib/autofill.js selfHeal)
-    if (tabId) { tick(); return { started: true }; }
-    await HA.popups.enqueue({ kind: "agent", key: "agent:" + run.id, url, w: 1000, h: 860 });
-    return { started: true, popup: true };
+    if (!tabId) { const t = await ext.tabs.create({ url, active: true }); run.tabId = t.id; await setRun(run); }
+    tick(); return { started: true };
   }
-  HA.popups.handlers.agent = {
-    async onShown(cur) { await patch({ tabId: cur.tabId, windowId: cur.windowId }); setTimeout(() => tick(), 600); },
-    async onClosed() { const r = await getRun(); if (r && r.stage !== "done") await finish(r, "stopped", "أغلقت النافذة قبل ما يكتمل التشغيل."); },
-  };
+  ext.tabs.onRemoved.addListener(async (id) => { const r = await getRun(); if (r && r.tabId === id && r.stage !== "done") await finish(r, "stopped", "انقفلت الصفحة قبل ما يكتمل التشغيل."); });
 
   async function finish(run, status, summary) {
     run = (await getRun()) || run;
@@ -130,7 +126,6 @@
       body: ok ? clip(summary, 200) : ready ? "إذا قدّمت فعلاً تقدر تسجّله في «طلباتي» من الزر تحت." : clip(summary, 220),
       buttons: [...(ready && run.jobId ? [{ id: "mark", label: "قدّمت — سجّله", primary: true }] : []), { id: "close", label: "إغلاق", primary: !(ready && run.jobId) }],
     });
-    if (!run.windowId) HA.pulse?.burst(5000);
   }
   /* a lane run (the automation drives it) that has waited too long for the person (sign-in / sign-up / code): the job goes to «طلباتي» with its link and the agent moves on to the next site */
   async function park(why) {
@@ -144,13 +139,13 @@
   async function ask(run, w, ui) {
     const qid = HA.uid();
     run.waiting = { ...w, qid, at: Date.now() }; await setRun(run);
-    HA.pulse?.burst(4000);
     if (w.kind === "need" || w.kind === "ask" || w.kind === "account") HA.notify?.("ha-agent-wait", "مساعد التوظيف يحتاجك" + (run.host ? " — " + run.host : ""), clip(ui.status || "محتاج منك خطوة (تسجيل دخول أو إنشاء حساب أو إدخال بيانات) ثم يكمّل لحاله.", 180), true, { tabId: run.tabId });
     await panel(run, { tone: "idle", qid, ...ui });
   }
   const need = (run, text, extra = {}) => ask(run, { kind: "need", ...extra }, { status: text, body: "الوكيل ما يكتب كلمات المرور ولا الرموز ولا يوافق على الشروط عنك. سوّها بنفسك في الصفحة ثم اضغط «كمّل».", buttons: [{ id: "continue", label: "تمّ، كمّل", primary: true }] });
 
   async function answer({ qid, answer: ans, text }, sender) {
+    if (typeof qid === "string" && qid.startsWith("eng:")) return HA.engine?.answer({ qid, answer: ans }) || {};
     if (typeof qid === "string" && qid.startsWith("li:")) return (await HA.liPanel?.({ qid, answer: ans }, sender)) || {};
     if (typeof qid === "string" && qid.startsWith("done:")) {
       const run = await getRun();
@@ -437,7 +432,7 @@ ${run.hands ? `9. HANDS-OFF: the candidate is NOT watching and must not be inter
               HA.notify?.("ha-dry-pause", "LinkedIn: اضغط «إرسال» بنفسك", `زر «${String(meta.label || "").slice(0, 30)}» مظلل وما انضغط. اضغطه بنفسك إذا الطلب صحيح.`, true, { tabId: run.tabId });
               return void (await finish(run, "ready_to_submit", "✋ عبّينا كل شي ووقفنا عند زر «" + String(meta.label || "الإرسال").slice(0, 40) + "» — في LinkedIn أنت تضغطه بنفسك."));
             }
-            if (await HA.devlog?.testOn?.()) {
+            if (run.dry || (await HA.devlog?.testOn?.())) {
               await done("dry-run: paused before the final submit");
               await toTab(run.tabId, { type: "fx:final", index: a.index, label: "⏸ Dry-Run — " + String(meta.label || "").slice(0, 40) });
               HA.devlog.safety("pause", HA.devlog.PAUSE_MSG, { url: snap.url, job: run.jobTitle, sees: { finalButton: meta.label || "?" } });
@@ -475,7 +470,7 @@ ${run.hands ? `9. HANDS-OFF: the candidate is NOT watching and must not be inter
     handlers: {
       "agent:start": async ({ url, jobId }) => start({ url, jobId }),
       "agent:startHere": async ({ tabId, url }) => start({ tabId, url, fromMenu: true }),
-      "agent:stop": async () => stop(),
+      "agent:stop": async () => { const r = await getRun(), engineRun = (await HA.engine?.get?.())?.running; if (engineRun && (!r || r.stage === "done" || r.engine)) await HA.engine.stop(); return stop(); },
       "agent:answer": async (m, sender) => answer(m, sender),
       "agent:state": async () => ({ run: await getRun(), log: await HA.store.get(LOGK, []), sites: await HA.store.get(SITES, {}) }),
       "agent:site": async ({ host, has }) => { const s = await HA.store.get(SITES, {}); if (has === null) delete s[host]; else s[host] = { has: !!has, name: host, at: Date.now() }; await HA.store.set(SITES, s); return {}; },

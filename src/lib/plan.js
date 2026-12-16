@@ -77,8 +77,8 @@
 
   async function snapshot() {
     const [jobs, apps, recs, settings, goals, profile, cv, cvFile, sel, accounts] = [await HA.store.get("jobs", {}), await HA.store.get("apps", {}), await HA.store.get("recruiters", {}), await HA.store.get("settings", {}), await HA.store.get("goals", null), await HA.store.get("profile", null), await HA.store.get("cv", null), await HA.store.get("cvFile", null), await HA.store.get("selection", {}), await HA.store.get("accounts", {})];
-    const [ap, gm] = [await HA.applySettings(), await HA.gmail.status().catch(() => ({ connected: false }))];
-    return { jobs, apps, recs, settings, goals, profile, cv, cvFile, accounts, ap, gm, O: HA.outreach.cfg(settings.outreach), sel: { jobs: new Set(sel.jobs || []), recs: new Set(sel.recs || []) } };
+    const [ap, gm] = [await HA.applySettings(), await (HA.gmail?.status?.() ?? Promise.resolve({ connected: false })).catch(() => ({ connected: false }))];
+    return { jobs, apps, recs, settings, goals, profile, cv, cvFile, accounts, ap, gm, O: HA.outreach?.cfg?.(settings.outreach) || {}, sel: { jobs: new Set(sel.jobs || []), recs: new Set(sel.recs || []) } };
   }
 
   const applyOff = (j, s) => s.ap.enabled[j.source] === false && !(j.emails?.length && s.gm.connected && s.ap.enabled.gmail && s.ap.preferEmail !== false);

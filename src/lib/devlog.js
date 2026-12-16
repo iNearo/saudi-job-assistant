@@ -91,7 +91,7 @@
   /* Test runs (started from the diagnostics page only): they skip the job filters (field / place / strict, duplicates, daily and hourly limits)
      and log each one they skipped. A test run is ALWAYS a dry run: it stops before every final submit, whatever the Dry-Run switch says. */
   /* a test run is one started from the diagnostics page (applyState.devRun) — the program's own runs are never test runs, whatever an old saved switch says */
-  const testOn = async () => { const a = await HA.store.get("applyState", null); return !!(a?.running && a.devRun); };
+  const testOn = async () => { const a = await HA.store.get("runState", null); return !!(a?.running && a.sim); };
   const dryOf = (settings) => settings?.dev?.dryRun !== false;
   const dry = async () => dryOf(await HA.store.get("settings", {}));
   const setDry = (on) => HA.store.patch("settings", (s) => { s.dev = { ...(s.dev || {}), dryRun: !!on }; return s; }, {});

@@ -48,9 +48,6 @@ t('devlog hides secret-looking values', () => { const c = HA.devlog.clean('iban 
 t('devlog pair hides answer to a sensitive question', () => { assert.equal(HA.devlog.pair('National ID number', '2123456789').a, '[محجوب]'); assert.equal(HA.devlog.pair('Years of experience', '5').a, '5'); });
 t('devlog keeps phone numbers', () => assert.equal(HA.devlog.clean('0551234567'), '0551234567'));
 t('devlog keeps storage sizes given as "key: bytes" lines, still hides a CVV field', () => { assert.deepEqual(HA.devlog.clean(['cvv:cm5yah5: 327680', 'jobs: 2092039']), ['cvv:cm5yah5: 327680', 'jobs: 2092039']); assert.equal(HA.devlog.clean({ CVV: '123' }).CVV, '[محجوب]'); });
-const perfMainJs = await readFile(new URL('background/main.js', src), 'utf8');
-t('a refused diagnostics test is logged as a warning', () => { assert.match(perfMainJs, /"dev:testUrl": async \(m\) => devTest\(m\)\.catch\(\(e\) => \{ HA\.devlog\.auto\("warn", `quick test refused: /); assert.match(perfMainJs, /"dev:siteRun": async \(\) => devSiteRun\(\)\.catch\(\(e\) => \{ HA\.devlog\.auto\("warn", `site test run refused: /); });
-t('[PERF] storage sizes are logged as lines, not keyed by storage key',() => { assert.match(perfMainJs, /did: sz\.slice\(0, 15\)\.map\(\(\[k, b\]\) => `\$\{k\}: \$\{b\}`\)/); });
 t('self-heal on by default', () => { assert.equal(HA.devlog.healOf({}), true); assert.equal(HA.devlog.healOf({ dev: { selfHeal: false } }), false); assert.equal(HA.devlog.MAX, 300); });
 t('Stop Before Final Submit on by default (Live Debug only)', () => { assert.equal(HA.devlog.dryOf({}), true); assert.equal(HA.devlog.dryOf({ dev: { dryRun: false } }), false); });
 // the colours of the panels drawn on job sites (HA.theme.pal) are readable in both themes too
@@ -118,42 +115,40 @@ const sw = await readFile(new URL('background/sw.js', src), 'utf8');
 const loaded = [...man.background.scripts, ...man.content_scripts.flatMap((c) => c.js), ...[...sw.matchAll(/"\.\.\/(lib\/[^"]+)"/g)].map((m) => m[1]), ...[...sw.matchAll(/"([a-z]+\.js)"/g)].map((m) => 'background/' + m[1])];
 t('loaded scripts exist', () => { for (const f of loaded) assert.ok(files.includes(f), f); });
 t('worker and Firefox load the same', () => assert.deepEqual([...sw.matchAll(/"\.\.\/([^"]+)"|"([a-z]+\.js)"/g)].map((m) => m[1] || 'background/' + m[2]), man.background.scripts));
-assert.equal(JSON.parse(await readFile(new URL('data/recruiters.json', src), 'utf8')).list.length, 0); n++;
 
-// «Stop Before Final Submit» is read only by Live Debug / test runs; LinkedIn applications and recruiter messages are automatic unless the person switches them off
+// «Stop Before Final Submit» is read only by Live Debug / the simulation; normal runs submit (with the consent) and count a job only with proof
 {
   const rd = (f) => readFile(new URL(f, src), 'utf8');
-  const [mainJs, autoJs, agentJs, applyJs, outBg, outLib, appJs, autoUi, popJs] = await Promise.all(['background/main.js', 'background/auto.js', 'background/agent.js', 'lib/apply.js', 'background/outreach.js', 'lib/outreach.js', 'app/app.js', 'app/autoui.js', 'popup/popup.js'].map(rd));
+  const [mainJs, engJs, agentJs, applyJs, appJs] = await Promise.all(['background/main.js', 'background/engine.js', 'background/agent.js', 'lib/apply.js', 'app/app.js'].map(rd));
   t('normal runs do not read the switch', () => {
     assert.equal((mainJs.match(/HA\.devlog\.dry\(\)/g) || []).length, 1, 'main.js: only the Live Debug URL test');
     assert.ok(mainJs.indexOf('HA.devlog.dry()') > mainJs.indexOf('async function devTest'), 'the one call is in the Live Debug URL test');
-    assert.match(mainJs, /dryRun = !!dry0 \|\| test;/);
-    for (const [name, s] of [['auto.js', autoJs], ['agent.js', agentJs], ['outreach.js', outBg]]) assert.doesNotMatch(s, /devlog\??\.dry\(\)/, name);
+    for (const [name, s] of [['engine.js', engJs], ['agent.js', agentJs]]) assert.doesNotMatch(s, /devlog\??\.dry\(\)/, name);
+  });
+  t('the simulation never sends: script and agent stop at the final button', () => {
+    assert.match(engJs, /dryRun: !!s\.sim/); assert.match(engJs, /engine: \{ dry: !!s\.sim/);
+    assert.match(agentJs, /dry: !!engine\.dry/); assert.match(agentJs, /if \(run\.dry \|\| \(await HA\.devlog\?\.testOn\?\.\(\)\)\) \{/);
+    assert.match(applyJs, /if \(o\.dryRun \|\| cfg\.userSubmits\) return pauseAtFinal/);
+  });
+  t('a normal run needs the consent; a job counts as sent only when it was', () => {
+    assert.match(engJs, /if \(!sim && !settings\.auto\?\.consent\) throw/);
+    assert.match(engJs, /if \(r\.status === "submitted" \|\| r\.status === "already"\) return \{ k: "sent"/);
+    assert.match(engJs, /if \(r\.status === "dry_run"\) return \{ k: "ok"/);
   });
   t('the switch is shown only in Live Debug', () => {
-    for (const [name, s] of [['app.js', appJs], ['autoui.js', autoUi], ['popup.js', popJs]]) assert.doesNotMatch(s, /dryCardLive|id: "(acDry|dry|saDry)"|for: "(acDry|dry|saDry)"/, name);
-    assert.match(autoUi, /فاهم إن الأداة تعبّي الطلبات وتقدّم عني/);
-  });
-  t('audit fixes: own tab for checks, cap by the site it was sent on', () => {
-    assert.match(mainJs, /if \(looping && searchHidden && !own\)/); assert.match(mainJs, /url: t\?\.url \|\| "" \}; \}, "", null, true\)/);
-    assert.match(mainJs, /LISTING\.includes\(job\.source\) && lane !== "other" \? lane/); assert.match(mainJs, /patch\.capSite = capKey/);
-    assert.equal(HA.plan.usedToday({ x: { status: "applied", appliedAt: Date.now(), source: "awamir", capSite: "bayt" } }, "bayt"), 1);
-    assert.doesNotMatch(mainJs + appJs + autoJs, /dailyCap: 25/);
-    assert.match(mainJs, /"dev:siteRun": async \(\) => devSiteRun\(\)/); assert.match(mainJs, /await startApply\(\{ ids, dryRun: true, devRun: true \}\);/); assert.match(mainJs, /const test = !!devRun, dryRun = !!dry0 \|\| test;/); assert.doesNotMatch(appJs, /HA\.devui/); assert.match(mainJs, /if \(!st\?\.devRun\) \/\* a diagnostics run writes nothing/); assert.match(mainJs, /if \(cur\?\.running && cur\.devRun\) \{\s+await devRetry\(cur\);/); assert.match(mainJs, /if \(opened && \(quiet \|\| !result\?\.keepOpen\)\)/); assert.match(mainJs, /const t = await ext\.tabs\.get\(tabId\); if \(!t\?\.active\) return false;/); assert.match(mainJs, /if \(quiet && opened\) await devShot\(job\.id, t\.id\);/);
+    assert.doesNotMatch(appJs, /dryCardLive|id: "(acDry|dry|saDry)"|for: "(acDry|dry|saDry)"/);
+    assert.match(appJs, /فاهم إن الأداة تعبّي الطلبات وتقدّم عني/);
   });
   t('LinkedIn: automatic by default, manual when switched off', () => {
     assert.match(applyJs, /maxSteps: 14, root: modalSel, userSubmits: !liSubmit/); assert.match(applyJs, /apply\?\.liSubmit !== false/);
-    assert.match(applyJs, /if \(o\.dryRun \|\| cfg\.userSubmits\) return pauseAtFinal/);
     assert.match(agentJs, /if \(isLi && !\(await HA\.devlog\?\.testOn\?\.\(\)\) && \(await HA\.store\.get\("settings", \{\}\)\)\?\.apply\?\.liSubmit === false\)/);
-    assert.doesNotMatch(outBg, /channel === "li"\) wantMode = "review"/); assert.match(outBg, /testOn\?\.\(\) && wantMode !== "review"/);
-    assert.match(outLib, /li: \{ mode: "auto"/); assert.match(outLib, /email: \{ mode: "direct"/);
   });
 }
 // CV / graduation document → profile facts; the answers they give; Gmail verification codes (opt-in)
 {
   const bgAgentSrc = await readFile(new URL("background/agent.js", src), "utf8");
   globalThis.chrome.identity = { getRedirectURL: () => 'https://x.chromiumapp.org/' }; globalThis.chrome.runtime.id = 'x';
-  for (const f of ['lib/eduparse.js', 'lib/autofill.js', 'lib/gmail.js']) require(fileURLToPath(new URL(f, src)));
+  for (const f of ['lib/eduparse.js', 'lib/autofill.js']) require(fileURLToPath(new URL(f, src)));
   const E = HA.eduparse;
   t('edu doc en', () => { const r = E.education('King Saud University\nhas been awarded the degree of Bachelor of Science in Information Systems\nwith a GPA of 4.21 out of 5\nGraduation date: June 2025', true);
     assert.deepEqual([r.level, r.major, r.uni, r.grad, r.gpa], ['bachelor', 'Information Systems', 'King Saud University', '2025', '4.21/5']); });
@@ -166,11 +161,6 @@ assert.equal(JSON.parse(await readFile(new URL('data/recruiters.json', src), 'ut
   t('answers: languages', () => { assert.equal(F('Do you speak English?'), 'Yes|نعم'); assert.equal(F('Do you speak French?'), 'No|لا'); assert.match(F('English proficiency level'), /^Fluent/); assert.equal(F('هل تجيد اللغة الإنجليزية؟'), 'Yes|نعم'); });
   t('answers: university, gpa, year', () => { assert.equal(F('University'), 'King Abdulaziz University'); assert.equal(F('GPA'), '4.3/5'); assert.equal(F('GPA', {}, { type: 'number' }), '4.3'); assert.equal(F('Graduation year'), '2020'); });
   t('answers: role only from the profile, never a desired «Job title»', () => { assert.equal(F('Current employer'), null); assert.equal(F('Current employer', { curEmployer: 'Almarai' }), 'Almarai'); assert.equal(F('Job title', { curTitle: 'Accountant' }), null); });
-  const V = HA.gmail.verifyIn;
-  t('gmail code: the employer', () => assert.deepEqual(V('Workday <noreply@myworkday.com>\nVerify your account\nYour Aramco careers verification code is 482913', [], ['aramco']), { code: '482913' }));
-  t('gmail code: never a bank / Nafath / other sender', () => { assert.equal(V('Al Rajhi Bank\nYour OTP code 123456 for Aramco payment', [], ['aramco']), null); assert.equal(V('نفاذ\nرمز التحقق 4455 أرامكو', [], ['أرامكو']), null); assert.equal(V('noreply@shop.com\nYour code is 555111', [], ['aramco']), null); });
-  t('gmail link: only on the employer site', () => assert.deepEqual(V('Aramco Careers\nPlease confirm your email', ['https://evil.com/verify?x=aramco', 'https://aramco.wd3.myworkdayjobs.com/activate?token=abc'], ['aramco']), { link: 'https://aramco.wd3.myworkdayjobs.com/activate?token=abc' }));
-  t('gmail codes are opt-in, SMS never', () => { assert.match(bgAgentSrc, /a\.gmailCodes = a\.gmailCodes === true;/); assert.match(bgAgentSrc, /if \(f\.otp && !f\.otpSms && !run\.ack\[key \+ ":otp"\] && \(await mailVerify\(run, key, "code"\)\)\) continue;/); assert.match(bgAgentSrc, /if \(!\(await cfg\(\)\)\.gmailCodes/); });
   t('passwords are never stored', () => { assert.doesNotMatch(bgAgentSrc, /password:\s*[a-z]/i); assert.match(bgAgentSrc, /type: "agent:pwHint"/); });
 }
 // click targeting: a Next that really submits pauses a stop-before-submit run; sign-in controls are never a form step; every press / miss is logged
@@ -194,24 +184,6 @@ assert.equal(JSON.parse(await readFile(new URL('data/recruiters.json', src), 'ut
   t('a retried Next keeps the final-submit rule', () => assert.match(ap, /const press = async \(\) => \{ if \(\(o\.dryRun \|\| cfg\.userSubmits\) && FINALISH\.test\(LBL\(nxt\)\)\) return false;/));
   t('a final-looking button the engineer found is treated as the submit', () => assert.match(ap, /const submit = findBtn\(root, cfg\.submit\) \|\| fin;/));
   t('what worked is remembered per site', () => { assert.match(ap, /remember\("next", nxt\)/); assert.match(ap, /worked on this site before/); });
-}
-// one fixed work window: jobs reuse it, it waits between jobs, a page left for the person is never taken back
-{
-  const mj = await readFile(new URL('background/main.js', src), 'utf8');
-  t('jobs reuse the work window', () => { assert.match(mj, /tab = await workReuse\(url, slot\);/); assert.match(mj, /const W = WORKS\.get\(slot\); if \(!W\?\.free\) return null;/); });
-  t('between jobs the window waits, then closes itself', () => { assert.match(mj, /W\.free = true; await ext\.tabs\.update\(o\.tab\.id, \{ url: ext\.runtime\.getURL\("app\/wait\.html"\) \}\)/); assert.match(mj, /\}, 20000\);/); });
-  t('a closed work window is forgotten', () => assert.match(mj, /ext\.windows\?\.onRemoved\?\.addListener\(\(id\) => \{ for \(const \[k, w\] of WORKS\) if \(w\.winId === id\)/));
-}
-// the work window is small the first time and then keeps the place / size the person gave it
-{
-  const mj2 = await readFile(new URL('background/main.js', src), 'utf8');
-  t('work window: always the bottom-right corner of the browser window', () => { assert.doesNotMatch(mj2, /keepBounds|applyWinBounds/); assert.match(mj2, /getLastFocused\(\{ windowTypes: \["normal"\] \}\)/); assert.match(mj2, /win = await createWork\(url, slot\);/); assert.match(mj2, /Math\.min\(560, bw - 40\)/); });
-}
-// the floating panel: only where the browser has it, a hide button, stop sends the real stop messages
-{
-  const fl = await readFile(new URL('app/float.js', src), 'utf8'), ix = await readFile(new URL('app/index.html', src), 'utf8');
-  t('floating panel loads after ui.js', () => assert.ok(ix.indexOf('float.js') > ix.indexOf('ui.js')));
-  t('floating panel: hidden where unsupported, has hide + stop', () => { assert.match(fl, /if \(!ok\(\)\) return null;/); assert.match(fl, /"إخفاء"/); assert.match(fl, /\["auto:stop", "apply:stop", "search:stop"\]/); });
 }
 // the debug bridge reloads the extension only for a NEWER version on disk, and never while something runs
 {
@@ -278,7 +250,6 @@ assert.equal(JSON.parse(await readFile(new URL('data/recruiters.json', src), 'ut
 // LinkedIn sign-in before applying: checked on a members-only page, never on the public job page
 {
   const mj = await readFile(new URL('background/main.js', src), 'utf8');
-  t('ensureLogin: LinkedIn checked on /feed', () => assert.match(mj, /probe\(pl === "linkedin" \? PROBE_URL\.linkedin : job\.url, pl\)/));
   require(fileURLToPath(new URL('lib/signin.js', src)));
   t('a member on /feed is signed in, a bounce to /login is not', () => { assert.equal(HA.signin.fromHtml('linkedin', '<html>authwall sign-in-form</html>', 'https://www.linkedin.com/feed/', 200).loggedIn, true); assert.equal(HA.signin.fromHtml('linkedin', '<html></html>', 'https://www.linkedin.com/login?session_redirect=x', 200).loggedIn, false); });
 }
@@ -291,14 +262,13 @@ assert.equal(JSON.parse(await readFile(new URL('data/recruiters.json', src), 'ut
 {
   const ap = await readFile(new URL('lib/apply.js', src), 'utf8'), mj = await readFile(new URL('background/main.js', src), 'utf8');
   t('apply: the page listens for apply:kick and re-asks when it found no task', () => { assert.match(ap, /m\?\.type === "apply:kick"\) boot\(\)/); assert.match(ap, /if \(!r\?\.ok \|\| !r\.task\) \{ g\.__haApplyBoot = false; return; \}/); });
-  t('background kicks the job page after writing its task', () => assert.equal((mj.match(/ext\.tabs\.sendMessage\(t\.id, \{ type: "apply:kick" \}\)/g) || []).length, 2));
+  t('the engine kicks the job page after writing its task', async () => assert.match(await readFile(new URL('background/engine.js', src), 'utf8'), /await ext\.tabs\.sendMessage\(tab\.id, \{ type: "apply:kick" \}\)/));
 }
 // ideas from open-source apply bots (GodsScion / naumov, MIT): new LinkedIn layout, AI error retry, daily limit, answer bank
 {
   const ap = await readFile(new URL('lib/apply.js', src), 'utf8'), mj = await readFile(new URL('background/main.js', src), 'utf8');
   t('new layout: dialog-content modal and helper-text errors', () => { assert.match(ap, /const MODAL = '\[data-testid="dialog-content"\]/); assert.match(ap, /text-input-helper-text"\] > p:not\(\[aria-live\]\), fieldset \+ p/); });
   t('a refused step: the AI reads the errors first', () => assert.match(ap, /AI read the site's errors, corrected the answers and pressed again/));
-  t('LinkedIn daily limit stops its lane', () => { assert.match(ap, /return need\("daily_limit"\)/); assert.match(mj, /res\?\.reason === "daily_limit"\) \{ capped\.add\(job\.source\)/); assert.ok(/continue applying tomorrow/.test("You can continue applying tomorrow")); });
   t('AI look answers are kept, personal ones are not', () => { assert.match(mj, /filter\(\(o\) => !PRIVATE_Q\.test\(o\.q\)\)/); });
 }
 // ideas from the first versions (v0.4): same-meaning options, typeahead match, bot traps, dialog-first agent, answers kept
@@ -311,8 +281,7 @@ assert.equal(JSON.parse(await readFile(new URL('data/recruiters.json', src), 'ut
 }
 // small pop-up frame, field colours, numbered-box screenshot when the agent is stuck
 {
-  const pp = await readFile(new URL('background/popups.js', src), 'utf8'), af = await readFile(new URL('lib/autofill.js', src), 'utf8'), ba = await readFile(new URL('background/agent.js', src), 'utf8'), ca = await readFile(new URL('content/agent.js', src), 'utf8');
-  t('pop-ups open in the same corner frame', () => { assert.match(pp, /const FW = 560, FH = 720;/); assert.doesNotMatch(pp, /workWinBounds/); assert.match(pp, /const b = await place\(\), base/); });
+  const af = await readFile(new URL('lib/autofill.js', src), 'utf8'), ba = await readFile(new URL('background/agent.js', src), 'utf8'), ca = await readFile(new URL('content/agent.js', src), 'utf8');
   t('fields painted after filling, with a key', () => { assert.match(af, /try \{ paint\(root\); \} catch/); assert.match(af, /id = "ha-key"/); });
   t('screenshot only when stuck, boxes removed after', () => { assert.match(ba, /const file = run\.deep \? await shot\(run\) : null;/); assert.match(ba, /finally \{ await toTab\(run\.tabId, \{ type: "agent:boxes", on: false \}\); \}/); assert.match(ca, /case "agent:boxes"/); });
 }
@@ -326,11 +295,6 @@ assert.equal(JSON.parse(await readFile(new URL('data/recruiters.json', src), 'ut
   t('confidential jobs are never merged as duplicates', () => { assert.equal(HA.plan.dupKey({ title: 'Research Engineer', company: 'Confidentiel' }), ''); assert.equal(HA.plan.dupKey({ title: 'Research Engineer', company: 'شركة سرية' }), ''); assert.ok(HA.plan.dupKey({ title: 'Research Engineer', company: 'Aramco' })); });
   t('a closed posting is not queued again', async () => assert.match(await readFile(new URL('lib/plan.js', src), 'utf8'), /s\.apps\[j\.id\]\?\.reason !== "closed"/));
 }
-// the run log looks like the first version's «النشاط»: time · text · coloured label, newest first
-{
-  const au = await readFile(new URL('app/autoui.js', src), 'utf8'), css = await readFile(new URL('app/app.css', src), 'utf8');
-  t('run log rows: time, text, label', () => { assert.match(au, /h\("ul", \{ class: "activity", id: "autoLog" \}, \(st\.log \|\| \[\]\)\.slice\(-12\)\.reverse\(\)\.map\(logRow\)\)/); assert.match(css, /\.activity \.applied \.tag\{background:var\(--good-bg\)/); });
-}
 // Bayt: the apply pop-up is the one with the form — never a cookie-settings window, never an empty shell
 {
   const ap = await readFile(new URL('lib/apply.js', src), 'utf8');
@@ -343,7 +307,7 @@ assert.equal(JSON.parse(await readFile(new URL('data/recruiters.json', src), 'ut
 // Bayt «Apply on company site»: handed to the company-site lane, not walked as a Bayt form
 {
   const ap = await readFile(new URL('lib/apply.js', src), 'utf8'), mj = await readFile(new URL('background/main.js', src), 'utf8');
-  t('bayt company-site button → external', () => { assert.match(ap, /company \(site\|website\)\|apply via link\|external\|موقع الشركة/); assert.match(mj, /\["linkedin", "bayt"\]\.includes\(job\.source\)/); });
+  t('bayt company-site button → external', () => { assert.match(ap, /company \(site\|website\)\|apply via link\|external\|موقع الشركة/); });
 }
 // the agent's quick «Next» only inside a form / pop-up (LinkedIn's similar-jobs arrow is also «Next»)
 {
@@ -378,39 +342,13 @@ assert.equal(JSON.parse(await readFile(new URL('data/recruiters.json', src), 'ut
 // sign-in checked for every chosen site at the start; a search / filter box is never the apply form
 {
   const mj = await readFile(new URL('background/main.js', src), 'utf8'), ap = await readFile(new URL('lib/apply.js', src), 'utf8');
-  t('preLogin for every site lane at the start', () => { assert.match(mj, /for \(const pl of Object\.keys\(lanes\)\.filter\(\(l\) => LOGIN_URL\[l\]\)\) preLogin\(pl, jobs\[lanes\[pl\]\[0\]\]\)/); assert.match(mj, /async function preLogin\(pl, job\)/); });
   t('bayt: a search box is not the form', () => assert.match(ap, /x\.type !== "search" && !x\.closest\("\[role=search\], header, nav/));
-}
-// the apply window is desktop-sized (sites switch to a phone layout below ~1000 px); the small frame is only for pop-ups
-{
-  const mj = await readFile(new URL('background/main.js', src), 'utf8');
-  t('apply window: small, page zoomed to desktop width, clicks scaled', () => { assert.match(mj, /const DESK = 1200;/); assert.match(mj, /scope: "per-tab"/); assert.match(mj, /if \(ch\.status === "loading" && \[\.\.\.WORKS\.values\(\)\]\.some\(\(w\) => w\.tabId === id\)\) workZoom\(id\)/); assert.match(mj, /x \*= z; y \*= z;/); });
 }
 // Greenhouse «Phone» pick-list is the country-code box: the country, never the phone number; back-window focus for pick-lists
 {
   const af = await readFile(new URL('lib/autofill.js', src), 'utf8');
   t('phone pick-list gets the country', () => assert.match(af, /if \(isPick\(el\) && \/\^\\\+\?\[\\d\\s\(\)-\]\{7,\}\$\/\.test\(String\(ans\)\)\) ans = /));
   t('pick-list in a back window gets focus events', () => assert.match(af, /if \(typeahead && !document\.hasFocus\(\)\)/));
-}
-// while a sign-in pop-up waits, the idle work window goes to the taskbar, and comes back for the next job
-{
-  const mj = await readFile(new URL('background/main.js', src), 'utf8');
-  t('one window while signing in', () => { assert.equal((mj.match(/workDown\(\); await HA\.popups\.enqueue\(\{ kind: "login"/g) || []).length, 3); assert.match(mj, /if \(SLOTS\.length < 2 && w\?\.free\) ext\.windows\.update\(w\.winId, \{ state: "minimized" \}\)/); assert.match(mj, /await ext\.windows\.update\(W\.winId, \{ state: "normal" \}\)/); });
-}
-// Live Debug: «النشاط» in the old log look (time · bold job · what happened · coloured tag)
-{
-  const dv = await readFile(new URL('app/devui.js', src), 'utf8');
-  t('Live Debug activity log', () => { assert.match(dv, /h\("ul", \{ class: "activity", id: "dvActivity" \}/); assert.match(dv, /PAUSED BEFORE FINAL SUBMIT\|وقفنا قبل زر/); });
-}
-// Live Debug: one clear line for the whole test — testing now / waiting for you / finished
-{
-  const dv = await readFile(new URL('app/devui.js', src), 'utf8');
-  t('Live Debug run state line', () => { assert.match(dv, /class: `dv-state \$\{!a\.running \? "done" : wait \? "wait" : "run"\}`/); assert.match(dv, /▶ يختبر الحين/); assert.match(dv, /⏸ الاختبار ينتظرك/); });
-}
-// the program's apply card has «النشاط» too (from «طلباتي» history), for every user, not only Live Debug
-{
-  const ap = await readFile(new URL('app/app.js', src), 'utf8');
-  t('apply card activity log', () => { assert.match(ap, /h\("ul", \{ class: "activity", id: "applyActivity" \}/); assert.match(ap, /x\.t >= since && ACTAG\[x\.status\]/); });
 }
 // Bayt: only a window that opened after the click; the submit-type fallback never presses a search / filter button
 {
@@ -421,16 +359,11 @@ assert.equal(JSON.parse(await readFile(new URL('data/recruiters.json', src), 'ut
 // Bayt «Apply on company site»: a new tab in the work window counts; a window Bayt shows first is read
 {
   const mj = await readFile(new URL('background/main.js', src), 'utf8'), ap = await readFile(new URL('lib/apply.js', src), 'utf8');
-  t('company-site tab caught in the work window', () => assert.match(mj, /x\.openerTabId === jobTabId \|\| \(jw && x\.windowId === jw\)/));
   t('bayt: the window after the company-site click is read', () => { assert.match(ap, /Bayt طلب تسجيل الدخول قبل موقع الشركة/); assert.match(ap, /بعد الضغط طلعت نافذة/); });
 }
 // the agent's messages to a tab that is gone never throw
 {
   t('agent toTab guards a missing tab', async () => assert.match(await readFile(new URL('background/agent.js', src), 'utf8'), /if \(!Number\.isInteger\(tabId\)\) return Promise\.resolve\(null\)/));
-}
-// a test's agent attempt ends when the agent asks the person or makes no step for 2 minutes
-{
-  t('agent retry: no waiting, no idling', async () => { const mj = await readFile(new URL('background/main.js', src), 'utf8'); assert.match(mj, /if \(run\.waiting\) \{ HA\.devlog\.test/); assert.match(mj, /else if \(\+\+still >= 60\)/); });
 }
 // «ما عندي سيرة»: a CV built from a form with the same .docx writer, saved as the person's CV
 {
@@ -443,7 +376,7 @@ assert.equal(JSON.parse(await readFile(new URL('data/recruiters.json', src), 'ut
   t('jsd script is not a wall', () => assert.deepEqual(HA.signin.fromHtml('jadarat', '<script>var u="/cdn-cgi/challenge-platform/scripts/jsd/main.js"</script>', 'https://jadarat.sa/Jadarat/ExploreJobs', 200), { ready: false }));
   t('a real challenge is a wall', () => assert.equal(HA.signin.fromHtml('bayt', '<title>Just a moment...</title>', 'https://x', 200).wall, true));
   const mj = await readFile(new URL('background/main.js', src), 'utf8');
-  t('a wall moves on to a tab, never «signed out»', () => { assert.match(mj, /if \(s\.ready && !s\.wall && \(s\.loggedIn \|\| !allowTab\)\) return s;/); assert.match(mj, /loggedIn: r\?\.ready && !r\.wall \? false : null/); assert.match(mj, /if \(!r\?\.ready \|\| r\.wall\) return;/); });
+  t('a wall moves on to a tab, never «signed out»', () => { assert.match(mj, /if \(s\.ready && !s\.wall && \(s\.loggedIn \|\| !allowTab\)\) return s;/); assert.match(mj, /else if \(r\.wall\) \{ loggedIn = null;/); });
 }
 // company sites: a scam is skipped, an unverified site never gets an account, a known ATS / the company's own domain is trusted
 {
@@ -461,17 +394,11 @@ assert.equal(JSON.parse(await readFile(new URL('data/recruiters.json', src), 'ut
   const ag = await readFile(new URL('background/agent.js', src), 'utf8');
   t('agent: scam skipped, untrusted never registers', () => { assert.match(ag, /if \(trust\?\.level === "scam"\)/); assert.match(ag, /!run\.trust\?\.\[snap\.host\]\?\.signup\) \{ await done\("refused: this site is not verified/); });
   const mj = await readFile(new URL('background/main.js', src), 'utf8');
-  t('sign-up uses the connected Gmail', () => assert.match(mj, /ar\.account === "none" && ar\.tabId === sender\?\.tab\?\.id\) \{ const g = await HA\.gmail\.status\(\)/));
 }
 // a fresh browser session never continues a run by itself; a worker waking inside the session still resumes
 {
   const mj = await readFile(new URL('background/main.js', src), 'utf8');
-  t('browser restart stops leftover runs', () => { assert.match(mj, /ext\.runtime\.onStartup\?\.addListener\(startup\)/); assert.match(mj, /if \(\(await s\.get\("haAlive"\)\)\?\.haAlive\) return false;/); assert.match(mj, /await stopApply\(\)\.catch/); assert.match(mj, /\(async \(\) => \{ await startup\(\);/); });
-}
-// the automatic backup to Downloads is off unless switched on, and never carries the person's keys
-{
-  const ap = await readFile(new URL('app/app.js', src), 'utf8');
-  t('auto-backup opt-in, no keys', () => { assert.match(ap, /st\.autoBackup !== true \|\| Date\.now\(\) - \(st\.autoBackupAt \|\| 0\) < 2 \* 864e5\) return; const env = await HA\.backup\.collect\(\{ includeKeys: false \}\)/); assert.match(ap, /id: "autoBackupOn"/); });
+  t('browser restart stops leftover runs', () => { assert.match(mj, /ext\.runtime\.onStartup\?\.addListener\(startup\)/); assert.match(mj, /if \(\(await s\.get\("haAlive"\)\)\?\.haAlive\) return false;/); assert.match(mj, /if \(await HA\.engine\.reset\("انقفل المتصفح وهو شغّال"\)\) was\.push/); assert.match(mj, /\n  startup\(\);\r?\n\}\)\(globalThis\);/); });
 }
 // a real (debugger) click never hangs the form: skipped in a hidden / minimized tab, capped on both sides
 {
@@ -529,33 +456,6 @@ assert.equal(JSON.parse(await readFile(new URL('data/recruiters.json', src), 'ut
   const sj = await readFile(new URL('lib/sites.js', src), 'utf8');
   t('jadarat signed-in without visible member links', () => assert.match(sj, /\/تفاصيل الوظيفة\|الوصف الوظيفي\|الإعلانات الوظيفية\|عن جدارات\/\.test\(body\)/));
 }
-// «دفعة وحدة»: each site gets ONE fixed, visible window (its tile of a grid), re-used job after job; the grid stays (never minimized) and never steals focus
-{
-  const mn = await readFile(new URL('background/main.js', src), 'utf8');
-  t('parallel: one tiled window per site', () => {
-    assert.match(mn, /const showTabs = async \(\) => \(await autoCfg\(\)\)\.showTabs !== false;/);
-    assert.match(mn, /const slotOf = async \(job\) => \(SLOTS\.length > 1 \? await laneOf\(job\) : "main"\);/);
-    assert.match(mn, /cols = Math\.ceil\(Math\.sqrt\(n\)\), rows = Math\.ceil\(n \/ cols\)/);
-    assert.match(mn, /focused: SLOTS\.length < 2/);
-    assert.match(mn, /if \(SLOTS\.length < 2 && w\?\.free\) ext\.windows\.update\(w\.winId, \{ state: "minimized" \}\)/);
-    assert.match(mn, /SLOTS = \(a\.flow \|\| "queue"\) === "queue" \? \[\] : Object\.keys\(lanes\)/);
-    assert.equal((mn.match(/await openTab\([^\n]*"apply", bt[^\n]*await slotOf\(job\)\)/g) || []).length, 2);
-    assert.match(mn, /applying = false; SLOTS = \[\];/);
-    assert.doesNotMatch(mn, /\bWORK\b/);
-  });
-}
-// «معاينة حيّة»: a small picture of each site window, in memory only, asked by the program page while it is open
-{
-  const mn = await readFile(new URL('background/main.js', src), 'utf8'), ap = await readFile(new URL('app/app.js', src), 'utf8');
-  t('live preview: pictures kept in memory, never stored', () => {
-    assert.match(mn, /const PREVIEW = new Map\(\);/);
-    assert.match(mn, /captureVisibleTab\(w\.winId, \{ format: "jpeg", quality: 35 \}\)/);
-    assert.match(mn, /"apply:preview": async \(\) => \(\{ list: applying \? await previews\(\) : \[\] \}\)/);
-    assert.doesNotMatch(mn.slice(mn.indexOf('async function previews'), mn.indexOf('async function devSiteRun')), /HA\.store|devlog/);
-    assert.match(ap, /if \(!live\.isConnected \|\| document\.hidden\) return;/);
-    assert.match(ap, /send\(\{ type: "apply:showWin", slot: p\.slot \}\)/);
-  });
-}
 // a fill that never ends hands the job back after 90 s and logs the field it was on (its name, never its value)
 {
   const ap = await readFile(new URL('lib/apply.js', src), 'utf8'), af = await readFile(new URL('lib/autofill.js', src), 'utf8');
@@ -563,27 +463,6 @@ assert.equal(JSON.parse(await readFile(new URL('data/recruiters.json', src), 'ut
     assert.match(ap, /Promise\.race\(\[HA\.autofill\.fillIn\(root, fillArgs\(\)\), HA\.sleep\(90000\)\.then\(\(\) => null\)\]\)/);
     assert.match(ap, /fill stalled 90 s at field «\$\{HA\.autofill\.at \|\| "\?"\}»/);
     assert.match(af, /HA\.autofill\.at = el\.name \|\| el\.id \|\| el\.getAttribute\("aria-label"\) \|\| el\.type;/);
-  });
-}
-// windows of a past run that Chrome restores at start are closed: only ours (matched by page), only on a real browser start
-{
-  const mn = await readFile(new URL('background/main.js', src), 'utf8'), pp = await readFile(new URL('background/popups.js', src), 'utf8');
-  t('restored windows of a past run are closed at browser start', () => {
-    assert.match(mn, /return HA\.trackWin\(await ext\.windows\.create\(\{ \.\.\.base, \.\.\.t \}\)\);/);
-    assert.match(pp, /return HA\.trackWin\(await ext\.windows\.create\(\{ \.\.\.base, \.\.\.t \}\)\);/);
-    assert.match(mn, /ext\.runtime\.onStartup\?\.addListener\(async \(\) => \{\s+const pages = new Set\(Object\.values\(await HA\.store\.get\(OURS, \{\}\)\)/);
-    assert.match(mn, /!\(w\.id in oursM\) && t\.length === 1 && pages\.has\(pageOf\(t\[0\]\.pendingUrl \|\| t\[0\]\.url\)\)/);
-    assert.match(mn, /windowTypes: \["popup"\]/);
-  });
-}
-// a NEW browser session drops the pop-up queue of the past one: nothing opens by itself when Chrome starts
-{
-  const pp = await readFile(new URL('background/popups.js', src), 'utf8');
-  t('pop-ups of a past session never open at start', () => {
-    assert.doesNotMatch(pp, /^\s*pump\(\);\s*\/\/ after a restart/m);
-    assert.match(pp, /if \(!fresh\) return pump\(\);/);
-    assert.match(pp, /await HA\.store\.set\(Q, \[\]\);/);
-    assert.match(pp, /const cur = await getCur\(\); if \(cur\) await finish\(cur, "gone"\);/);
   });
 }
 // long explanations fold to one line + «؟» on the dashboard (nothing removed, errors and warnings untouched)
@@ -596,24 +475,12 @@ assert.equal(JSON.parse(await readFile(new URL('data/recruiters.json', src), 'ut
     assert.match(app, /^\s*UI\.foldWatch\(document\.body\);/m);
   });
 }
-// a run asks for the sign-ins it needs at its very start (before the search), not after a long search
-{
-  const mn = await readFile(new URL('background/main.js', src), 'utf8'), au = await readFile(new URL('background/auto.js', src), 'utf8');
-  t('sign-in pages open at the start of a run', () => {
-    assert.match(mn, /if \(pf\.enabled\[pl\] === true && LOGIN_URL\[pl\] && \(await preLogin\(pl\)\.catch\(\(\) => false\)\)\) out\.push/);
-    assert.match(mn, /HA\.core = \{ loginFirst,/);
-    assert.match(mn, /والتقديم شغّال في المواقع الثانية\.`\);\r?\n    return true;/);
-    const i = au.indexOf('core().loginFirst()'), k = au.indexOf('let r = await search(id, s.sites)');
-    assert.ok(i > 0 && i < k, 'checked before the search');
-    assert.match(au, /if \(!s\.started\?\.login\) \{ await patch\(\{ started: \{ \.\.\.\(s\.started \|\| \{\}\), login: true \} \}\);/);
-  });
-}
 // once the person signs in, the sign-in window closes by itself (and the next site's one can open)
 {
   const mn = await readFile(new URL('background/main.js', src), 'utf8');
   t('sign-in window closes once signed in', () => {
     assert.match(mn, /if \(info\.status !== "complete" && !info\.url\) return;/);
-    const i = mn.indexOf('signed in on '), k = mn.indexOf('await HA.popups.closeByKey("login:" + w.platform);');
+    const i = mn.indexOf('signed in on '), k = mn.indexOf('await ext.tabs.remove(w.tabId).catch(() => {}); await openApp();');
     assert.ok(i > 0 && k > i, 'closes the window after marking the account signed in');
   });
 }
@@ -632,15 +499,6 @@ assert.equal(JSON.parse(await readFile(new URL('data/recruiters.json', src), 'ut
     assert.match(st, /const settledAt = s === "jadarat" \? 8000 : 4000, settled = document\.readyState === "complete" && performance\.now\(\) > settledAt;/);
     for (const re of [/const guest = !member && settled && links\.some/, /guest = !member && settled && shown\.some\(\(t\) => \/\^\(login\|log in\|sign in\)/, /const guestHome = !nav && settled &&/]) assert.match(st, re);
     assert.match(mn, /if \(s\.ready && !s\.wall && \(s\.loggedIn \|\| !allowTab\)\) return s;/);
-  });
-}
-// a window waiting behind an open sign-in window: a site already signed in closes its sign-in window; otherwise the wait is logged
-{
-  const pp = await readFile(new URL('background/popups.js', src), 'utf8'), mn = await readFile(new URL('background/main.js', src), 'utf8');
-  t('a done sign-in window does not block the pop-up queue', () => {
-    assert.match(pp, /done = !!\(await handlers\[cur\.kind\]\?\.isDone\?\.\(cur\)\)/);
-    assert.match(pp, /waits behind the open/);
-    assert.match(mn, /isDone: async \(c\) => \{\r?\n\s*const pl = c\.data\?\.platform, r = await probeTab\(c\.tabId, 2\); if \(!\(r\?\.ready && r\.loggedIn\)\) return false;/);
   });
 }
 console.log(`${n} passed`);
