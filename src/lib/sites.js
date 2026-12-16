@@ -399,11 +399,17 @@
       const s = site(), body = document.body?.innerText || "", vis = (e) => e.offsetWidth || e.offsetHeight;
       const links = [...document.querySelectorAll("a, button, [role=button]")].filter(vis);
       const shown = links.map(text);
+      /* look like a person does: many sites first draw the guest header and only then, after they ask the server, the member's one —
+         so a «guest» look counts only once the page has settled; any member sign counts at once */
+      const settledAt = s === "jadarat" ? 8000 : 4000, settled = document.readyState === "complete" && performance.now() > settledAt;
       if (s === "jadarat") {
-        const guest = /أنت تتصفح كزائر/.test(body) || shown.some((t) => /^(تسجيل دخول|سجل الدخول للتقديم|تسجيل الدخول)$/.test(t));
+        /* look like a person does: Jadarat first draws its guest header and only then, after it asks the server, the member's one —
+           so a «guest» look counts only once the page has settled (8 s after it loaded); any member sign counts at once */
+        const guestLook = /أنت تتصفح كزائر/.test(body) || shown.some((t) => /^(تسجيل دخول|سجل الدخول للتقديم|تسجيل الدخول)$/.test(t));
+        const guest = guestLook && settled;
         /* any page, not only a job page: a member's menu has «تسجيل الخروج» / «ملفي» / «طلباتي» (the check runs on the jobs list too, and right after the Nafath sign-in) */
         const member = !guest && (!!document.querySelector('a[href*="logout" i], a[href*="signout" i]') || shown.some((t) => /^(تسجيل الخروج|خروج|ملفي|الملف الشخصي|طلباتي|حسابي)$/.test(t)));
-        const rendered = guest || member || !!document.querySelector(".card-job-details-jobseeker") || /تفاصيل الوظيفة|الوصف الوظيفي|الإعلانات الوظيفية|عن جدارات/.test(body);          /* a signed-in page keeps «خروج / ملفي» inside a closed menu: a fully drawn page with no sign-in button is a member */
+        const rendered = guest || member || (!guestLook && (!!document.querySelector(".card-job-details-jobseeker") || /تفاصيل الوظيفة|الوصف الوظيفي|الإعلانات الوظيفية|عن جدارات/.test(body)));          /* a signed-in page keeps «خروج / ملفي» inside a closed menu: a fully drawn page with no sign-in button is a member */
         return { site: s, ready: rendered, loggedIn: rendered && !guest, canApply: shown.some((t) => /^(تقديم|قدّم|التقديم|تقديم الطلب)$/.test(t)) };
       }
       if (s === "linkedin") {
@@ -412,27 +418,28 @@
         const memberPath = HA.signin?.urlSaysIn ? HA.signin.urlSaysIn("linkedin", location.href) : /^\/(feed|mynetwork|messaging|notifications)(\/|$)/.test(location.pathname);
         const memberNav = ["/mynetwork", "/messaging", "/notifications"].every((p) => !!document.querySelector(`a[href*="${p}"]`));
         const nav = !loginPage && (!!document.querySelector("#global-nav, .global-nav, header.global-nav") || memberPath || memberNav);
-        const guestHome = !nav && !!document.querySelector('a[href*="/login"], a[href*="signup"]');
+        const guestHome = !nav && settled && !!document.querySelector('a[href*="/login"], a[href*="signup"]');
         return { site: s, ready: nav || loginPage || guestHome, loggedIn: nav && !loginPage, canApply: shown.some((t) => /easy apply|التقديم السهل/i.test(t)) };
       }
       if (s === "bayt") {
-        const guest = links.some((a) => a.tagName === "A" && /^(log ?in|sign ?in|تسجيل الدخول|تسجيل دخول|دخول)$/i.test(text(a)));
         const member = !!document.querySelector('a[href*="logout"], a[href*="/logout"]') || shown.some((t) => /^(log ?out|sign ?out|تسجيل الخروج)$/i.test(t));
-        return { site: s, ready: guest || member || (document.readyState === "complete" && body.length > 1500), loggedIn: !guest, canApply: shown.some((t) => /apply|تقديم/i.test(t)) };
+        const guest = !member && settled && links.some((a) => a.tagName === "A" && /^(log ?in|sign ?in|تسجيل الدخول|تسجيل دخول|دخول)$/i.test(text(a)));
+        return { site: s, ready: member || guest || (settled && body.length > 1500), loggedIn: member || !guest, canApply: shown.some((t) => /apply|تقديم/i.test(t)) };
       }
       if (s === "gulftalent") {
-        const guest = shown.some((t) => /^(login|log in|sign in)$/i.test(t)), member = shown.some((t) => /^(log ?out|sign ?out|my account|my profile)$/i.test(t)) || !!document.querySelector('a[href*="logout" i]');
-        return { site: s, ready: guest || member || (document.readyState === "complete" && body.length > 1500), loggedIn: !guest, canApply: shown.some((t) => /apply now|easy apply/i.test(t)) };
+        const member = shown.some((t) => /^(log ?out|sign ?out|my account|my profile)$/i.test(t)) || !!document.querySelector('a[href*="logout" i]'), guest = !member && settled && shown.some((t) => /^(login|log in|sign in)$/i.test(t));
+        return { site: s, ready: member || guest || (settled && body.length > 1500), loggedIn: member || !guest, canApply: shown.some((t) => /apply now|easy apply/i.test(t)) };
       }
       if (s === "naukrigulf") {
-        const guest = shown.some((t) => /^(تسجيل الدخول|تسجيل دخول|login|log in|sign in)$/i.test(t)), member = !!document.querySelector('a[href*="logout" i], [class*="nI-gNb-drawer" i]') || shown.some((t) => /^(تسجيل الخروج|logout|log out)$/i.test(t));
-        return { site: s, ready: guest || member || (document.readyState === "complete" && body.length > 1500), loggedIn: !guest, canApply: shown.some((t) => /التقديم السهل|apply/i.test(t)) };
+        const member = !!document.querySelector('a[href*="logout" i], [class*="nI-gNb-drawer" i]') || shown.some((t) => /^(تسجيل الخروج|logout|log out)$/i.test(t)), guest = !member && settled && shown.some((t) => /^(تسجيل الدخول|تسجيل دخول|login|log in|sign in)$/i.test(t));
+        return { site: s, ready: member || guest || (settled && body.length > 1500), loggedIn: member || !guest, canApply: shown.some((t) => /التقديم السهل|apply/i.test(t)) };
       }
       if (s === "indeed") {
         const wall = challenge();
-        const guest = /secure\.indeed\.com\/(auth|account\/login)/.test(location.href) || shown.some((t) => /^(sign in|log in|تسجيل الدخول)$/i.test(t));
-        const member = !!document.querySelector('[data-gnav-element-name="AccountMenu"], a[href*="/account" i], [data-testid*="account" i]') && !guest;
-        return { site: s, ready: !wall && (guest || member || (document.readyState === "complete" && body.length > 1500)), loggedIn: member, wall, canApply: shown.some((t) => /apply now|easily apply|قدّم|تقديم/i.test(t)) };
+        const onLogin = /secure\.indeed\.com\/(auth|account\/login)/.test(location.href);
+        const member = !onLogin && !!document.querySelector('[data-gnav-element-name="AccountMenu"], a[href*="/account" i], [data-testid*="account" i]');
+        const guest = onLogin || (!member && settled && shown.some((t) => /^(sign in|log in|تسجيل الدخول)$/i.test(t)));
+        return { site: s, ready: !wall && (guest || member || (settled && body.length > 1500)), loggedIn: member, wall, canApply: shown.some((t) => /apply now|easily apply|قدّم|تقديم/i.test(t)) };
       }
       if (s === "awamir" || s === "ejob3") return { site: s, ready: document.readyState === "complete", loggedIn: true, canApply: !!officialLink() };
       return { site: s, ready: true, loggedIn: false, canApply: false };
