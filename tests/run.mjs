@@ -594,6 +594,16 @@ assert.equal(JSON.parse(await readFile(new URL('data/recruiters.json', src), 'ut
     assert.match(ui, /el\.querySelector\("a,button,input,select,textarea,ul,ol,div,p,label"\)\) return;/);
     assert.match(ui, /e\.preventDefault\(\); e\.stopPropagation\(\); more\.hidden = !more\.hidden;/);
     assert.match(app, /^\s*UI\.foldWatch\(document\.body\);/m);
+// a run asks for the sign-ins it needs at its very start (before the search), not after a long search
+{
+  const mn = await readFile(new URL('background/main.js', src), 'utf8'), au = await readFile(new URL('background/auto.js', src), 'utf8');
+  t('sign-in pages open at the start of a run', () => {
+    assert.match(mn, /if \(pf\.enabled\[pl\] === true && LOGIN_URL\[pl\] && \(await preLogin\(pl\)\.catch\(\(\) => false\)\)\) out\.push/);
+    assert.match(mn, /HA\.core = \{ loginFirst,/);
+    assert.match(mn, /والتقديم شغّال في المواقع الثانية\.`\);\r?\n    return true;/);
+    const i = au.indexOf('core().loginFirst()'), k = au.indexOf('let r = await search(id, s.sites)');
+    assert.ok(i > 0 && i < k, 'checked before the search');
+    assert.match(au, /if \(!s\.started\?\.login\) \{ await patch\(\{ started: \{ \.\.\.\(s\.started \|\| \{\}\), login: true \} \}\);/);
   });
 }
 console.log(`${n} passed`);
