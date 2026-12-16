@@ -21,7 +21,7 @@
   async function open(item) {
     const b = await place(), base = { url: item.url, type: "popup", focused: true };
     const tries = [{ ...b, left: Math.max(0, b.left), top: Math.max(0, b.top) }, { width: b.width, height: b.height }, { width: Math.min(b.width, 640), height: Math.min(b.height, 520) }, {}];
-    let err; for (const t of tries) { try { return await ext.windows.create({ ...base, ...t }); } catch (e) { err = e; } }
+    let err; for (const t of tries) { try { return HA.trackWin(await ext.windows.create({ ...base, ...t })); } catch (e) { err = e; } }
     throw err;
   }
   async function finish(cur, why) {
