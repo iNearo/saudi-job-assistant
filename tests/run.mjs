@@ -443,7 +443,7 @@ assert.equal(JSON.parse(await readFile(new URL('data/recruiters.json', src), 'ut
   t('jsd script is not a wall', () => assert.deepEqual(HA.signin.fromHtml('jadarat', '<script>var u="/cdn-cgi/challenge-platform/scripts/jsd/main.js"</script>', 'https://jadarat.sa/Jadarat/ExploreJobs', 200), { ready: false }));
   t('a real challenge is a wall', () => assert.equal(HA.signin.fromHtml('bayt', '<title>Just a moment...</title>', 'https://x', 200).wall, true));
   const mj = await readFile(new URL('background/main.js', src), 'utf8');
-  t('a wall moves on to a tab, never «signed out»', () => { assert.match(mj, /if \(s\.ready && !s\.wall\) return s;/); assert.match(mj, /loggedIn: r\?\.ready && !r\.wall \? false : null/); assert.match(mj, /if \(!r\?\.ready \|\| r\.wall\) return;/); });
+  t('a wall moves on to a tab, never «signed out»', () => { assert.match(mj, /if \(s\.ready && !s\.wall && \(s\.loggedIn \|\| !allowTab\)\) return s;/); assert.match(mj, /loggedIn: r\?\.ready && !r\.wall \? false : null/); assert.match(mj, /if \(!r\?\.ready \|\| r\.wall\) return;/); });
 }
 // company sites: a scam is skipped, an unverified site never gets an account, a known ATS / the company's own domain is trusted
 {
@@ -621,9 +621,17 @@ assert.equal(JSON.parse(await readFile(new URL('data/recruiters.json', src), 'ut
 {
   const st = await readFile(new URL('lib/sites.js', src), 'utf8'), mn = await readFile(new URL('background/main.js', src), 'utf8');
   t('jadarat waits for the page to settle before calling it signed out', () => {
-    assert.match(st, /const settled = document\.readyState === "complete" && performance\.now\(\) > 8000;/);
     assert.match(st, /const guest = guestLook && settled;/);
     assert.match(mn, /probeTab\(tabId, w\.platform === "jadarat" \? 10 : 4\)/);
+  });
+}
+// every site: a «guest» look counts only on a settled page, and a signed-out guess from the raw page text is checked on the drawn page
+{
+  const st = await readFile(new URL('lib/sites.js', src), 'utf8'), mn = await readFile(new URL('background/main.js', src), 'utf8');
+  t('sign-in checks look at the settled, drawn page', () => {
+    assert.match(st, /const settledAt = s === "jadarat" \? 8000 : 4000, settled = document\.readyState === "complete" && performance\.now\(\) > settledAt;/);
+    for (const re of [/const guest = !member && settled && links\.some/, /guest = !member && settled && shown\.some\(\(t\) => \/\^\(login\|log in\|sign in\)/, /const guestHome = !nav && settled &&/]) assert.match(st, re);
+    assert.match(mn, /if \(s\.ready && !s\.wall && \(s\.loggedIn \|\| !allowTab\)\) return s;/);
   });
 }
 console.log(`${n} passed`);
