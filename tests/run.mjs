@@ -617,4 +617,13 @@ assert.equal(JSON.parse(await readFile(new URL('data/recruiters.json', src), 'ut
     assert.ok(i > 0 && k > i, 'closes the window after marking the account signed in');
   });
 }
+// Jadarat: a «guest» look counts only once the page has settled (it draws the guest header before the member's one)
+{
+  const st = await readFile(new URL('lib/sites.js', src), 'utf8'), mn = await readFile(new URL('background/main.js', src), 'utf8');
+  t('jadarat waits for the page to settle before calling it signed out', () => {
+    assert.match(st, /const settled = document\.readyState === "complete" && performance\.now\(\) > 8000;/);
+    assert.match(st, /const guest = guestLook && settled;/);
+    assert.match(mn, /probeTab\(tabId, w\.platform === "jadarat" \? 10 : 4\)/);
+  });
+}
 console.log(`${n} passed`);

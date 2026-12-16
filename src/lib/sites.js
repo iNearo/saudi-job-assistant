@@ -400,10 +400,14 @@
       const links = [...document.querySelectorAll("a, button, [role=button]")].filter(vis);
       const shown = links.map(text);
       if (s === "jadarat") {
-        const guest = /أنت تتصفح كزائر/.test(body) || shown.some((t) => /^(تسجيل دخول|سجل الدخول للتقديم|تسجيل الدخول)$/.test(t));
+        /* look like a person does: Jadarat first draws its guest header and only then, after it asks the server, the member's one —
+           so a «guest» look counts only once the page has settled (8 s after it loaded); any member sign counts at once */
+        const settled = document.readyState === "complete" && performance.now() > 8000;
+        const guestLook = /أنت تتصفح كزائر/.test(body) || shown.some((t) => /^(تسجيل دخول|سجل الدخول للتقديم|تسجيل الدخول)$/.test(t));
+        const guest = guestLook && settled;
         /* any page, not only a job page: a member's menu has «تسجيل الخروج» / «ملفي» / «طلباتي» (the check runs on the jobs list too, and right after the Nafath sign-in) */
         const member = !guest && (!!document.querySelector('a[href*="logout" i], a[href*="signout" i]') || shown.some((t) => /^(تسجيل الخروج|خروج|ملفي|الملف الشخصي|طلباتي|حسابي)$/.test(t)));
-        const rendered = guest || member || !!document.querySelector(".card-job-details-jobseeker") || /تفاصيل الوظيفة|الوصف الوظيفي|الإعلانات الوظيفية|عن جدارات/.test(body);          /* a signed-in page keeps «خروج / ملفي» inside a closed menu: a fully drawn page with no sign-in button is a member */
+        const rendered = guest || member || (!guestLook && (!!document.querySelector(".card-job-details-jobseeker") || /تفاصيل الوظيفة|الوصف الوظيفي|الإعلانات الوظيفية|عن جدارات/.test(body)));          /* a signed-in page keeps «خروج / ملفي» inside a closed menu: a fully drawn page with no sign-in button is a member */
         return { site: s, ready: rendered, loggedIn: rendered && !guest, canApply: shown.some((t) => /^(تقديم|قدّم|التقديم|تقديم الطلب)$/.test(t)) };
       }
       if (s === "linkedin") {
