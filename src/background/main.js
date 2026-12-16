@@ -960,7 +960,7 @@
     }
     if (Date.now() > w.until) { await HA.store.remove("loginWatch"); return; }
     await HA.sleep(2500);
-    let r = await probeTab(tabId, 4);
+    let r = await probeTab(tabId, w.platform === "jadarat" ? 10 : 4);           // Jadarat settles slowly: give it time before deciding
     if (!r?.ready) { const t = await ext.tabs.get(tabId).catch(() => null); if (t && HA.signin.urlSaysIn(w.platform, t.url)) r = { ready: true, loggedIn: true }; }
     if (r?.ready && r.loggedIn && (await HA.store.get("loginWatch", null))?.platform === w.platform) {
       await setAccount(w.platform, { loggedIn: true, why: "" }); loginOk[w.platform] = Date.now(); await HA.store.remove("loginWatch");
