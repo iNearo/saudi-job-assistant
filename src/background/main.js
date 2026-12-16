@@ -951,7 +951,7 @@
   };
   HA.popups.handlers.page = {}; HA.popups.handlers.review = {};
   ext.tabs.onUpdated.addListener(async (tabId, info) => {
-    if (info.status !== "complete") return;
+    if (info.status !== "complete" && !info.url) return;                        // a sign-in that only changes the address (single-page sites) counts too
     const w = await HA.store.get("loginWatch", null);
     if (!w) return;
     if (w.tabId !== tabId) {                                                     // Nafath can bring the person back in another tab: any tab of that site counts
@@ -962,7 +962,12 @@
     await HA.sleep(2500);
     let r = await probeTab(tabId, 4);
     if (!r?.ready) { const t = await ext.tabs.get(tabId).catch(() => null); if (t && HA.signin.urlSaysIn(w.platform, t.url)) r = { ready: true, loggedIn: true }; }
-    if (r?.ready && r.loggedIn) { await setAccount(w.platform, { loggedIn: true, why: "" }); loginOk[w.platform] = Date.now(); await HA.store.remove("loginWatch"); }
+    if (r?.ready && r.loggedIn && (await HA.store.get("loginWatch", null))?.platform === w.platform) {
+      await setAccount(w.platform, { loggedIn: true, why: "" }); loginOk[w.platform] = Date.now(); await HA.store.remove("loginWatch");
+      HA.devlog?.auto("info", `signed in on ${PNAME[w.platform] || w.platform} → its sign-in window closed`);
+      await HA.popups.closeByKey("login:" + w.platform);                        // signed in: close the sign-in window, so the next one (another site) can open
+      note("ha-login-" + w.platform, `✓ سجّلت دخولك في ${PNAME[w.platform] || w.platform}`, "قفلنا صفحة الدخول ونكمل التقديم.");
+    }
   });
   /* platforms waiting for the person to sign in (several lanes can wait at once); `waiting` keeps the first one for the older display */
   const setWait = (pl, w, msg) => HA.store.patch("applyState", (x) => {

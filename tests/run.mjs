@@ -608,4 +608,13 @@ assert.equal(JSON.parse(await readFile(new URL('data/recruiters.json', src), 'ut
     assert.match(au, /if \(!s\.started\?\.login\) \{ await patch\(\{ started: \{ \.\.\.\(s\.started \|\| \{\}\), login: true \} \}\);/);
   });
 }
+// once the person signs in, the sign-in window closes by itself (and the next site's one can open)
+{
+  const mn = await readFile(new URL('background/main.js', src), 'utf8');
+  t('sign-in window closes once signed in', () => {
+    assert.match(mn, /if \(info\.status !== "complete" && !info\.url\) return;/);
+    const i = mn.indexOf('signed in on '), k = mn.indexOf('await HA.popups.closeByKey("login:" + w.platform);');
+    assert.ok(i > 0 && k > i, 'closes the window after marking the account signed in');
+  });
+}
 console.log(`${n} passed`);
