@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "مساعد التوظيف",
   "short_name": "مساعد التوظيف",
-  "version": "2.3",
+  "version": "3.0",
   "description": "يبحث لك عن وظائف تناسب مستواك في جدارات وLinkedIn وBayt، يفحص سيرتك (ATS)، ويقدّم لك بالإيميل عبر Gmail.",
   "icons": {
     "16": "icons/icon16.png",
@@ -12,7 +12,6 @@
   },
   "action": {
     "default_title": "مساعد التوظيف",
-    "default_popup": "popup/popup.html",
     "default_icon": {
       "16": "icons/icon16.png",
       "32": "icons/icon32.png",
@@ -22,7 +21,6 @@
   "permissions": [
     "storage",
     "unlimitedStorage",
-    "identity",
     "alarms",
     "activeTab",
     "scripting",
@@ -40,8 +38,6 @@
     "https://*.indeed.com/*",
     "https://*.awamirtawzif.com/*",
     "https://*.ejob3.com/*",
-    "https://gmail.googleapis.com/*",
-    "https://oauth2.googleapis.com/*",
     "https://generativelanguage.googleapis.com/*",
     "https://api.anthropic.com/*",
     "https://api.openai.com/*",
@@ -99,23 +95,15 @@
       "lib/places.js",
       "lib/tracks.js",
       "lib/ai.js",
-      "lib/mime.js",
-      "lib/gmail.js",
-      "lib/mail.js",
       "lib/names.js",
-      "lib/outreach.js",
       "lib/signin.js",
-      "lib/update.js",
       "lib/plan.js",
       "lib/screen.js",
       "lib/cvlib.js",
       "lib/ats.js",
       "lib/cvtailor.js",
-      "background/popups.js",
-      "background/pulse.js",
       "background/agent.js",
-      "background/outreach.js",
-      "background/auto.js",
+      "background/engine.js",
       "background/main.js"
     ]
   },

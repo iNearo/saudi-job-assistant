@@ -75,57 +75,11 @@
       "", "LAST 40 EVENTS:", ...list.slice(-40).map(line)].join("\n");
   }
 
-  /* «اختبار بدون تقديم»: up to 3 saved jobs on every site, each filled step by step and stopped at its last step (nothing is sent, nothing goes to «طلباتي»).
-     The ones that did not make it get one more try (smart agent, else the script). The result: per site, how many of 3 reached the last step, and why the others did not. */
-  const RLAB = (r) => (r === "dry_run" ? "✔ وصل لآخر خطوة" : /^needs_user:login/.test(r || "") ? "يحتاج تسجيل دخولك" : /^needs_user:captcha/.test(r || "") ? "كابتشا — تحتاجك" : /^needs_user/.test(r || "") ? "ما كمّلت — تحتاج مراجعتك" : r === "failed" ? "✖ ما نجح" : r ? String(r) : "⏳ ينتظر دوره");
-  /* «النشاط» — the old log look (v0.4): time · bold job · what happened · a coloured tag; newest first. Built from this run's Live Debug events */
-  const ACT = [[/PAUSED BEFORE FINAL SUBMIT|وقفنا قبل زر/, "test", "تجربة", "وصل لآخر خطوة — وقف قبل الإرسال"], [/^applied|تم التقديم/i, "applied", "قدّمت", "تم التقديم"],
-    [/^needs you: (\w+)/, "review", "راجعها", (m) => RLAB("needs_user:" + m[1]).replace(/^✔\s*/, "")], [/^agent finished: (stuck|stopped|failed)/, "review", "راجعها", "الوكيل الذكي وقف"], [/^login check.*signed OUT/, "review", "راجعها", "يحتاج تسجيل دخولك"]];
-  async function activity() {
-    const a = await HA.store.get("applyState", null), since = a?.startedAt || a?.at || 0, list = ((await HA.store.get("devLog", [])) || []).filter((e) => !since || Date.parse(e.at) >= since - 5000);
-    const rows = [];
-    for (const e of list) { const hit = ACT.find(([re]) => re.test(String(e.msg || ""))); if (!hit) continue; const m = String(e.msg).match(hit[0]), what = typeof hit[3] === "function" ? hit[3](m) : hit[3];
-      rows.push(h("li", { class: hit[1] }, h("span", { class: "when" }, new Date(e.at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })), h(/^https?:/.test(e.url || "") ? "a" : "span", { class: "what", ...(/^https?:/.test(e.url || "") ? { href: e.url, target: "_blank", rel: "noopener" } : {}) }, e.job ? h("b", {}, String(e.job).replace(/&amp;/g, "&").slice(0, 60)) : null, e.job ? " — " + what : what), h("span", { class: "tag" }, hit[2]))); }
-    return rows.length ? h("div", {}, h("b", { style: "display:block;margin-top:12px" }, "النشاط"), h("ul", { class: "activity", id: "dvActivity" }, rows.reverse().slice(0, 60))) : null;
-  }
-  async function runResults() {
-    const a = await HA.store.get("applyState", null), box = h("div", { id: "dvRunRes" });
-    if (!a?.devRun || !a.queue?.length) return box;
-    const shots = new Set(a.shots || []), pic = async (k) => (shots.has(k) ? (await HA.store.get("devShot:" + k, null))?.url : null);
-    const thumb = (url, cap) => url ? h("img", { class: "dv-shot", src: url, alt: cap, title: "كبّر الصورة", onclick: () => UI.modal(cap, h("img", { src: url, alt: cap, style: "width:100%;border-radius:10px" })) }) : null;
-    const jobs = await HA.store.get("jobs", {}), by = {}, okOf = (id) => a.results?.[id] === "dry_run" || a.retry?.[id]?.status === "dry_run";
-    for (const id of a.queue) (by[a.siteOf?.[id] || jobs[id]?.source || "?"] ||= []).push(id);
-    const done = a.queue.filter((id) => id in (a.results || {})).length, ok = a.queue.filter(okOf).length;
-    const act = await activity().catch(() => null);
-    /* the state of the whole test, in one clear line: testing now (and on what) / waiting for the person / finished */
-    const now = Object.values(a.lanes || {}).filter(Boolean).slice(-1)[0] || a.msg || "", wait = a.running && a.waiting;
-    box.append(h("div", { class: `dv-state ${!a.running ? "done" : wait ? "wait" : "run"}`, id: "dvState", role: "status" },
-      h("b", {}, !a.running ? `■ الاختبار خلص — ${ok} من ${a.queue.length} وصلت لآخر خطوة` : wait ? `⏸ الاختبار ينتظرك — ${a.siteName?.[a.waiting.platform] || a.waiting.platform}` : `▶ يختبر الحين — خلص ${done} من ${a.queue.length}${a.retried ? " • المحاولة الثانية" : ""}`),
-      a.running && now ? h("div", {}, String(now).slice(0, 140)) : null));
-    if (act) box.append(act);          // «النشاط» right under the state, as the 0.x side panel had it
-    for (const [k, ids] of Object.entries(by)) {
-      const n = ids.filter(okOf).length;
-      box.append(h("div", { class: "dv-site" },
-        h("div", { class: "row space" }, h("b", {}, a.siteName?.[k] || k), h("span", { class: `tag ${n === ids.length ? "good" : n ? "maybe" : "weak"}` }, `${n} من ${ids.length}`)),
-        h("ul", { class: "dv-res" }, await Promise.all(ids.map(async (id) => { const r = a.results?.[id], rt = a.retry?.[id], p1 = await pic(id), p2 = await pic("r:" + id);
-          return h("li", {}, h("b", {}, String(jobs[id]?.title || id).slice(0, 60)), " — ", RLAB(r),
-            r && r !== "dry_run" && a.why?.[id] && !/^[a-z_]+$/.test(a.why[id]) ? h("div", { class: "hint" }, "السبب: " + a.why[id]) : null,
-            rt ? h("div", { class: "hint" }, `🔁 المحاولة الثانية (${rt.via === "agent" ? "الوكيل الذكي" : "السكربت"}): ${RLAB(rt.status)}${rt.why ? " — " + rt.why : ""}`) : null,
-            p1 || p2 ? h("div", { class: "row", style: "gap:8px;margin-top:6px" }, thumb(p1, "آخر خطوة وصلها: " + String(jobs[id]?.title || "").slice(0, 50)), thumb(p2, "المحاولة الثانية: " + String(jobs[id]?.title || "").slice(0, 50))) : null); })))));
-    }
-    return box;
-  }
+  /* the site test run is now the «المحاكاة» page of the program (same engine, a card per job, the CV per job) */
   function runCard() {
-    const go = h("button", { class: "btn p", id: "dvSiteRun", type: "button" }, "▶ اختبار بدون تقديم — ٣ لكل موقع");
-    const find = h("button", { class: "btn", id: "dvSearch", type: "button" }, "🔍 بحث فقط");
-    const stop = h("button", { class: "btn sm", id: "dvRunStop", type: "button" }, "■ إيقاف");
-    go.addEventListener("click", () => UI.busy(go, async () => { try { const pics = await HA.ext.permissions.request({ origins: ["<all_urls>"] }).catch(() => false); if (!pics) UI.toast("بدون إذن «كل المواقع» ما نقدر نصوّر الصفحات — الاختبار يشتغل بدون صور", 6000); const r = await send({ type: "dev:siteRun" }); UI.toast(`بدأ الاختبار على ${r.count} وظيفة (${Object.entries(r.sites).map(([k, n]) => `${k}: ${n}`).join("، ")}) — ما نرسل شي`, 9000); } catch (e) { UI.toast(e.message, 7000); } }));
-    find.addEventListener("click", () => UI.busy(find, async () => { try { await send({ type: "search:start" }); UI.toast("بدأ البحث — الخطوات تطلع في السجل، وما نقدّم على شي"); } catch (e) { UI.toast(e.message, 6000); } }));
-    stop.addEventListener("click", async () => { await send({ type: "apply:stop" }).catch(() => {}); await send({ type: "search:stop" }).catch(() => {}); UI.toast("وقّفنا الاختبار"); });
-    const res = h("div", { id: "dvRunRes" }); runResults().then((n) => res.replaceWith(n)).catch(() => {});
-    return h("div", { class: "card", id: "dvRunCard" }, h("h2", {}, "اختبار بدون تقديم: كم ينجح من ٣ في كل موقع"),
-      h("p", { class: "hint", style: "margin-top:0" }, "ياخذ من وظائفك المحفوظة ٣ لكل موقع مفعّل، ويعبّي كل وحدة ويمشي خطواتها لين آخر خطوة، ويوقف قبل زر الإرسال ويقفل الصفحة. ما يرسل أي طلب وما يحفظ شي في «طلباتي». اللي ما نجحت يحاول عليها مرة ثانية (بالوكيل الذكي لو مفعّل)، وتطلع لك النتيجة لكل موقع مع السبب، وصورة للصفحة وقت ما وقف عشان تشوف وش عبّى. ما عندك وظائف محفوظة؟ اضغط «بحث فقط» أول."),
-      h("div", { class: "row" }, go, find, stop), res);
+    return h("div", { class: "card", id: "dvRunCard" }, h("h2", {}, "اختبار بدون تقديم: كم ينجح في كل موقع"),
+      h("p", { class: "hint", style: "margin-top:0" }, "صار في صفحة «المحاكاة» داخل البرنامج: تاخذ من وظائفك المحفوظة في كل موقع مفعّل، وتمشي خطوات كل وظيفة لين آخر خطوة وتوقف قبل الإرسال."),
+      h("a", { class: "btn p", id: "dvSiteRun", href: HA.ext.runtime.getURL("app/index.html#sim"), target: "_blank" }, "افتح المحاكاة"));
   }
   function testBox(t) {
     const inp = h("input", { type: "url", id: "dvUrl", dir: "ltr", placeholder: "https://www.linkedin.com/jobs/view/…", "aria-label": "رابط وظيفة للاختبار" });
@@ -139,7 +93,7 @@
       h("p", { class: "hint", style: "margin-top:0" }, "الصق رابط وظيفة واحدة: يفتحها في تبويب ويشغّل التقديم عليها لحالها (بدون الدفعة، وما ينحفظ في «طلباتي»). مواقع الشركات تحتاج صلاحية «كل المواقع»."),
       h("div", { class: "row" }, h("div", { style: "flex:1;min-width:260px" }, inp), go, stop), line);
   }
-  const testLine = (t) => !t ? "ما فيه اختبار بعد." : t.running ? `⏳ شغّال على ${t.url}${t.dryRun ? " (Dry-Run)" : " (إرسال فعلي)"}` : `آخر اختبار: ${t.status || "—"}${t.reason ? " — " + t.reason : ""} • ${t.url}`;
+  const testLine = (rs) => { if (!rs) return "ما فيه اختبار بعد."; if (rs.running) return `⏳ شغّال: ${rs.msg || "…"}${rs.sim ? " (Dry-Run)" : " (إرسال فعلي)"}`; const last = Object.values(rs.results || {}).slice(-1)[0]; return `آخر تشغيل: ${last?.text || "—"}${rs.endedAt ? " • " + new Date(rs.endedAt).toLocaleTimeString("en-GB") : ""}`; };
 
   function download(name, text, type) {
     const a = h("a", { href: URL.createObjectURL(new Blob([text], { type })), download: name }); document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
@@ -149,7 +103,7 @@
 
   async function view() {
     const $main = document.getElementById("main");
-    const [list, settings, t] = [await DL.get(), await HA.store.get("settings", {}), await HA.store.get("devTest", null)];
+    const [list, settings, t] = [await DL.get(), await HA.store.get("settings", {}), await HA.store.get("runState", null)];
     st.rows.clear();
     const filt = h("select", { id: "dvFilter", "aria-label": "نوع السجل" }, FILTERS.map(([v, l]) => h("option", { value: v, selected: st.filter === v || undefined }, l)));
     filt.addEventListener("change", () => { st.filter = filt.value; redraw(); });
@@ -181,8 +135,7 @@
     if (area !== "local" || !document.getElementById("devView")) return;
     if (c[DL.KEY]) paint(c[DL.KEY].newValue || []);
     if (c.settings) { const nv = c.settings.newValue || {}, on = DL.dryOf(nv), card = document.getElementById("dvDryCard"), hon = DL.healOf(nv), hc = document.getElementById("dvHealCard"); if (card && card.classList.contains("on") !== on) card.replaceWith(dryCard(on)); if (hc && hc.classList.contains("on") !== hon) hc.replaceWith(healCard(hon)); }
-    if (c.applyState) { clearTimeout(st.rt); st.rt = setTimeout(() => { const old = document.getElementById("dvRunRes"); if (old) runResults().then((n) => old.isConnected && old.replaceWith(n)).catch(() => {}); }, 400); }
-    if (c.devTest) { const t = c.devTest.newValue, l = document.getElementById("dvTestSt"), s = document.getElementById("dvStop"); if (l) l.textContent = testLine(t); if (s) s.hidden = !t?.running; }
+    if (c.runState) { const t = c.runState.newValue, l = document.getElementById("dvTestSt"), s = document.getElementById("dvStop"); if (l) l.textContent = testLine(t); if (s) s.hidden = !t?.running; }
   });
 
   /* the same switch anywhere else (the automation consent box): drawn at once, then set from storage */
