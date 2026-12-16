@@ -142,6 +142,31 @@
       tips.length ? h("div", {}, h("h3", { style: "margin:14px 0 0" }, "أهم التحسينات"), li(tips.slice(0, 3)),
         tips.length > 3 ? h("details", { class: "how" }, h("summary", {}, `باقي الملاحظات (${tips.length - 3})`), li(tips.slice(3))) : null) : h("p", { class: "ok" }, "سيرتك ممتازة من ناحية قراءة أنظمة التوظيف."));
   };
+  /* long explanations fold to their first sentence + a «؟» that opens the rest: the page stays calm, nothing is lost.
+     Plain-text hints only (icons and bold are fine); errors, warnings and hints holding links/buttons stay as they are. */
+  const FOLD_SEL = ".hint:not(.err),.muted", FOLD_MAX = 95;
+  const foldCut = (t) => {
+    const ends = [...t.matchAll(/[.!؟?؛:—](?=\s)/g)].map((m) => m.index + 1).filter((i) => i >= 18 && t.length - i > 15);
+    const s = ends.find((i) => i <= FOLD_MAX); if (s) return { at: s, dots: /[:—؛]/.test(t[s - 1]) };
+    const c = [...t.matchAll(/[،,](?=\s)/g)].map((m) => m.index + 1).filter((i) => i >= 30 && i <= FOLD_MAX).pop(); if (c) return { at: c, dots: true };
+    const w = t.lastIndexOf(" ", FOLD_MAX - 15); return w > 30 ? { at: w, dots: true } : null;
+  };
+  UI.fold = (el) => {
+    if (!el?.matches?.(FOLD_SEL) || el.closest(".no-fold") || el.querySelector(":scope > .fold-q") || el.querySelector("a,button,input,select,textarea,ul,ol,div,p,label")) return;
+    const t = el.textContent; if (t.trim().length <= FOLD_MAX + 25) return;
+    const lead = t.length - t.trimStart().length, cut = foldCut(t.trim()); if (!cut) return;
+    let pos = cut.at + lead, node = null; const tw = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    while ((node = tw.nextNode())) { if (pos <= node.length) break; pos -= node.length; }
+    if (!node) return;
+    const r = document.createRange(); r.setStart(node, pos); r.setEndAfter(el.lastChild);
+    const more = h("span", { class: "fold-more", hidden: true }); more.append(r.extractContents());
+    if (cut.dots) { const last = el.lastChild; if (last?.nodeType === 3) last.data = last.data.replace(/[،,:—؛\s]+$/, ""); el.append("…"); }
+    const q = h("button", { type: "button", class: "fold-q", "aria-expanded": "false", "aria-label": "تفاصيل", title: "تفاصيل" }, "؟");
+    q.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); more.hidden = !more.hidden; q.setAttribute("aria-expanded", String(!more.hidden)); });
+    el.append(" ", q, more);
+  };
+  UI.foldAll = (root) => { if (root?.nodeType !== 1) return; UI.fold(root); root.querySelectorAll?.(FOLD_SEL).forEach(UI.fold); };
+  UI.foldWatch = (root) => { UI.foldAll(root); new MutationObserver((recs) => { for (const m of recs) { const t = m.target.nodeType === 1 ? m.target : m.target.parentElement; UI.fold(t?.closest?.(FOLD_SEL)); m.addedNodes.forEach(UI.foldAll); } }).observe(root, { childList: true, subtree: true, characterData: true }); };
   UI.fmtDate = (t) => (t ? new Date(t).toLocaleDateString("ar-SA-u-ca-gregory-nu-latn", { day: "numeric", month: "short" }) : "");
   UI.ago = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? "الآن" : m < 60 ? `قبل ${m} د` : m < 1440 ? `قبل ${Math.round(m / 60)} س` : `قبل ${Math.round(m / 1440)} يوم`; };
   UI.download = (name, text, type = "application/json") => { const a = h("a", { href: URL.createObjectURL(new Blob([text], { type })), download: name }); document.body.append(a); a.click(); a.remove(); };
