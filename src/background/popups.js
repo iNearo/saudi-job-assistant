@@ -61,6 +61,12 @@
       if (cur?.key === item.key) { await ext.windows.update(cur.windowId, { focused: true }).catch(() => {}); return cur; }
       const q = (await getQ()).filter((x) => x.key !== item.key);
       await HA.store.set(Q, [...q, item]);
+      /* a window already shown blocks this one: if it is a job that is already done (e.g. a sign-in window of a site the person is now signed in to), it closes first */
+      if (cur && (await ext.windows.get(cur.windowId).catch(() => null))) {
+        let done = false; try { done = !!(await handlers[cur.kind]?.isDone?.(cur)); } catch { /* */ }
+        if (done) await ext.windows.remove(cur.windowId).catch(() => {});
+        else HA.devlog?.auto("info", `pop-up «${item.key.split(":")[0]}» waits behind the open «${cur.key}» window — it opens when that one is closed`);
+      }
       await pump();
       return null;
     },
