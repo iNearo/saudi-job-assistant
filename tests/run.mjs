@@ -634,4 +634,13 @@ assert.equal(JSON.parse(await readFile(new URL('data/recruiters.json', src), 'ut
     assert.match(mn, /if \(s\.ready && !s\.wall && \(s\.loggedIn \|\| !allowTab\)\) return s;/);
   });
 }
+// a window waiting behind an open sign-in window: a site already signed in closes its sign-in window; otherwise the wait is logged
+{
+  const pp = await readFile(new URL('background/popups.js', src), 'utf8'), mn = await readFile(new URL('background/main.js', src), 'utf8');
+  t('a done sign-in window does not block the pop-up queue', () => {
+    assert.match(pp, /done = !!\(await handlers\[cur\.kind\]\?\.isDone\?\.\(cur\)\)/);
+    assert.match(pp, /waits behind the open/);
+    assert.match(mn, /isDone: async \(c\) => \{\r?\n\s*const pl = c\.data\?\.platform, r = await probeTab\(c\.tabId, 2\); if \(!\(r\?\.ready && r\.loggedIn\)\) return false;/);
+  });
+}
 console.log(`${n} passed`);

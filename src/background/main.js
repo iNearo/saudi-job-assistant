@@ -951,6 +951,13 @@
   HA.popups.handlers.login = {
     onShown: (c) => HA.store.set("loginWatch", { platform: c.data.platform, tabId: c.tabId, until: Date.now() + 15 * 60e3 }),
     onClosed: async (c) => { const w = await HA.store.get("loginWatch", null); if (w?.tabId === c.tabId) await HA.store.remove("loginWatch"); },
+    /* another window waits behind this sign-in window: look at its page (like a person would) — signed in already → it can close */
+    isDone: async (c) => {
+      const pl = c.data?.platform, r = await probeTab(c.tabId, 2); if (!(r?.ready && r.loggedIn)) return false;
+      await setAccount(pl, { loggedIn: true, why: "" }); loginOk[pl] = Date.now();
+      HA.devlog?.auto("info", `signed in on ${PNAME[pl] || pl} (seen on its open sign-in window) → closed it, the next window opens`);
+      return true;
+    },
   };
   HA.popups.handlers.page = {}; HA.popups.handlers.review = {};
   ext.tabs.onUpdated.addListener(async (tabId, info) => {
