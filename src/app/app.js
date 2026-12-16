@@ -1209,6 +1209,7 @@
   const markInit = (root) => root?.querySelectorAll(FIELD_SEL).forEach((el) => { if (!("_haInit" in el)) el._haInit = fieldVal(el); });
   const initWatch = new MutationObserver(() => { clearTimeout(initWatch._t); initWatch._t = setTimeout(() => { markInit($main); markInit(document.getElementById("side")); }, 30); });
   initWatch.observe(document.body, { childList: true, subtree: true });
+  UI.foldWatch(document.body);                                       // long explanations show one line + «؟»
   const fieldKeys = (root, scope) => {
     const seen = {}, out = [];
     root?.querySelectorAll(FIELD_SEL).forEach((el) => {

@@ -586,4 +586,14 @@ assert.equal(JSON.parse(await readFile(new URL('data/recruiters.json', src), 'ut
     assert.match(pp, /const cur = await getCur\(\); if \(cur\) await finish\(cur, "gone"\);/);
   });
 }
+// long explanations fold to one line + «؟» on the dashboard (nothing removed, errors and warnings untouched)
+{
+  const ui = await readFile(new URL('app/ui.js', src), 'utf8'), app = await readFile(new URL('app/app.js', src), 'utf8');
+  t('long hints fold to one line with a «؟»', () => {
+    assert.match(ui, /const FOLD_SEL = "\.hint:not\(\.err\),\.muted"/);
+    assert.match(ui, /el\.querySelector\("a,button,input,select,textarea,ul,ol,div,p,label"\)\) return;/);
+    assert.match(ui, /e\.preventDefault\(\); e\.stopPropagation\(\); more\.hidden = !more\.hidden;/);
+    assert.match(app, /^\s*UI\.foldWatch\(document\.body\);/m);
+  });
+}
 console.log(`${n} passed`);
