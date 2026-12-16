@@ -129,6 +129,8 @@
       const recOn = order.includes("recruiters"), recFirst = recOn && (!queue || order.indexOf("recruiters") === 0);            // «طابور»: the recruiters go where the person put them (first = before the applications, else after)
       if (!s.started?.rec && recFirst) { await patch({ started: { ...(s.started || {}), rec: true } }); await recruiterLanes(id, mode, assist); if (queue) await waitOutreach(id); }
       if (!(await alive(id))) return;
+      if (!s.started?.login) { await patch({ started: { ...(s.started || {}), login: true } }); s = await get();          // sign-ins first, while the search runs
+        core().loginFirst().then((out) => { if (out.length) log(`🔑 مو مسجّل دخول في ${out.join(" و")} — فتحنا لك صفحة الدخول الحين، سجّل وإحنا نكمل البحث`); }).catch(() => {}); }
       const snap = async () => HA.plan.snapshot();
       let sn = await snap(), jobs = pickJobs(sn, eff, s), c = cfgOf(sn), noSites = false;
       /* 1) search (all / detailed-with-search): when nothing is ready yet, the last search is old, or the person asked for a search */

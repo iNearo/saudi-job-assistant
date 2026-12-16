@@ -933,6 +933,13 @@
     await setAccount(pl, { loggedIn, why });
     if (loggedIn) loginOk[pl] = Date.now(); else delete loginOk[pl];
   }
+  /* a run starts (before its search): each site it will apply on (chosen in «أهدافي» / «حساباتي والتقديم») gets the start-of-run sign-in check below,
+     so a site the person is signed OUT of opens its sign-in page right away and the search goes on meanwhile — not after a long search */
+  async function loginFirst() {
+    const pf = await HA.applySettings(), out = [];
+    for (const pl of SITE_PLATFORMS) if (pf.enabled[pl] === true && LOGIN_URL[pl] && (await preLogin(pl).catch(() => false))) out.push(PNAME[pl] || pl);
+    return out;
+  }
   /* the sign-in itself is the person's: open the login page and notice by ourselves once they're in */
   async function startLoginWatch(pl) {
     workDown(); await HA.popups.enqueue({ kind: "login", key: "login:" + pl, url: LOGIN_URL[pl] || PROBE_URL[pl], w: 900, h: 860, data: { platform: pl } });
@@ -972,6 +979,7 @@
     HA.devlog?.auto("warn", `login check at the start: ${PNAME[pl] || pl} — signed OUT → its sign-in page opened now`);
     workDown(); await HA.popups.enqueue({ kind: "login", key: "login:" + pl, url: LOGIN_URL[pl], w: 900, h: 860, data: { platform: pl } });
     note("ha-login-" + pl, `سجّل دخولك في ${PNAME[pl]}`, `فتحنا لك صفحة الدخول في ${PNAME[pl]} من البداية — سجّل دخولك بنفسك وكمّل، والتقديم شغّال في المواقع الثانية.`);
+    return true;
   }
   async function ensureLogin(job) {
     const pl = job.source;
@@ -1373,7 +1381,7 @@
   };
   HA.agent.setApp = setApp;
   /* what the automation engine (background/auto.js) drives */
-  HA.core = { startSearch, stopSearch, startApply, stopApply, rescoreAll, recordApply, offSite, hostPlatform };
+  HA.core = { loginFirst, startSearch, stopSearch, startApply, stopApply, rescoreAll, recordApply, offSite, hostPlatform };
   Object.assign(H, HA.agent.handlers, HA.outreachBg.handlers, HA.auto.handlers, HA.devlog.handlers);
   ext.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     const h = H[msg?.type];
