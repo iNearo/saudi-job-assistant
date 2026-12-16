@@ -909,9 +909,12 @@
   }
   const probe = async (url, pl, { allowTab = true } = {}) => {
     if (pl) {
-      const s = await probeSilent(url, pl); if (s.ready && !s.wall) return s;      // a bot-check page answered the background read: it says nothing about the sign-in — look at a real tab (the browser passes the check there)
+      const s = await probeSilent(url, pl); if (s.ready && !s.wall && (s.loggedIn || !allowTab)) return s;      // a bot-check page answered the background read: it says nothing about the sign-in — look at a real tab (the browser passes the check there)
       const o = await probeOpenTab(pl); if (o) return o;
       if (!allowTab) return { ready: false, silent: true, url: s.url || "" };
+      /* «signed out» from the raw page text is only a first guess (the member's header is often drawn later by the page's own scripts):
+         like a person, look at the drawn page in a background tab before believing it */
+      if (s.ready && !s.wall) HA.devlog?.auto("info", `login check: ${PNAME[pl] || pl} looks signed out in the page text — looking at the drawn page to be sure`);
     }
     return withTab(url, async (tid) => { const r = await probeTab(tid, pl === "jadarat" ? 16 : 8); /* Jadarat draws its page slowly (often past 12 s) */ const t = await ext.tabs.get(tid).catch(() => null); return { ...(r || {}), url: t?.url || "" }; }, "", null, true);
   };
