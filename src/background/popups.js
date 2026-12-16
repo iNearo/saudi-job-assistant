@@ -86,5 +86,13 @@
     async state() { return { current: await getCur(), queued: (await getQ()).length }; },
     pump,
   };
-  pump();                                                  // after a restart: show whatever was waiting
+  /* a worker that woke up in the SAME browser session shows whatever was waiting. A NEW session (Chrome opened again, the extension reloaded:
+     storage.session is empty) drops the queue of the past one: its run was stopped at start (background/main.js startup), so nothing opens by itself */
+  (async () => {
+    let fresh = false; try { const s = ext.storage?.session; if (s && !(await s.get("haPopups"))?.haPopups) { fresh = true; await s.set({ haPopups: Date.now() }); } } catch { /* */ }
+    if (!fresh) return pump();
+    const n = (await getQ()).length; await HA.store.set(Q, []);
+    const cur = await getCur(); if (cur) await finish(cur, "gone");          // its window id belonged to the past session (never closed by id here)
+    if (n || cur) HA.devlog?.auto("info", `new browser session: ${n + (cur ? 1 : 0)} pop-up(s) of the past session dropped — nothing opens by itself`);
+  })();
 })(globalThis);

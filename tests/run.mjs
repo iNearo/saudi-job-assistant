@@ -576,4 +576,14 @@ assert.equal(JSON.parse(await readFile(new URL('data/recruiters.json', src), 'ut
     assert.match(mn, /windowTypes: \["popup"\]/);
   });
 }
+// a NEW browser session drops the pop-up queue of the past one: nothing opens by itself when Chrome starts
+{
+  const pp = await readFile(new URL('background/popups.js', src), 'utf8');
+  t('pop-ups of a past session never open at start', () => {
+    assert.doesNotMatch(pp, /^\s*pump\(\);\s*\/\/ after a restart/m);
+    assert.match(pp, /if \(!fresh\) return pump\(\);/);
+    assert.match(pp, /await HA\.store\.set\(Q, \[\]\);/);
+    assert.match(pp, /const cur = await getCur\(\); if \(cur\) await finish\(cur, "gone"\);/);
+  });
+}
 console.log(`${n} passed`);
