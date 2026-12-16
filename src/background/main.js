@@ -909,9 +909,12 @@
   }
   const probe = async (url, pl, { allowTab = true } = {}) => {
     if (pl) {
-      const s = await probeSilent(url, pl); if (s.ready && !s.wall) return s;      // a bot-check page answered the background read: it says nothing about the sign-in — look at a real tab (the browser passes the check there)
+      const s = await probeSilent(url, pl); if (s.ready && !s.wall && (s.loggedIn || !allowTab)) return s;      // a bot-check page answered the background read: it says nothing about the sign-in — look at a real tab (the browser passes the check there)
       const o = await probeOpenTab(pl); if (o) return o;
       if (!allowTab) return { ready: false, silent: true, url: s.url || "" };
+      /* «signed out» from the raw page text is only a first guess (the member's header is often drawn later by the page's own scripts):
+         like a person, look at the drawn page in a background tab before believing it */
+      if (s.ready && !s.wall) HA.devlog?.auto("info", `login check: ${PNAME[pl] || pl} looks signed out in the page text — looking at the drawn page to be sure`);
     }
     return withTab(url, async (tid) => { const r = await probeTab(tid, pl === "jadarat" ? 16 : 8); /* Jadarat draws its page slowly (often past 12 s) */ const t = await ext.tabs.get(tid).catch(() => null); return { ...(r || {}), url: t?.url || "" }; }, "", null, true);
   };
@@ -948,10 +951,17 @@
   HA.popups.handlers.login = {
     onShown: (c) => HA.store.set("loginWatch", { platform: c.data.platform, tabId: c.tabId, until: Date.now() + 15 * 60e3 }),
     onClosed: async (c) => { const w = await HA.store.get("loginWatch", null); if (w?.tabId === c.tabId) await HA.store.remove("loginWatch"); },
+    /* another window waits behind this sign-in window: look at its page (like a person would) — signed in already → it can close */
+    isDone: async (c) => {
+      const pl = c.data?.platform, r = await probeTab(c.tabId, 2); if (!(r?.ready && r.loggedIn)) return false;
+      await setAccount(pl, { loggedIn: true, why: "" }); loginOk[pl] = Date.now();
+      HA.devlog?.auto("info", `signed in on ${PNAME[pl] || pl} (seen on its open sign-in window) → closed it, the next window opens`);
+      return true;
+    },
   };
   HA.popups.handlers.page = {}; HA.popups.handlers.review = {};
   ext.tabs.onUpdated.addListener(async (tabId, info) => {
-    if (info.status !== "complete") return;
+    if (info.status !== "complete" && !info.url) return;                        // a sign-in that only changes the address (single-page sites) counts too
     const w = await HA.store.get("loginWatch", null);
     if (!w) return;
     if (w.tabId !== tabId) {                                                     // Nafath can bring the person back in another tab: any tab of that site counts
@@ -960,9 +970,14 @@
     }
     if (Date.now() > w.until) { await HA.store.remove("loginWatch"); return; }
     await HA.sleep(2500);
-    let r = await probeTab(tabId, 4);
+    let r = await probeTab(tabId, w.platform === "jadarat" ? 10 : 4);           // Jadarat settles slowly: give it time before deciding
     if (!r?.ready) { const t = await ext.tabs.get(tabId).catch(() => null); if (t && HA.signin.urlSaysIn(w.platform, t.url)) r = { ready: true, loggedIn: true }; }
-    if (r?.ready && r.loggedIn) { await setAccount(w.platform, { loggedIn: true, why: "" }); loginOk[w.platform] = Date.now(); await HA.store.remove("loginWatch"); }
+    if (r?.ready && r.loggedIn && (await HA.store.get("loginWatch", null))?.platform === w.platform) {
+      await setAccount(w.platform, { loggedIn: true, why: "" }); loginOk[w.platform] = Date.now(); await HA.store.remove("loginWatch");
+      HA.devlog?.auto("info", `signed in on ${PNAME[w.platform] || w.platform} → its sign-in window closed`);
+      await HA.popups.closeByKey("login:" + w.platform);                        // signed in: close the sign-in window, so the next one (another site) can open
+      note("ha-login-" + w.platform, `✓ سجّلت دخولك في ${PNAME[w.platform] || w.platform}`, "قفلنا صفحة الدخول ونكمل التقديم.");
+    }
   });
   /* platforms waiting for the person to sign in (several lanes can wait at once); `waiting` keeps the first one for the older display */
   const setWait = (pl, w, msg) => HA.store.patch("applyState", (x) => {

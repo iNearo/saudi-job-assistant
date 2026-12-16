@@ -443,7 +443,7 @@ assert.equal(JSON.parse(await readFile(new URL('data/recruiters.json', src), 'ut
   t('jsd script is not a wall', () => assert.deepEqual(HA.signin.fromHtml('jadarat', '<script>var u="/cdn-cgi/challenge-platform/scripts/jsd/main.js"</script>', 'https://jadarat.sa/Jadarat/ExploreJobs', 200), { ready: false }));
   t('a real challenge is a wall', () => assert.equal(HA.signin.fromHtml('bayt', '<title>Just a moment...</title>', 'https://x', 200).wall, true));
   const mj = await readFile(new URL('background/main.js', src), 'utf8');
-  t('a wall moves on to a tab, never «signed out»', () => { assert.match(mj, /if \(s\.ready && !s\.wall\) return s;/); assert.match(mj, /loggedIn: r\?\.ready && !r\.wall \? false : null/); assert.match(mj, /if \(!r\?\.ready \|\| r\.wall\) return;/); });
+  t('a wall moves on to a tab, never «signed out»', () => { assert.match(mj, /if \(s\.ready && !s\.wall && \(s\.loggedIn \|\| !allowTab\)\) return s;/); assert.match(mj, /loggedIn: r\?\.ready && !r\.wall \? false : null/); assert.match(mj, /if \(!r\?\.ready \|\| r\.wall\) return;/); });
 }
 // company sites: a scam is skipped, an unverified site never gets an account, a known ATS / the company's own domain is trusted
 {
@@ -606,6 +606,41 @@ assert.equal(JSON.parse(await readFile(new URL('data/recruiters.json', src), 'ut
     const i = au.indexOf('core().loginFirst()'), k = au.indexOf('let r = await search(id, s.sites)');
     assert.ok(i > 0 && i < k, 'checked before the search');
     assert.match(au, /if \(!s\.started\?\.login\) \{ await patch\(\{ started: \{ \.\.\.\(s\.started \|\| \{\}\), login: true \} \}\);/);
+  });
+}
+// once the person signs in, the sign-in window closes by itself (and the next site's one can open)
+{
+  const mn = await readFile(new URL('background/main.js', src), 'utf8');
+  t('sign-in window closes once signed in', () => {
+    assert.match(mn, /if \(info\.status !== "complete" && !info\.url\) return;/);
+    const i = mn.indexOf('signed in on '), k = mn.indexOf('await HA.popups.closeByKey("login:" + w.platform);');
+    assert.ok(i > 0 && k > i, 'closes the window after marking the account signed in');
+  });
+}
+// Jadarat: a «guest» look counts only once the page has settled (it draws the guest header before the member's one)
+{
+  const st = await readFile(new URL('lib/sites.js', src), 'utf8'), mn = await readFile(new URL('background/main.js', src), 'utf8');
+  t('jadarat waits for the page to settle before calling it signed out', () => {
+    assert.match(st, /const guest = guestLook && settled;/);
+    assert.match(mn, /probeTab\(tabId, w\.platform === "jadarat" \? 10 : 4\)/);
+  });
+}
+// every site: a «guest» look counts only on a settled page, and a signed-out guess from the raw page text is checked on the drawn page
+{
+  const st = await readFile(new URL('lib/sites.js', src), 'utf8'), mn = await readFile(new URL('background/main.js', src), 'utf8');
+  t('sign-in checks look at the settled, drawn page', () => {
+    assert.match(st, /const settledAt = s === "jadarat" \? 8000 : 4000, settled = document\.readyState === "complete" && performance\.now\(\) > settledAt;/);
+    for (const re of [/const guest = !member && settled && links\.some/, /guest = !member && settled && shown\.some\(\(t\) => \/\^\(login\|log in\|sign in\)/, /const guestHome = !nav && settled &&/]) assert.match(st, re);
+    assert.match(mn, /if \(s\.ready && !s\.wall && \(s\.loggedIn \|\| !allowTab\)\) return s;/);
+  });
+}
+// a window waiting behind an open sign-in window: a site already signed in closes its sign-in window; otherwise the wait is logged
+{
+  const pp = await readFile(new URL('background/popups.js', src), 'utf8'), mn = await readFile(new URL('background/main.js', src), 'utf8');
+  t('a done sign-in window does not block the pop-up queue', () => {
+    assert.match(pp, /done = !!\(await handlers\[cur\.kind\]\?\.isDone\?\.\(cur\)\)/);
+    assert.match(pp, /waits behind the open/);
+    assert.match(mn, /isDone: async \(c\) => \{\r?\n\s*const pl = c\.data\?\.platform, r = await probeTab\(c\.tabId, 2\); if \(!\(r\?\.ready && r\.loggedIn\)\) return false;/);
   });
 }
 console.log(`${n} passed`);
