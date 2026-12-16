@@ -189,9 +189,29 @@
   }
   ext.tabs?.onUpdated?.addListener((id, ch) => { if (ch.status === "loading" && [...WORKS.values()].some((w) => w.tabId === id)) workZoom(id); });
   ext.windows?.onBoundsChanged?.addListener((x) => { for (const w of WORKS.values()) if (w.winId === x.id) workZoom(w.tabId); });
+  /* the windows this extension opened (work windows, sign-in pop-ups), remembered with the page each shows until it closes. Chrome's «continue where
+     you left off» brings them back when the browser opens again; then (onStartup: a real browser start, not an extension reload) the restored
+     ones are closed — nothing from a past run shows up by itself. Window ids are per session, so they are matched by their page. */
+  const OURS = "ourWins", pageOf = (u) => String(u || "").split("#")[0];
+  let oursM = null; const ours = async () => (oursM ||= await HA.store.get(OURS, {})), oursSave = () => HA.store.set(OURS, oursM).catch(() => {});
+  HA.trackWin = (win) => { if (win?.id != null) ours().then((m) => { m[win.id] = pageOf(win.tabs?.[0]?.pendingUrl || win.tabs?.[0]?.url); oursSave(); }); return win; };
+  ext.windows?.onRemoved?.addListener(async (id) => { const m = await ours(); if (id in m) { delete m[id]; oursSave(); } });
+  ext.tabs?.onUpdated?.addListener(async (id, ch, tab) => { if (!ch.url) return; const m = await ours(), p = pageOf(ch.url); if (tab.windowId in m && m[tab.windowId] !== p) { m[tab.windowId] = p; oursSave(); } });
+  ext.runtime.onStartup?.addListener(async () => {
+    const pages = new Set(Object.values(await HA.store.get(OURS, {})).filter(Boolean)); oursM = {}; await oursSave();
+    if (!pages.size) return;
+    let n = 0;
+    for (const wait of [0, 3000, 10000, 25000]) {          // Chrome restores its windows a moment after it starts
+      await HA.sleep(wait);
+      for (const w of await ext.windows.getAll({ populate: true, windowTypes: ["popup"] }).catch(() => [])) {
+        const t = w.tabs || []; if (!(w.id in oursM) && t.length === 1 && pages.has(pageOf(t[0].pendingUrl || t[0].url))) { await ext.windows.remove(w.id).catch(() => {}); n++; }
+      }
+    }
+    if (n) HA.devlog?.auto("info", `closed ${n} window(s) of a past run that the browser restored at start`);
+  });
   async function createWork(url, slot) {          // saved place first; a place now off-screen (another monitor) falls back to the size alone, then the browser's default
     const b = await workBounds(slot), base = { url, type: "popup", focused: SLOTS.length < 2 };          // side-by-side windows never take the focus from each other
-    for (const t of [b, { width: b.width, height: b.height }, {}]) { try { return await ext.windows.create({ ...base, ...t }); } catch { /* next */ } }
+    for (const t of [b, { width: b.width, height: b.height }, {}]) { try { return HA.trackWin(await ext.windows.create({ ...base, ...t })); } catch { /* next */ } }
     return null;
   }
   /* while the person signs in, the idle work window (empty, between jobs) goes down to the taskbar: one window on screen, not two */

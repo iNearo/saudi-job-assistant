@@ -565,4 +565,15 @@ assert.equal(JSON.parse(await readFile(new URL('data/recruiters.json', src), 'ut
     assert.match(af, /HA\.autofill\.at = el\.name \|\| el\.id \|\| el\.getAttribute\("aria-label"\) \|\| el\.type;/);
   });
 }
+// windows of a past run that Chrome restores at start are closed: only ours (matched by page), only on a real browser start
+{
+  const mn = await readFile(new URL('background/main.js', src), 'utf8'), pp = await readFile(new URL('background/popups.js', src), 'utf8');
+  t('restored windows of a past run are closed at browser start', () => {
+    assert.match(mn, /return HA\.trackWin\(await ext\.windows\.create\(\{ \.\.\.base, \.\.\.t \}\)\);/);
+    assert.match(pp, /return HA\.trackWin\(await ext\.windows\.create\(\{ \.\.\.base, \.\.\.t \}\)\);/);
+    assert.match(mn, /ext\.runtime\.onStartup\?\.addListener\(async \(\) => \{\s+const pages = new Set\(Object\.values\(await HA\.store\.get\(OURS, \{\}\)\)/);
+    assert.match(mn, /!\(w\.id in oursM\) && t\.length === 1 && pages\.has\(pageOf\(t\[0\]\.pendingUrl \|\| t\[0\]\.url\)\)/);
+    assert.match(mn, /windowTypes: \["popup"\]/);
+  });
+}
 console.log(`${n} passed`);
