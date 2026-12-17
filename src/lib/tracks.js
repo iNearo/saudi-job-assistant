@@ -44,6 +44,14 @@
     ["الرياض", "Riyadh"], ["جدة", "Jeddah"], ["الدمام", "Dammam"], ["الخبر", "Khobar"], ["مكة المكرمة", "Makkah"], ["المدينة المنورة", "Madinah"],
     ["الجبيل", "Jubail"], ["ينبع", "Yanbu"], ["أبها", "Abha"], ["تبوك", "Tabuk"], ["القصيم", "Qassim"], ["نيوم", "NEOM"],
   ];
+  /* the city written in the CV's header (under the name: «Jeddah, Saudi Arabia») — used when «ملفي» has no city */
+  const CITY_ALT = { Jeddah: /jedd?ah|jiddah|جد[ةه]/i, Makkah: /makkah|mecca|مك[ةه]/i, Madinah: /madinah|medina|المدين[ةه] المنور/i, Khobar: /khobar|الخبر/i, Riyadh: /riyadh|الرياض/i, Dammam: /dammam|الدمام/i };
+  HA.cityFromCv = (text) => {
+    const head = String(text || "").slice(0, 700);
+    let best = null;
+    for (const [ar, en] of HA.CITIES) { const re = CITY_ALT[en] || new RegExp(en + "|" + ar, "i"), at = head.search(re); if (at >= 0 && (!best || at < best.at)) best = { at, en }; }
+    return best?.en || "";
+  };
   /* kind "site": we search AND apply on the site itself. kind "listing": an announcements site — we sort its ads and apply through
      the official link in each ad (or by e-mail when the ad has one). `countries`: which GCC countries it covers. */
   const ALLC = ["sa", "ae", "qa", "kw", "bh", "om"];

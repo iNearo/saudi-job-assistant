@@ -264,6 +264,8 @@
     { const d = derived(lbl, A, p); if (d != null && d !== "") return d; }
     if (el.type === "email" || /e-?mail|البريد/.test(lbl)) return p.email;
     if (el.tagName === "SELECT" && /country code|phone country|رمز الدوله|مفتاح الدوله|كود الدوله/.test(lbl)) return phoneCountry(p.phone);   // «Phone country code»: Saudi Arabia (+966) …
+    if (/extension|\bext\b|تحويله|الرقم الفرعي|رقم فرعي/.test(lbl)) return null;      // «Phone Extension»: an office line's extra digits — a mobile has none, left empty
+    if (el.tagName !== "SELECT" && /country (phone )?code|phone country|dial(ing)? code|رمز الدوله|مفتاح الدوله|كود الدوله/.test(lbl)) return /^\+?966|^05/.test(digits(p.phone || "").replace(/^00/, "")) ? "+966" : null;   // a typed country-code box gets the code, never the number
     if (el.type === "tel" || /phone|mobile|cell|whatsapp|جوال|هاتف|موبايل|واتس|رقم التواصل/.test(lbl)) return nationalPhone(p.phone, el);
     const arField = /[\u0600-\u06ff]/.test(lbl) || (!/[a-z]/.test(lbl) && /^ar/i.test(document.documentElement.lang || ""));
     const nm = (k) => (arField ? p[k] || p[k + "En"] : p[k + "En"] || p[k]) || "";      // Arabic field → Arabic name, English field → English name
@@ -271,6 +273,14 @@
     if (/last.?name|family.?name|surname|lname|اسم العايله|الاسم الاخير|اللقب/.test(lbl)) return nm("lastName");
     if (/full.?name|your name|^name\b|الاسم الكامل|اسمك|^الاسم$/.test(lbl)) return `${nm("firstName")} ${nm("lastName")}`.trim();
     if (/linkedin|لينكد/.test(lbl)) return A.linkedin || p.linkedin || "";
+    /* the national address (optional, «ملفي»): each box gets its own part */
+    if (/postal|zip|post ?code|الرمز البريدي/.test(lbl)) return p.addrPostal || null;
+    if (/additional (number|no)|الرقم الاضافي/.test(lbl)) return p.addrExtra || null;
+    if (/building (number|no)|رقم المبن/.test(lbl)) return p.addrBuilding || null;
+    if (/district|neighbou?rhood|(^|\s)الحي(\s|$)/.test(lbl)) return p.addrDistrict || null;
+    if (/\bstreet\b|الشارع/.test(lbl) && !/address/.test(lbl)) return p.addrStreet || null;
+    if (/address line ?2|العنوان 2/.test(lbl)) return p.addrStreet && p.addrDistrict ? p.addrDistrict : null;
+    if (/address line ?1|street address|home address|^\s*address\s*\*?\s*$|^\s*العنوان\s*\*?\s*$|عنوان السكن/.test(lbl)) return p.addrStreet ? [[p.addrBuilding, p.addrStreet].filter(Boolean).join(" "), p.addrDistrict].filter(Boolean).join(", ") : null;
     if (/\bcity\b|current location|location \(city\)|المدينه|مدينه الاقامه/.test(lbl)) { const c = HA.CITIES?.find((x) => x[1] === p.city); return c ? c[1] : p.city || ""; }
     if (/nationality|الجنسيه/.test(lbl)) return A.nationality;
     if (/notice period|available to start|start date|when can you start|earliest start|فتره الاشعار|متى يمكنك|المباشره/.test(lbl)) return A.notice;

@@ -524,7 +524,6 @@
       await setAccount(w.platform, { loggedIn: true, why: "" }); loginOk[w.platform] = Date.now(); await HA.store.remove("loginWatch");
       HA.devlog?.auto("info", `signed in on ${PNAME[w.platform] || w.platform} → its sign-in tab closed`);
       await ext.tabs.remove(w.tabId).catch(() => {}); await openApp();        // signed in: its sign-in tab closes and the program comes back
-      note("ha-login-" + w.platform, `✓ سجّلت دخولك في ${PNAME[w.platform] || w.platform}`, "قفلنا صفحة الدخول.");
     }
   });
   async function recordApply(job, res, dryRun, capKey) {
@@ -533,6 +532,7 @@
     const patch = { status, via: res.via || "site", site: res.site || job.source, title: job.title, company: job.company, url: job.url, source: job.source, reason: res.reason || "", questions: res.questions || [], answers: res.answers || [], link: res.url || "", check: res.check || null, cvUsed: res.cvUsed || null, trace: (res.trace || []).slice(-30), lastTry: Date.now() };
     if (capKey) patch.capSite = capKey;                                       // the site the daily cap counts it against
     if (res.tailor) patch.tailored = { at: res.tailor.at, headline: res.tailor.headline || "", gaps: res.tailor.gaps || [], reordered: res.tailor.reordered || 0 };
+    if (status === "applied") { const rk = HA.guard.roleKey(job.company, job.title); if (rk) await HA.store.patch("appliedRoles", (m) => { const h0 = (m[rk]?.list || (m[rk] ? [m[rk]] : [])).filter((x) => x.jobId !== job.id); m[rk] = { company: job.company, title: job.title, list: [...h0, { jobId: job.id, url: job.url, site: job.source, at: Date.now() }].slice(-10) }; return m; }, {}); }      // company + role, never again on any site
     if (status === "applied") { patch.appliedAt = Date.now(); patch.cvId = await HA.cvlib.currentId().catch(() => null); }
     if (res.status === "closed") patch.reason = "closed";
     await setApp(job.id, patch, status === "applied" ? (res.status === "already" ? "مقدّم مسبقاً" : "قدّم الإضافة نيابة عنك") : res.reason || "");
@@ -608,7 +608,7 @@
         return { ok: true, answers: out };
       } catch (e) { return { ok: false, why: String(e.message || e).slice(0, 100), answers: [] }; }
     },
-    "fill:data": async (_m, sender) => { const SETX = await HA.store.get("settings", {}); const profile = await HA.store.get("profile", null); const task = sender?.tab ? Object.values(await HA.store.get("applyTasks", {})).find((t) => t.tabId === sender.tab.id) : null, tcv = task ? await HA.cvtailor.file(task.id) : null; const cvF = tcv || (await HA.store.get("cvFile", null)), cvMeta = await HA.store.get("cv", null); return { profile, cvFile: cvF, cvInfo: { name: cvF?.name || "", tailored: !!tcv, has: !!cvF?.b64 || !!cvF?.data, at: cvMeta?.at || cvMeta?.updatedAt || null, chars: String(cvMeta?.text || "").length },  photoFile: await HA.store.get("photoFile", null), docs: await HA.store.get("docs", []), answers: await HA.getAnswers(), cvText: String((await HA.store.get("cv", null))?.text || "").slice(0, 30000), jobText: await (async () => { const j = task ? (await HA.store.get("jobs", {}))[task.id] : null; return j ? `${j.title || ""}\n${j.salary || ""}\n${String(j.description || j.snippet || "").slice(0, 6000)}` : ""; })(), reqCheck: ((await HA.store.get("settings", {})).apply || {}).reqCheck !== false, reqStrict: ((await HA.store.get("settings", {})).apply || {}).strict === true, trusted: ((await HA.store.get("settings", {})).apply || {}).trusted !== false, aiForms: ((await HA.store.get("settings", {})).answers || {}).aiForms !== false, reviewSecs: Number.isFinite(Number(SETX.apply?.reviewSecs)) && SETX.apply?.reviewSecs !== "" && SETX.apply?.reviewSecs != null ? Number(SETX.apply.reviewSecs) : 10, liExternal: ((await HA.store.get("settings", {})).apply || {}).liExternal === true }; },
+    "fill:data": async (_m, sender) => { const SETX = await HA.store.get("settings", {}); let profile = await HA.store.get("profile", null); if (profile && !profile.city) profile = { ...profile, city: HA.cityFromCv?.((await HA.store.get("cv", null))?.text) || "" }; const task = sender?.tab ? Object.values(await HA.store.get("applyTasks", {})).find((t) => t.tabId === sender.tab.id) : null, tcv = task ? await HA.cvtailor.file(task.id) : null; const cvF = tcv || (await HA.store.get("cvFile", null)), cvMeta = await HA.store.get("cv", null); return { profile, cvFile: cvF, cvInfo: { name: cvF?.name || "", tailored: !!tcv, has: !!cvF?.b64 || !!cvF?.data, at: cvMeta?.at || cvMeta?.updatedAt || null, chars: String(cvMeta?.text || "").length },  photoFile: await HA.store.get("photoFile", null), docs: await HA.store.get("docs", []), answers: await HA.getAnswers(), cvText: String((await HA.store.get("cv", null))?.text || "").slice(0, 30000), jobText: await (async () => { const j = task ? (await HA.store.get("jobs", {}))[task.id] : null; return j ? `${j.title || ""}\n${j.salary || ""}\n${String(j.description || j.snippet || "").slice(0, 6000)}` : ""; })(), reqCheck: ((await HA.store.get("settings", {})).apply || {}).reqCheck !== false, reqStrict: ((await HA.store.get("settings", {})).apply || {}).strict === true, trusted: ((await HA.store.get("settings", {})).apply || {}).trusted !== false, aiForms: ((await HA.store.get("settings", {})).answers || {}).aiForms !== false, reviewSecs: Number.isFinite(Number(SETX.apply?.reviewSecs)) && SETX.apply?.reviewSecs !== "" && SETX.apply?.reviewSecs != null ? Number(SETX.apply.reviewSecs) : 10, liExternal: ((await HA.store.get("settings", {})).apply || {}).liExternal === true }; },
     "fill:file": async ({ id }) => { const meta = (await HA.store.get("docs", [])).find((d) => d.id === id); const b64 = meta && (await HA.store.get("docb:" + id, null)); if (!b64) throw new Error("المستند غير موجود"); return { file: { name: meta.name, type: meta.type, b64 } }; },
     "accounts:check": async ({ platform, open }) => { for (const pl of platform ? [platform] : SITE_PLATFORMS) await (CHECKING[pl + ":" + !!open] ||= checkAccount(pl, open).finally(() => delete CHECKING[pl + ":" + !!open])); return { accounts: await HA.store.get("accounts", {}) }; },
     "account:login": async ({ platform }) => startLoginWatch(platform),
@@ -665,6 +665,17 @@
       if (keep.length) await HA.store.patch("settings", (st) => { const an = st.answers || {}; const cur = an.autoCustom || []; for (const o of keep) { const old = cur.find((c) => HA.norm(c.k) === HA.norm(o.q)); if (old) Object.assign(old, { a: o.a, ev: o.ev, at: Date.now() }); else cur.push({ k: String(o.q).replace(/\s+/g, " ").slice(0, 160), a: o.a, ev: o.ev, at: Date.now() }); } st.answers = { ...an, autoCustom: cur.slice(-300) }; return st; }, {});
       return { ok: true, fixes };
     },
+    /* Gmail, read-only, no setup: the person's signed-in Gmail in this browser — only for the code / link a company site e-mails during a sign-up («رموز التحقق من Gmail») */
+    "gmail:status": async () => HA.gmail.status(),
+    /* the company-site password the tool made: only for the extension's own page (the person's click in «المواقع»), never for a web page */
+    "vault:reveal": async ({ host }, sender) => { if (!String(sender?.url || "").startsWith(ext.runtime.getURL("app/"))) throw new Error("not allowed"); const v = await HA.vault.get(host); return { password: v?.password || "", email: v?.email || "" }; },
+    "vault:del": async ({ host }, sender) => { if (!String(sender?.url || "").startsWith(ext.runtime.getURL("app/"))) throw new Error("not allowed"); await HA.vault.del(host); return {}; },
+    "gmail:codes": async ({ on }) => {
+      const st = on ? await HA.gmail.status() : null;
+      if (on && !st.connected) throw new Error("سجّل دخولك في Gmail بهذا المتصفح أول (mail.google.com) ثم جرّب.");
+      await HA.store.patch("settings", (s) => { s.agent = { ...(s.agent || {}), gmailCodes: !!on }; return s; }, {});
+      return st || {};
+    },
     "ai:test": async ({ cfg }) => HA.ai.diagnose(cfg),
     "ai:reviewCv": async (m) => { const r = await HA.ai.reviewCv(m); if (!r) throw new Error("المساعد غير مفعّل أو ما رجع رد. تأكد من المفتاح في الإعدادات."); return r; },
   };
@@ -690,7 +701,7 @@
     const was = [];
     if (await HA.engine.reset("انقفل المتصفح وهو شغّال")) was.push("التقديم");
     if ((await HA.store.get("searchState", null))?.running) { was.push("البحث"); await stopSearch().catch(() => {}); }
-    const ag = await HA.store.get("agentRun", null); if (ag && ag.stage !== "done") { was.push("الوكيل"); await HA.agent?.stop?.("انقفل المتصفح وهو شغّال").catch(() => {}); }
+    const ags = (await HA.agent?.active?.()) || []; if (ags.length) { was.push("الوكيل"); for (const ag of ags) await HA.agent?.stop?.("انقفل المتصفح وهو شغّال", ag.id).catch(() => {}); }
     if (!was.length) return;
     HA.devlog?.auto("warn", `browser started with a run still marked running (${was.join(", ")}) → stopped, nothing continues by itself`);
     note("ha-restart", "وقّفنا التشغيل", `انقفل المتصفح و${was.join(" و")} كان شغّال. ما نكمل لحالنا — اضغط «ابدأ» إذا تبي تكمل.`, false);

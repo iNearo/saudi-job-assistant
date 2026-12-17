@@ -10,7 +10,7 @@
   const vis = (e) => HA.autofill.vis(e);
   const SUCCESS = /(application (?:was )?(?:sent|submitted)|your application (?:was|has been) (?:sent|submitted)|successfully (?:applied|submitted)|thank you for applying|you(?:'|’)?ve applied|تم (?:التقديم|تقديم|إرسال|ارسال)|تقدمت بنجاح|شكرا لتقديمك|شكراً لتقديمك|تم تقديم طلبك)/i;
   const LI_LIMIT = /reached (?:today'?s|the daily) easy apply limit|exceeded the daily application limit|continue applying tomorrow|limit daily submissions/i;      // LinkedIn's own daily cap (seen by GodsScion / naumov bots)
-  const ALREADY = /(already applied|you(?:'|’)?ve already applied|applied (?:\d|on|today|yesterday|just)|تم التقديم مسبق|سبق وأن قدمت|سبق و قدمت|قدمت مسبق|تم التقديم على هذه الوظيفة)/i;
+  const ALREADY = /(already applied|you(?:'|’)?ve already applied|applied (?:\d|on|today|yesterday|just)|تم التقديم مسبق|سبق وأن قدمت|سبق و قدمت|قدمت مسبق|تم التقديم على هذه الوظيفة|استعراض طلب التقديم|عرض طلب التقديم)/i;      // Jadarat: «استعراض طلب التقديم» replaces «تقديم» once you applied
   const CLOSED = { test: (t) => HA.applyClosed(t) };     /* lib/guard.js: a closing-DATE label is not «closed» */
   const WALL = /(i'?m not a robot|verify you'?re human|security verification|let'?s do a quick security check|التحقق الأمني|لست روبوت)/i;
 

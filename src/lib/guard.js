@@ -104,6 +104,26 @@
     return false;
   }
 
-  HA.guard = { text, isSuspicious, isAiTrap, hiddenTexts, strip, pageText };
+  /* one application per company + job title, across every site (LinkedIn, Jadarat, Bayt, company portals): the same role at the same company is
+     never applied to twice, even under another job id or board. Names are compared normalised (case, Arabic letter forms, punctuation,
+     «Co. / Ltd / شركة», reference numbers like «(182484)»). */
+  const CO_WORDS = /\b(the|company|co|corp|corporation|inc|llc|ltd|limited|plc|group|holding|holdings|llp|est|establishment)\b|(^|\s)(شركه|مجموعه|مؤسسه|المحدوده|ذ م م)(?=\s|$)/g;
+  const clean = (s) => (HA.norm ? HA.norm(s) : String(s || "").toLowerCase()).replace(/\([^)]*\d[^)]*\)|\[[^\]]*\d[^\]]*\]|#\s*\d+|\b(req|job ?id|ref)[\s:#-]*\w*\d\w*/g, " ").replace(/[^\p{L}\p{N}]+/gu, " ").replace(/\s+/g, " ").trim();
+  function roleKey(company, title) {
+    const c = clean(company).replace(CO_WORDS, " ").replace(/\s+/g, " ").trim(), t = clean(title);
+    return c && t ? c + "|" + t : "";
+  }
+  /* the same company + role was applied to within the cooldown (default 180 days, «إعدادات متقدمة»)? After it, only a NEW posting
+     (another job id / link, or posted after that application) may be applied to again. prev: [{ at, jobId, url }], job: { id, url, postedAt } */
+  function roleBlocked(prev, job, days = 180) {
+    const cool = Math.max(0, Number(days) || 0) * 864e5, now = Date.now();
+    return prev.some((p) => {
+      if (!p?.at || now - p.at < cool) return true;                                   // still inside the cooldown: blocked on every site
+      const sameId = (p.jobId && p.jobId === job.id) || (p.url && job.url && p.url.split(/[?#]/)[0] === String(job.url).split(/[?#]/)[0]);
+      const newer = job.postedAt && Number(job.postedAt) > p.at;
+      return sameId && !newer;                                                         // the very same old posting: never twice
+    });
+  }
+  HA.guard = { text, isSuspicious, isAiTrap, hiddenTexts, strip, pageText, roleKey, roleBlocked };
   HA.applyClosed = applyClosed;
 })(globalThis);
