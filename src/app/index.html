@@ -9,19 +9,24 @@
   <link rel="stylesheet" href="app.css" />
 </head>
 <body>
-  <header class="top" id="top" hidden>
-    <div class="brand"><img src="../icons/icon48.png" alt="" width="30" height="30" /><span>مساعد التوظيف</span></div>
-    <nav id="nav" class="nav" aria-label="الأقسام">
-      <button data-view="jobs" data-icon="briefcase-business">الوظائف</button>
-      <button data-view="sim" data-icon="play">المحاكاة</button>
-      <button data-view="apps" data-icon="send">طلباتي</button>
-      <button data-view="profile" data-icon="user">ملفي</button>
-      <button data-view="settings" data-icon="settings">الإعدادات</button>
-    </nav>
-    <div class="tools" id="tools"></div>
-  </header>
   <div class="shell solo" id="shell">
-    <aside id="side" class="side" aria-label="الحسابات والتقديم" hidden></aside>
+    <aside class="rail" id="top" aria-label="القائمة" hidden>
+      <div class="brand"><img src="../icons/icon48.png" alt="" width="28" height="28" /><span>مساعد التوظيف</span></div>
+      <nav id="nav" class="nav" aria-label="الأقسام">
+        <button data-view="jobs" data-icon="briefcase-business">الوظائف</button>
+        <button data-view="apps" data-icon="send">طلباتي</button>
+        <button data-view="profile" data-icon="user">ملفي</button>
+        <button data-view="sites" data-icon="globe">المواقع</button>
+        <button data-view="sim" data-icon="play">المحاكاة</button>
+        <span class="nav-gap" aria-hidden="true"></span>
+        <button data-view="settings" data-icon="settings">الإعدادات</button>
+      </nav>
+      <div class="rail-foot" id="railFoot">
+        <div id="railDebug"></div>
+        <div class="tools" id="tools"></div>
+      </div>
+    </aside>
+    <aside id="side" class="side" hidden></aside>
     <main id="main" class="wrap"></main>
   </div>
   <div id="modal-root"></div>

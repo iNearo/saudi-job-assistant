@@ -26,7 +26,8 @@
     "scripting",
     "contextMenus",
     "notifications",
-    "favicon"
+    "favicon",
+    "tabGroups"
   ],
   "host_permissions": [
     "https://www.linkedin.com/*",
@@ -102,6 +103,8 @@
       "lib/cvlib.js",
       "lib/ats.js",
       "lib/cvtailor.js",
+      "lib/gmail.js",
+      "lib/vault.js",
       "background/agent.js",
       "background/engine.js",
       "background/main.js"

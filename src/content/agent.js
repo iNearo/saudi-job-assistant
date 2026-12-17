@@ -12,6 +12,10 @@
   const clip = (s, n = 90) => String(s || "").replace(/\s+/g, " ").trim().slice(0, n);
   const vis = (el) => { if (!el.isConnected) return false; const r = el.getBoundingClientRect(); if (r.width < 2 || r.height < 2) return false; const cs = getComputedStyle(el); return cs.visibility !== "hidden" && cs.display !== "none" && +cs.opacity !== 0; };
 
+  /* a terms / privacy box the person agreed the tool may tick (consent-rule, 2026-12-06): harmless only. Anything about money, a subscription, marketing or sharing with others waits for the person */
+  const CONSENT_RISKY = /fee|pay|payment|charge|card|bank|subscri|newsletter|marketing|promotion|offers?\b|advert|third[- ]part|share my|partners|sms|whatsapp|رسوم|دفع|سداد|بطاق|بنك|اشتراك|نشر[هة]|تسويق|عروض|اعلان|إعلان|طرف ثالث|شركاء|رسائل/i;
+  const consentText = (el, n) => n + " " + N((el.labels?.[0] || el.closest("label"))?.textContent || "") + " " + N(el.parentElement?.textContent || "").slice(0, 300);
+  const harmlessConsent = (el, n) => !CONSENT_RISKY.test(consentText(el, n));
   const CONSENT = new RegExp(["agree", "accept", "terms", "privacy", "consent", "policy", "i have read", "i confirm", "acknowledge", "اوافق", "موافق", "الشروط", "الاحكام", "الخصوصيه", "سياسه", "اقر", "اطلعت", "اتعهد"].join("|"), "i");
   const SUBMIT = /\b(submit( application)?|send application|confirm application|complete application|finish application|finalize)\b|ارسال الطلب|تقديم الطلب|اعتماد الطلب|تاكيد الطلب|اتمام التقديم|ارسال طلب|قدم الان/;
   const APPLYWORD = /\b(apply|submit|send|finish|confirm)\b|^تقديم$|^تقدم$|^ارسال$|^ارسل$|^اعتماد$|تقدم الان|قدم/;
@@ -38,10 +42,14 @@
   };
   const labelOf = (el, kind) => {
     if (["input", "textarea", "select", "checkbox", "radio", "file", "password"].includes(kind) && el.tagName !== "DIV" && el.tagName !== "SPAN") return clip(A.labelOf(el) || el.name || el.id, 110);
-    return clip(el.innerText || el.getAttribute("aria-label") || el.value || el.title || el.querySelector("img[alt]")?.alt, 90);
+    const host = el.getRootNode?.()?.host;          // a button inside a web component (<spl-button>): its text is slotted from the host
+    return clip(host?.getAttribute?.("aria-label") || el.innerText || el.getAttribute("aria-label") || el.value || el.title || el.querySelector("img[alt]")?.alt || host?.innerText || host?.getAttribute?.("aria-label"), 90);
   };
   const sensitiveEl = (el, kind) => kind === "password" || A.BLOCK.test(A.blobOf(el)) || /one-time-code/.test(el.getAttribute("autocomplete") || "");
 
+  /* a checkbox / radio drawn by its label (the real <input> is hidden or 1px, e.g. Oracle «I agree with the terms»): it counts when its label shows */
+  const shownBox = (el) => el.tagName === "INPUT" && ((/^(checkbox|radio)$/i.test(el.type) && [...(el.labels || []), el.closest("label")].some((l) => l && vis(l)))
+    || (/^file$/i.test(el.type) && (() => { const r = el.getBoundingClientRect(), cs = getComputedStyle(el); return r.width >= 2 && r.height >= 2 && cs.display !== "none" && cs.visibility !== "hidden"; })()));      // a see-through file field laid over a drop zone (opacity 0)
   function collect() {
     const out = [], seen = new Set();
     const SEL = 'a[href],button,input:not([type=hidden]),select,textarea,summary,[role=button],[role=link],[role=checkbox],[role=radio],[role=switch],[role=combobox],[role=option],[role=menuitem],[role=tab],[onclick],[contenteditable=""],[contenteditable="true"]';
@@ -50,19 +58,30 @@
       for (const el of root.querySelectorAll("*")) if (el.shadowRoot) walk(el.shadowRoot);
     };
     walk(document);
-    const ok = out.filter((el) => !el.closest("[aria-hidden=true]") && !el.disabled && vis(el) && el !== document.getElementById("ha-fx-host"));
+    const ok = out.filter((el) => !el.closest("[aria-hidden=true]") && !el.disabled && (vis(el) || shownBox(el)) && el !== document.getElementById("ha-fx-host"));
     /* the open pop-up first (LinkedIn's form sits at the end of the page and fell past the 110-item cap), then the step buttons, then the rest (v0.4 page-agent.js) */
     const dlg = [...document.querySelectorAll('[role="dialog"], [aria-modal="true"], dialog[open]')].filter(vis), inDlg = (el) => dlg.some((d) => d.contains(el));
     const STEPBTN = /^(next|continue|review|submit|apply|easy apply|التالي|متابعة|مراجعة|إرسال|ارسال|تقديم|قدّم)/i, isStep = (el) => STEPBTN.test(String(el.innerText || el.value || el.getAttribute("aria-label") || "").trim());
     const APPLYBTN = /^(apply|easy apply|تقديم|قدّم)/i, first = ok.filter(inDlg), steps = ok.filter((el) => !inDlg(el) && isStep(el) && (el.closest("form") || APPLYBTN.test(String(el.innerText || el.getAttribute("aria-label") || "").trim())));      // a lone «Next» outside any form is a carousel arrow: not lifted
     return [...first, ...steps, ...ok.filter((el) => !inDlg(el) && !isStep(el))];
   }
+  /* a form someone fills to apply: a visible name / e-mail / phone / CV / question field — not a site search box */
+  const SEARCHY = /search|keyword|query|^q$|location|بحث/i;
+  const applicantForm = (form) => [...form.querySelectorAll("input,select,textarea")].some((i) => {
+    const t = (i.type || "").toLowerCase();
+    if (["hidden", "submit", "button", "search", "image", "reset"].includes(t)) return false;
+    if (SEARCHY.test([i.name, i.id, i.placeholder, i.getAttribute("aria-label"), i.getAttribute("role")].filter(Boolean).join(" "))) return false;
+    if (t === "file") return true;
+    const r = i.getBoundingClientRect(); return r.width > 0 && r.height > 0;
+  });
   /* what would clicking this do? login | account | final (submits an application) | null */
   const classify = (el, n) => {
     if (LOGIN.test(n) && !SUBMIT.test(n)) return "login";
     if (ACCOUNT.test(n) && !SUBMIT.test(n)) return "account";
-    const form = el.closest("form"), inForm = !!form && !!form.querySelector("input:not([type=hidden]):not([type=submit]):not([type=button]),select,textarea");
-    if (SUBMIT.test(n) || (APPLYWORD.test(n) && (el.type === "submit" || inForm || /(^|\.)(naukrigulf|gulftalent)\.com$/i.test(location.hostname)))) return "final";          /* there the job page's «Apply» may send the application in one click */
+    /* «Apply» is the final button only inside a form that holds the application's own fields. A <button> is type=submit by default, and many
+       job pages wrap the whole page in one form with just a search box: there «APPLY NOW» only OPENS the application, it does not send it. */
+    const form = el.closest("form"), inForm = !!form && applicantForm(form);
+    if (SUBMIT.test(n) || (APPLYWORD.test(n) && (inForm || /(^|\.)(naukrigulf\.com|gulftalent\.com|bayt\.com|jadarat\.sa)$/i.test(location.hostname)))) return "final";          /* on the job boards themselves «Apply» / «تقديم» may send in one click (or one «نعم»): always final there */          /* there the job page's «Apply» may send the application in one click */
     return null;
   };
   const describe = () => {
@@ -81,7 +100,7 @@
         if (el.placeholder && !sens) d.hint = clip(el.placeholder, 40);
         if (el.tagName === "SELECT") d.options = [...el.options].filter((o) => o.value !== "" || o.textContent.trim()).slice(0, 40).map((o) => clip(o.textContent, 50));
       }
-      if (kind === "checkbox" || kind === "radio") { d.checked = el.checked ?? el.getAttribute("aria-checked") === "true"; if (CONSENT.test(n)) d.consent = true; if (A.isRequired(el)) d.required = true; }
+      if (kind === "checkbox" || kind === "radio") { d.checked = el.checked ?? el.getAttribute("aria-checked") === "true"; if (CONSENT.test(n)) { d.consent = true; if (!harmlessConsent(el, n)) d.consentRisky = true; } if (A.isRequired(el)) d.required = true; }
       if (sens) d.sensitive = true;
       if (kind === "file") d.fileKind = A.fileKind(el);
       if (kind === "link") { try { const u = new URL(el.href, location.href); d.href = u.hostname + clip(u.pathname, 40); if (!sameSite(u.href)) d.external = true; } catch { /* */ } }
@@ -119,6 +138,19 @@
     type(f, code); return f.value.replace(/\s/g, "") === code;
   }
   /* sign-up: show the person the password box — the browser offers its own strong password there and saves it (we never see it) */
+  /* the password the extension made for this company site (sign-up: every empty password box — the «confirm» one too; sign-in: the one box).
+     The value comes from the extension's encrypted store, goes into the page's own password field and nowhere else (never logged). */
+  function fillPw(pw, mode) {
+    const boxes = [...document.querySelectorAll("input[type=password]")].filter((i) => vis(i) && !i.disabled && !i.readOnly && !i.value);
+    if (!boxes.length || !pw) return 0;
+    for (const i of boxes) {
+      i.setAttribute("autocomplete", mode === "login" ? "current-password" : "new-password");
+      i.focus(); let ok = false; try { ok = document.execCommand("insertText", false, pw); } catch { ok = false; }
+      if (!ok || i.value !== pw) { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(i, pw); i.dispatchEvent(new Event("input", { bubbles: true })); }
+      i.dispatchEvent(new Event("change", { bubbles: true })); i.blur?.();
+    }
+    return boxes.filter((i) => i.value === pw).length;
+  }
   function pwHint() {
     const pw = [...document.querySelectorAll("input[type=password]")].filter((i) => vis(i) && !i.value);
     if (!pw.length) return false;
@@ -193,7 +225,7 @@
     }
     if (type === "check") {
       if (!["checkbox", "radio"].includes(kind)) return fail("هذا مو خانة اختيار");
-      if (CONSENT.test(n) || el.closest("label")?.textContent && CONSENT.test(N(el.closest("label").textContent))) return fail("خانة موافقة/شروط — المستخدم يحددها بنفسه");
+      if ((CONSENT.test(n) || el.closest("label")?.textContent && CONSENT.test(N(el.closest("label").textContent))) && (a.checked === false || !harmlessConsent(el, n))) return fail("خانة موافقة فيها رسوم/اشتراك/تسويق — المستخدم يقرر بنفسه");
       const cur = el.checked ?? el.getAttribute("aria-checked") === "true", want = a.checked !== false;
       if (cur !== want && !(kind === "radio" && !want)) { FX?.ripple(el); el.click(); }
       return { ok: true, note: want ? "checked" : "unchecked" };
@@ -210,7 +242,7 @@
     if (type === "click") {
       if (kind === "file") return fail("استخدم upload لحقول الملفات");
       if (kind === "password" || sensitiveEl(el, kind)) return fail("حقل حسّاس");
-      if ((kind === "checkbox" || kind === "radio") && CONSENT.test(n)) return fail("خانة موافقة/شروط — المستخدم يحددها بنفسه");
+      if ((kind === "checkbox" || kind === "radio") && CONSENT.test(n) && !harmlessConsent(el, n)) return fail("خانة موافقة فيها رسوم/اشتراك/تسويق — المستخدم يقرر بنفسه");
       const act2 = kind === "button" || kind === "link" ? classify(el, n) : null;
       if ((act2 === "final" || act2 === "account") && !a.confirmed) return fail("needs_confirm:" + act2);
       if (el.tagName === "A" && el.href && !sameSite(el.href) && !a.confirmed) return fail("needs_confirm:external");
@@ -260,6 +292,7 @@
         case "agent:autofill": return await autofill();
         case "agent:typeCode": return { ok: typeCode(m.code) };
         case "agent:pwHint": return { ok: pwHint() };
+        case "agent:fillPw": { const n = fillPw(m.pw, m.mode); return { ok: n > 0, n }; }
         case "fx:cfg": FX?.cfg(m.cfg); return { ok: true };
         case "fx:frame": FX?.frame(!!m.on); return { ok: true };
         case "fx:panel": FX?.panel(m.panel); return { ok: true };

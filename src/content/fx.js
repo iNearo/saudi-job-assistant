@@ -1,4 +1,4 @@
-/* On-page effects for the smart agent (and the page filler): a flowing "wave" frame around the page while it works, an orange box on the element it is acting on,
+/* On-page effects for the smart agent (and the page filler): a green beam that runs around the page edge while it works, an orange box on the element it is acting on,
    a ripple where it clicks, and a small control panel (status, Stop, questions with buttons). Everything lives in a closed shadow root, never touches the page's own DOM/CSS,
    and only the panel takes mouse input — the frame and the boxes let every click through. */
 (function (g) {
@@ -10,14 +10,14 @@
   const CSS = `
   :host{all:initial}
   *{box-sizing:border-box}
-  .frame{position:fixed;inset:0;padding:5px;pointer-events:none;opacity:0;transition:opacity .35s;
-    background:linear-gradient(90deg,#f59e0b,#f43f5e,#8b5cf6,#06b6d4,#10b981,#f59e0b);background-size:300% 100%;animation:flow 5s linear infinite;
+  .frame{position:fixed;inset:0;padding:4px;overflow:hidden;pointer-events:none;opacity:0;transition:opacity .35s;
     -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0)}
-  .frame.on{opacity:.95}
-  .glow{position:fixed;inset:0;pointer-events:none;opacity:0;transition:opacity .35s;box-shadow:inset 0 0 70px 8px rgba(245,158,11,.32);animation:breathe 3s ease-in-out infinite}
+  .frame::before{content:"";position:absolute;left:50%;top:50%;width:250vmax;height:250vmax;translate:-50% -50%;
+    background:conic-gradient(from 0deg,rgba(16,185,129,.12) 0 30%,#10b981 42%,#d1fae5 48%,rgba(16,185,129,.12) 52% 80%,#10b981 92%,#d1fae5 97%,rgba(16,185,129,.12) 100%);animation:spin 4s linear infinite}
+  .frame.on{opacity:1}
+  .glow{position:fixed;inset:0;pointer-events:none;opacity:0;transition:opacity .35s;box-shadow:inset 0 0 40px 2px rgba(16,185,129,.18)}
   .glow.on{opacity:1}
-  @keyframes flow{to{background-position:300% 0}}
-  @keyframes breathe{0%,100%{box-shadow:inset 0 0 50px 4px rgba(245,158,11,.22)}50%{box-shadow:inset 0 0 90px 14px rgba(244,63,94,.30)}}
+  @keyframes spin{to{rotate:360deg}}
   .hl{position:fixed;pointer-events:none;border:2px solid #f59e0b;border-radius:6px;background:rgba(245,158,11,.13);box-shadow:0 0 0 4px rgba(245,158,11,.22);transition:left .18s,top .18s,width .18s,height .18s,opacity .2s;opacity:0}
   .hl.on{opacity:1}
   .hl b{position:absolute;inset-block-end:100%;inset-inline-start:-2px;margin-bottom:4px;max-width:260px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font:600 11px/1.5 system-ui,'Segoe UI',Tahoma,sans-serif;background:#f59e0b;color:#1f1300;padding:1px 8px;border-radius:6px}
@@ -43,7 +43,7 @@
   button.p{background:#2bb98a;border-color:transparent;color:#04281d;font-weight:700}button.p:hover{background:#3fcb9b}
   button.stop{border-color:#5c2a22;background:#2b1512;color:#ff9d8c;padding:3px 10px;font-size:12px}
   input{width:100%;margin-top:10px;padding:8px 12px;border-radius:10px;border:1px solid #2c3834;background:#0f1513;color:#ecf2ef}input:focus{border-color:#2bb98a}
-  @media (prefers-reduced-motion:reduce){.frame,.glow,.dot,.rp,.panel{animation:none}.frame{background-size:100% 100%}}
+  @media (prefers-reduced-motion:reduce){.frame::before,.glow,.dot,.rp,.panel{animation:none}}
   :host(.lt) .panel{color:#0f1714;background:#fff;border-color:#d5dcd9;box-shadow:0 12px 32px -8px rgba(15,23,20,.22)}
   :host(.lt) .sub{color:#66736e}
   :host(.lt) button{border-color:#d5dcd9;background:#fff;color:#0f1714}:host(.lt) button:hover{background:#f1f4f3}

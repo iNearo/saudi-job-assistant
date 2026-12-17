@@ -113,7 +113,10 @@
     const [q, t, c] = m[1].split("|").map((x) => { try { return decodeURIComponent(x); } catch { return x; } });
     const n = (x) => HA.norm(String(x || ""));
     const find = () => [...document.querySelectorAll(".job-card")].find((card) => { const ls = lines(card); return n(ls[0]) === n(t) && (!c || n(ls[1]) === n(c)); });
-    if (q) { const r = await gjSearch(q); if (!r.ok) return r; } else for (let i = 0; i < 40 && !document.querySelector(".job-card"); i++) await HA.sleep(500);
+    const say = (m) => { try { HA.devlog?.apply("info", "جدارات: " + m, { url: location.href }); } catch { /* */ } };      // where the list step got to (Live Debug)
+    say(`نبحث في القائمة عن «${t}» (${document.visibilityState === "hidden" ? "التبويب في الخلفية" : "التبويب ظاهر"})`);
+    if (q) { const r = await gjSearch(q); if (!r.ok) { say("البحث: " + r.why); return r; } } else for (let i = 0; i < 40 && !document.querySelector(".job-card"); i++) await HA.sleep(500);
+    say(`القائمة فيها ${document.querySelectorAll(".job-card").length} بطاقة`);
     let card = find();
     for (let pg = 1; !card && pg < 5 && (await gjNext()); pg++) card = find();
     if (!card) return { ok: false, why: "ما لقينا الإعلان في قائمة جدارات (يمكن انتهى أو انحذف)" };
