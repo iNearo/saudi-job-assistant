@@ -11,7 +11,7 @@
   /* a job kept for ANOTHER Gulf nationality (Emiratisation, «Omani nationals only», …) is closed to a Saudi job seeker whatever its title */
   const OTHER_NAT = /emirati[sz]ation|omani[sz]ation|qatari[sz]ation|kuwaiti[sz]ation|bahraini[sz]ation|(uae|emirati|omani|qatari|kuwaiti|bahraini) nationals?( only)?|للمواطنين (الإماراتيين|العمانيين|القطريين|الكويتيين|البحرينيين)|توطين (الإمارات|عمان|قطر|الكويت|البحرين)/i;
   const otherNat = (j) => OTHER_NAT.test(`${j.title || ""} ${j.snippet || ""} ${String(j.description || "").slice(0, 3000)}`);
-  const fits = (j) => j.goalOk === true && j.locOk === true && !otherNat(j);
+  const fits = (j) => j.goalOk === true && j.locOk === true && !otherNat(j) && !HA.places?.abroadJob?.(j);          // never a job located outside Saudi Arabia, even one scored before that rule
   /* when was it applied: the stamp, or — for an application whose stamp was lost by an older manual status change — the moment its history says «applied» */
   const appliedTime = (a) => a?.appliedAt || (a?.history || []).find((x) => x.status === "applied")?.t || 0;
   const todayCount = (apps) => Object.values(apps || {}).filter((a) => APPLIED.includes(a.status) && appliedTime(a) >= dayStart()).length;
@@ -265,7 +265,7 @@
       const s2 = byCv.length && ok({ id: "cv", search: true, text: `نبحث حسب مجال سيرتك: ${names(byCv)} — ونكيّف سيرتك لكل وظيفة`, apply: addTitles(byCv), titles: byCv });
       if (s2) return s2;
     }
-    if (!goals.placesAll) return { id: "places>all", search: true, ask: true, text: "نوسّع المكان إلى كل المدن والدول", apply: (g) => ({ ...g, placesAll: true }) };
+    if (!goals.placesAll) return { id: "places>all", search: true, ask: true, text: "نوسّع المكان إلى كل مدن السعودية", apply: (g) => ({ ...g, placesAll: true }) };
     if ((!goals.titlesAll || ctx.strict !== false) && !skip.has("general")) {
       const gen = newOnes(goals, GENERAL.map(([ar, en]) => ({ ar, en })));
       if (gen.length) {

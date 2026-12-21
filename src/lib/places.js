@@ -1,5 +1,6 @@
-/* Places: the 13 regions of Saudi Arabia, extra cities (Jeddah, Abha, Muhayil Asir), the six GCC countries, free-typed cities,
-   and a STRICT location check — a job counts only if its location text names a place the person selected (or "All"). */
+/* Places: the 13 regions of Saudi Arabia, extra cities (Jeddah, Abha, Muhayil Asir), free-typed cities, and a STRICT location check —
+   a job counts only if its location text names a place the person selected (or "All"). Saudi Arabia only (the person's call, 2026-12-17):
+   the other GCC countries are no longer offered or searched, and a job whose location is in one of them is always «outside». */
 (function (g) {
   const HA = g.HA;
   const N = (s) => HA.norm(s).replace(/\s+/g, " ").trim();
@@ -32,14 +33,21 @@
     ["abha", "أبها", "Abha", "Abha", "abha", [["أبها", "abha"]]],
     ["muhayil", "محايل عسير", "Muhayil Asir", "Muhayil", "", [["محايل", "محايل عسير", "muhayil", "mahayel", "muhayil asir"]]],
   ];
-  /* [id, ar, en, slug(bayt/gulftalent/naukrigulf), indeed domain, aliases] */
+  /* [id, ar, en, slug(bayt/gulftalent/naukrigulf), indeed domain, aliases] — the one country searched */
   const COUNTRIES = [
     ["sa", "السعودية", "Saudi Arabia", "saudi-arabia", "sa", ["المملكة العربية السعودية", "السعودية", "saudi arabia", "saudi", "ksa", "kingdom of saudi arabia"]],
+  ];
+  /* countries never searched: only used to tell a job located there («Dubai», «Doha, Qatar») and keep it out */
+  const ABROAD = [
     ["ae", "الإمارات", "United Arab Emirates", "uae", "ae", ["الإمارات", "الامارات العربية المتحدة", "uae", "united arab emirates", "dubai", "دبي", "abu dhabi", "أبوظبي", "ابو ظبي", "sharjah", "الشارقة", "ajman", "عجمان", "ras al khaimah", "رأس الخيمة", "fujairah", "الفجيرة", "umm al quwain"]],
     ["qa", "قطر", "Qatar", "qatar", "qa", ["قطر", "qatar", "doha", "الدوحة"]],
     ["kw", "الكويت", "Kuwait", "kuwait", "kw", ["الكويت", "kuwait"]],
     ["bh", "البحرين", "Bahrain", "bahrain", "bh", ["البحرين", "bahrain", "manama", "المنامة"]],
     ["om", "عُمان", "Oman", "oman", "om", ["سلطنة عمان", "oman", "muscat", "مسقط", "salalah", "صلالة"]],
+    ["eg", "مصر", "Egypt", "egypt", "eg", ["مصر", "egypt", "cairo", "القاهرة"]],
+    ["jo", "الأردن", "Jordan", "jordan", "jo", ["الأردن", "الاردن", "jordan", "amman"]],
+    ["in", "الهند", "India", "india", "in", ["الهند", "india", "bangalore", "bengaluru", "mumbai", "new delhi", "hyderabad", "chennai", "pune"]],
+    ["pk", "باكستان", "Pakistan", "pakistan", "pk", ["باكستان", "pakistan", "karachi", "lahore", "islamabad"]],
   ];
 
   const mkPlace = (kind, row) => {
@@ -49,7 +57,13 @@
   };
   const regions = KSA.map((r) => mkPlace("region", r)), cities = CITIES.map((r) => mkPlace("city", r));
   const countries = COUNTRIES.map(([id, ar, en, slug, indeed, aliases]) => ({ id, kind: "country", country: id, ar, en, slug, indeed, search: en, aliases: [ar, en, ...aliases], test: mkTest([ar, en, ...aliases]) }));
-  const KSA_ANY = mkTest([...countries[0].aliases, ...regions.flatMap((r) => r.aliases)]);
+  const KSA_ANY = mkTest([...countries[0].aliases, ...regions.flatMap((r) => r.aliases), ...cities.flatMap((c) => c.aliases)]);
+  const ABROAD_ANY = mkTest(ABROAD.flatMap(([, ar, en, , , aliases]) => [ar, en, ...aliases]));
+  /* the location names a place outside Saudi Arabia and nothing inside it (a «Riyadh, Saudi Arabia · Dubai» office list stays in) */
+  const abroad = (loc) => { const t = N(loc || ""); return !!t && ABROAD_ANY.test(t) && !KSA_ANY.test(t); };
+  /* the job's own address says the country, even when its card showed no location (Bayt /en/uae/jobs/…, ae.indeed.com, Naukrigulf «jobs-in-dubai») */
+  const ABROAD_URL = /bayt\.com\/(?:[a-z]{2}\/)?(?:uae|qatar|kuwait|bahrain|oman|egypt|jordan|lebanon|iraq|morocco|algeria|tunisia|india|pakistan)\/jobs\/|gulftalent\.com\/(?:uae|qatar|kuwait|bahrain|oman)\/|naukrigulf\.com\/.*jobs-in-(?:uae|dubai|abu-dhabi|sharjah|ajman|qatar|doha|kuwait|bahrain|manama|oman|muscat)\b|\/\/(?:ae|qa|kw|bh|om|eg|jo|in|pk)\.indeed\.com\//i;
+  const abroadJob = (job) => !!job && (abroad([job.location, job.locHint].filter(Boolean).join(" ")) || ABROAD_URL.test(String(job.url || "")));
   const byId = Object.fromEntries([...regions, ...cities, ...countries].map((p) => [p.id, p]));
   const cityIndex = [...regions.flatMap((r) => r.cities.map((c) => ({ names: c.map(N), ar: c[0], en: c[1] || c[0], region: r }))), ...cities.map((c) => ({ names: c.cities[0].map(N), ar: c.ar, en: c.en, region: null }))];
 
@@ -59,8 +73,8 @@
     if (!t) return null;
     const hit = cityIndex.find((c) => c.names.includes(t));
     if (hit) { const aliases = hit.names, en = String(hit.en).replace(/\b[a-z]/g, (c) => c.toUpperCase()); return { id: "custom:" + t, kind: "custom", country: "sa", ar: text.trim(), en, search: en, bayt: N(hit.en).replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""), aliases, test: mkTest(aliases) }; }
-    const ctry = countries.find((c) => c.aliases.map(N).includes(t));
-    if (ctry) return { id: "custom:" + t, kind: "custom", country: ctry.id, ar: text.trim(), en: text.trim(), search: text.trim(), bayt: "", aliases: [text], test: mkTest([text]) };
+    if (countries[0].aliases.map(N).includes(t)) return null;                     // «السعودية» typed = the whole country = «الكل»
+    if (abroad(t)) return null;                                                     // a place outside Saudi Arabia (an old «الدوحة» / «Dubai») is not searched
     return { id: "custom:" + t, kind: "custom", country: null, ar: text.trim(), en: text.trim(), search: text.trim(), bayt: "", aliases: [text], test: mkTest([text]) };
   }
 
@@ -74,10 +88,11 @@
 
   /* strict: true = inside a selected place (or "All"), false = outside, null = the job has no readable location yet */
   function check(job, goals) {
-    if (goals.placesAll) return { ok: true, why: "كل المواقع" };
+    const loc = N([job.location, job.locHint].filter(Boolean).join(" "));
+    if (abroad(loc) || abroadJob(job)) return { ok: false, why: "خارج السعودية" };
+    if (goals.placesAll) return { ok: true, why: "كل مدن السعودية" };
     const sel = selection(goals);
     if (!sel.length) return { ok: true, why: "" };
-    const loc = N([job.location, job.locHint].filter(Boolean).join(" "));
     if ((goals.workModes || []).includes("remote") && /remote|عن بعد|work from home/.test(N(`${job.location || ""} ${job.title || ""}`))) return { ok: true, why: "عن بعد" };
     if (!loc) return { ok: null, why: "موقع الوظيفة غير معروف بعد" };
     const hit = sel.find((p) => (p.kind === "country" ? inCountry(loc, p) : p.test?.test(loc)));
@@ -86,7 +101,7 @@
 
   /* where to search: a country-level query when many places are chosen in one country, otherwise one query per place */
   function specs(goals) {
-    if (goals.placesAll) return countries.map((c) => ({ country: c, place: null, label: "الكل — " + c.ar }));
+    if (goals.placesAll) return [{ country: countries[0], place: null, label: "كل مدن السعودية" }];
     const sel = selection(goals);
     if (!sel.length) return [{ country: countries[0], place: null, label: "السعودية" }];
     const out = [], by = {};
@@ -100,5 +115,5 @@
     return out;
   }
 
-  HA.places = { regions, cities, countries, byId, custom, selection, check, specs, inCountry, inCountryRaw: (loc, c) => inCountry(N(loc), c) };
+  HA.places = { regions, cities, countries, byId, custom, selection, check, specs, inCountry, inCountryRaw: (loc, c) => inCountry(N(loc), c), abroad, abroadJob };
 })(globalThis);

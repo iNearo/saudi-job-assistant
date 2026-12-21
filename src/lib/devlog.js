@@ -54,8 +54,9 @@
   /* the local debug bridge (tools/debug-bridge.mjs, `npm run debug`): the same cleaned events also go to debug/log.jsonl on this computer.
      127.0.0.1 only; no setting and no permission (a plain text POST the bridge answers with CORS). Not running → skipped, and asked again after 20 s. */
   const BRIDGE = "http://127.0.0.1:47321/"; let bridgeDownUntil = 0, bridgeQ = [];
-  function bridge(batch) {
+  async function bridge(batch) {
     if (typeof fetch !== "function") return;
+    if ((await HA.store.get("settings", {}).catch(() => ({})))?.dev?.bridge === false) { bridgeQ = []; return; }
     bridgeQ = bridgeQ.concat(batch).slice(-300);
     if (Date.now() < bridgeDownUntil) return;
     const send = bridgeQ; bridgeQ = [];

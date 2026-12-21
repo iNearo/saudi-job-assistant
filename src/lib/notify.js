@@ -50,10 +50,17 @@
   /* the newest notice behind a desktop notification id (for its click) */
   const byNid = async (nid) => ((await HA.store.get(KEY, [])) || []).find((x) => x.nid === nid) || null;
   const markRead = (ids) => HA.store.patch(KEY, (l) => (l || []).map((x) => (!ids || ids.includes(x.id) ? { ...x, read: true } : x)), []);
+  /* the page a notice is about was opened: its notices are seen (apps, jobs, review…) */
+  const markTarget = (view) => HA.store.patch(KEY, (l) => { l = Array.isArray(l) ? l : []; return l.some((x) => !x.read && String(x.target || "").split("/")[0] === view) ? l.map((x) => (!x.read && String(x.target || "").split("/")[0] === view ? { ...x, read: true } : x)) : l; }, []);
+  /* a notice nobody opened in 3 days is old news: it stays in the list but stops counting on the bell / the icon */
+  const STALE = 3 * 864e5;
+  const expire = (now = Date.now()) => HA.store.patch(KEY, (l) => { l = Array.isArray(l) ? l : []; return l.some((x) => !x.read && now - (x.t || 0) > STALE) ? l.map((x) => (!x.read && now - (x.t || 0) > STALE ? { ...x, read: true } : x)) : l; }, []);
+  /* the number on a badge: nothing at 0, «99+» above 99 */
+  const badge = (n) => (n > 99 ? "99+" : n > 0 ? String(n) : "");
   const clear = () => HA.store.set(KEY, []);
   const unread = async () => ((await HA.store.get(KEY, [])) || []).filter((x) => !x.read);
   /* can this browser show desktop notifications at all? (Chrome tells; others: assume yes) */
   const permission = async () => { try { if (ext.notifications?.getPermissionLevel) return await new Promise((r) => ext.notifications.getPermissionLevel((l) => r(l))); return ext.notifications ? "granted" : "unsupported"; } catch { return "unknown"; } };
 
-  HA.notify = Object.assign(send, { KEY, MAX, TYPES, DEF, cfgOf, typeOf, inQuiet, byNid, markRead, clear, unread, permission, TARGET });
+  HA.notify = Object.assign(send, { KEY, MAX, TYPES, DEF, STALE, cfgOf, typeOf, inQuiet, byNid, markRead, markTarget, expire, badge, clear, unread, permission, TARGET });
 })(globalThis);

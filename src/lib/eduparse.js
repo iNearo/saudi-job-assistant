@@ -29,40 +29,62 @@
 
   /* one document (graduation document / transcript / the CV's education part) → { level, major, uni, grad, gpa } */
   const majorOnly = (m) => (/\bin\s+/i.test(m) ? m.split(/\bin\s+/i).pop() : m).replace(/^(?:the\s+)?(?:degree\s+of\s+)?/i, "");
-  function education(text, doc = false) {
-    const L = eduLines(text), block = L.slice(0, 8).join("\n"), all = T(text);
-    const lv = level(block) || level(all);
-    const major = majorOnly(first(MAJOR_EN, block)) || first(MAJOR_AR, block).replace(/^(?:في|فى)\s+/, "") || (block.match(MAJOR_AR) || [])[2] || "";
-    const uni = (block.match(UNI) || [])[1] || (block.match(UNI) || [])[2] || first(UNI_AR, block) || first(UNI, all) || first(UNI_AR, all);
-    let years = [...block.matchAll(YEAR)].map((m) => +m[1]);
-    if (!years.length && doc) years = [...all.matchAll(YEAR)].map((m) => +m[1]).filter((y) => y <= new Date().getFullYear() + 1);      // a certificate dates the graduation anywhere on it (often «… 1446هـ الموافق 2024»)
-    const gpa = all.match(GPA);
+  // Keep regex extraction in JS; send only candidate facts to WASM.
+  function decide(kind, data, fallback) {
+    const reply = HA.native?.sync?.("profile", { kind, data });
+    return reply?.ok && reply.v === 1 && reply.result != null ? reply.result : fallback(data);
+  }
+  const matches = (pairs, text) => pairs.filter(([, re]) => re.test(text)).map(([id]) => id);
+  const yearsIn = (text) => [...text.matchAll(YEAR)].map((m) => +m[1]);
+  function educationFacts(text, doc) {
+    const block = eduLines(text).slice(0, 8).join("\n"), all = T(text);
+    const levels = matches(LEVELS, block), years = yearsIn(block);
+    const ar = block.match(MAJOR_AR), uni = block.match(UNI), gpa = all.match(GPA);
+    const clean = (s) => (s || "").replace(/\s+/g, " ").trim();
     return {
-      level: lv,
-      major: major.replace(/\s+/g, " ").trim().slice(0, 60),
-      uni: String(uni || "").replace(/\s+/g, " ").trim().slice(0, 80),
-      grad: years.length ? String(Math.max(...years)) : "",
-      gpa: gpa ? `${gpa[1].replace(",", ".")}/${gpa[2].replace(",", ".")}` : "",
+      levels: levels.length ? levels : matches(LEVELS, all),
+      majors: [majorOnly(first(MAJOR_EN, block)), first(MAJOR_AR, block).replace(/^(?:في|فى)\s+/, ""), ar?.[2]].map(clean),
+      schools: [uni?.[1], uni?.[2], first(UNI_AR, block), first(UNI, all), first(UNI_AR, all)].map(clean),
+      years, otherYears: doc && !years.length ? yearsIn(all) : [], cutoff: new Date().getFullYear() + 1,
+      gpa: gpa ? gpa.slice(1, 3) : [],
     };
+  }
+  function resolveEducation(f) {
+    const years = f.years.length ? f.years : f.otherYears.filter(y => y <= f.cutoff);
+    return {
+      level: f.levels[0] || "",
+      major: (f.majors.find(Boolean) || "").slice(0, 60), uni: (f.schools.find(Boolean) || "").slice(0, 80),
+      grad: years.length ? String(Math.max(...years)) : "",
+      gpa: f.gpa.map(x => x.replace(",", ".")).join("/"),
+    };
+  }
+  function education(text, doc = false) {
+    return decide("education", educationFacts(text, doc), resolveEducation);
   }
 
   /* the latest job in a CV: the line dated «… – Present / حتى الآن», read as «Title – Company» or «Title at Company» */
   const PRESENT = /(?:present|current|now|to date|till date|حتى الآن|حتى الان|حاليا|حالياً|الآن)/i;
   const SEP = /\s+(?:[-–—|@]|at|في|لدى|بشركة)\s+/i;
   function currentRole(text) {
-    const L = lines(text);
+    const L = lines(text), candidates = [];
     for (let i = 0; i < L.length; i++) {
       if (!(PRESENT.test(L[i]) && /\b(19|20)\d\d\b|\d{1,2}\/(19|20)\d\d/.test(L[i]))) continue;
       const MON = /\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\b|يناير|فبراير|مارس|أبريل|ابريل|مايو|يونيو|يوليو|أغسطس|اغسطس|سبتمبر|أكتوبر|اكتوبر|نوفمبر|ديسمبر/gi;
       const clean = (s) => s.replace(MON, "").replace(/\(?\b(?:19|20)\d\d\b.*$|\d{1,2}\/(?:19|20)\d\d.*$/, "").replace(/[,،|–—-]\s*$/, "").trim();
       for (const cand of [clean(L[i]), L[i - 1] || "", L[i + 1] || ""].map((x) => x.trim())) {
-        if (!cand || cand.replace(/[^A-Za-z\u0600-\u06FF]/g, "").length < 3 || cand.length > 90 || PRESENT.test(cand) || /^(experience|work experience|الخبرات?|الخبرة العملية)/i.test(cand)) continue;
+        if (!cand || cand.length > 90 || PRESENT.test(cand) || /^(experience|work experience|الخبرات?|الخبرة العملية)/i.test(cand)) continue;
         const parts = cand.split(SEP).map((x) => x.trim()).filter(Boolean);
-        if (parts.length >= 2) return { title: parts[0].slice(0, 60), employer: parts[1].slice(0, 60) };
-        return { title: cand.slice(0, 60), employer: "" };
+        candidates.push({text:cand, parts});
       }
     }
-    return { title: "", employer: "" };
+    return decide('role', candidates, rows => {
+      for (const {text, parts} of rows) {
+        if (text.replace(/[^A-Za-z\u0600-\u06FF]/g, "").length < 3) continue;
+        if (parts.length >= 2) return { title: parts[0].slice(0, 60), employer: parts[1].slice(0, 60) };
+        return { title: text.slice(0, 60), employer: "" };
+      }
+      return { title: "", employer: "" };
+    });
   }
 
   /* languages the CV names, with a level when it says one: "Arabic (Native) | English (Fluent)" */
@@ -78,10 +100,9 @@
     for (const [name, re] of LANGS) {
       const ln = scope.find((l) => re.test(l)); if (!ln) continue;
       const seg = ln.split(/[,،;|•]/).find((x) => re.test(x)) || ln;
-      const lv = (LVL.find(([, r]) => r.test(seg)) || [""])[0];
-      out.push(lv ? `${name} (${lv})` : name);
+      out.push({name, levels:matches(LVL, seg)});
     }
-    return out.join(" | ");
+    return decide('languages', out, rows => rows.map(({name, levels}) => levels[0] ? `${name} (${levels[0]})` : name).join(" | "));
   }
 
   /* CV + graduation document → suggestions for the profile (only the empty / different ones are offered) */

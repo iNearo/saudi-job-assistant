@@ -59,11 +59,11 @@
     { id: "linkedin", ar: "LinkedIn", kind: "site", countries: ALLC, url: "https://www.linkedin.com/jobs/", note: "يحتاج حسابك مسجّل دخول في المتصفح" },
     { id: "bayt", ar: "Bayt", kind: "site", countries: ALLC, url: "https://www.bayt.com/", note: "bayt.com" },
     { id: "jadarat", ar: "جدارات", kind: "site", countries: ["sa"], url: "https://jadarat.sa/", note: "المنصة الوطنية للتوظيف (تسجيل الدخول عبر نفاذ) — السعودية فقط" },
-    { id: "gulftalent", ar: "GulfTalent", kind: "site", countries: ALLC, url: "https://www.gulftalent.com/", note: "gulftalent.com — دول الخليج" },
-    { id: "naukrigulf", ar: "Naukrigulf", kind: "site", countries: ALLC, url: "https://www.naukrigulf.com/", note: "naukrigulf.com — دول الخليج" },
+    { id: "gulftalent", ar: "GulfTalent", kind: "site", countries: ALLC, url: "https://www.gulftalent.com/", note: "gulftalent.com — وظائف السعودية" },
+    { id: "naukrigulf", ar: "Naukrigulf", kind: "site", countries: ALLC, url: "https://www.naukrigulf.com/", note: "naukrigulf.com — وظائف السعودية" },
     { id: "indeed", ar: "Indeed", kind: "site", countries: ALLC, url: "https://www.indeed.com/", note: "قد يطلب اختبار تحقق بشري — تكمله أنت" },
-    { id: "awamir", ar: "أوامر توظيف", kind: "listing", countries: ["sa"], url: "https://www.awamirtawzif.com/", note: "موقع إعلانات: نفرز إعلاناته ونقدّم عبر الرابط الرسمي لكل إعلان" },
-    { id: "ejob3", ar: "كل الوظائف", kind: "listing", countries: ["sa"], url: "https://www.ejob3.com/", note: "موقع إعلانات: نفرز إعلاناته ونقدّم عبر الرابط الرسمي لكل إعلان" },
+    { id: "awamir", ar: "أوامر توظيف", kind: "listing", countries: ["sa"], url: "https://www.awamirtawzif.com/", note: "بحث فقط — افتح الإعلان وقدّم بنفسك من الرابط الرسمي" },
+    { id: "ejob3", ar: "كل الوظائف", kind: "listing", countries: ["sa"], url: "https://www.ejob3.com/", note: "بحث فقط — افتح الإعلان وقدّم بنفسك من الرابط الرسمي" },
   ];
   HA.PNAME = Object.fromEntries(HA.PLATFORMS.map((p) => [p.id, p.ar]));
 
@@ -236,47 +236,65 @@
     return { ok: false, why: "المسمى ما يطابق أنواع الوظائف اللي اخترتها" };
   };
 
+  // Same ranking policy as rust-core/src/score.rs when WASM isn't ready.
+  function rankJS({ overlap, tracks, goalOk, all, hasTitles, locOk, skills, remote, excluded }, lv) {
+    let title = Number(overlap);
+    if (goalOk === true && !all) title = 1;
+    else if (all || goalOk === null || !hasTitles) title = 0.5;
+    let level = 0, trackId = tracks[0];
+    for (const t of tracks) { const f = HA.trackFit(t, lv); if (f > level) { level = f; trackId = t; } }
+    skills = Number(skills);
+    const location = remote || locOk === true ? 1 : locOk === null ? 0.5 : 0.1;
+    let score = 10 * (0.4 * title + 0.3 * level + 0.2 * skills + 0.1 * location);
+    if (title < 0.2) score = Math.min(score, 4);
+    if (level === 0) score = Math.min(score, 3);
+    if (excluded) score = Math.min(score, 1);
+    if (goalOk === false || locOk === false) score = Math.min(score, 3);
+    score = Math.max(1, Math.min(10, Math.round(score)));
+    return { score, trackId, parts: { title, level, skills, location }, verdict: score >= 7 ? "good" : score >= 5 ? "maybe" : "weak" };
+  }
+
   HA.scoreJob = (job, goals, cv) => {
     const lv = HA.inferLevel(job);
     const gc = HA.goalCheck(job, goals), lc = HA.places.check(job, goals);
     const cands = [job.title, ...(job.titles || [])].filter(Boolean).map((c) => new Set(titleTokens(c)));
-    let title = 0, best = gc.best || null;
+    let overlap = 0, best = gc.best || null;
     for (const w of wantedTitles(goals)) {
       const wt = [...new Set([...titleTokens(w.ar || ""), ...titleTokens(w.en || "")])];
       if (!wt.length) continue;
-      for (const jt of cands) { const s = wt.filter((x) => jt.has(x)).length / Math.min(wt.length, 3); if (s > title) { title = Math.min(1, s); best = best || w; } }
+      for (const jt of cands) { const s = wt.filter((x) => jt.has(x)).length / Math.min(wt.length, 3); if (s > overlap) { overlap = Math.min(1, s); best = best || w; } }
     }
-    if (gc.ok === true && !gc.all) title = 1;                      // passed the strict match: every word of the wanted title is in the job title
-    else if (gc.all || gc.ok === null || !wantedTitles(goals).length) title = 0.5;
-    const tracks = (goals.tracks || []).length ? goals.tracks : ["entry"];
-    let level = 0, trackId = tracks[0];
-    for (const t of tracks) { const f = HA.trackFit(t, lv); if (f > level) { level = f; trackId = t; } }
     // skills overlap (job text keywords present in the CV)
     let skills = 0.5;
     const text = `${job.title || ""} ${job.description || job.snippet || ""}`;
-    if (cv?.tokenSet && text.length > 120) {
+    /* the Rust skills engine (lib/tawzeef.wasm, batched by the caller): named skills in Arabic + English, generic ad words ignored.
+       Without it (old browser, engine not loaded) the word overlap below — same as before. */
+    const sk = typeof cv?.skillFor === "function" ? cv.skillFor(job) : null;
+    if (sk && typeof sk.score === "number") skills = Math.max(0, Math.min(1, sk.score));
+    else if (cv?.tokenSet && text.length > 120) {
       const freq = {};
       HA.tokens(text).filter((w) => w.length > 3 && !GENERIC.has(w)).forEach((w) => (freq[w] = (freq[w] || 0) + 1));
       const keys = Object.keys(freq).sort((a, b) => freq[b] - freq[a]).slice(0, 25);
       if (keys.length >= 5) skills = keys.filter((k) => cv.tokenSet.has(k)).length / keys.length;
     }
-    // location (strict check below; this part only ranks)
+    // Only ranking features cross the bridge, not CV or job text.
     const loc = HA.norm(`${job.location || ""} ${job.title || ""}`);
-    let location = lc.ok === true ? 1 : lc.ok === null ? 0.5 : 0.1;
-    if ((goals.workModes || []).includes("remote") && /remote|عن بعد|work from home/.test(loc + " " + HA.norm(text))) location = 1;
-    // exclusions
+    const remote = (goals.workModes || []).includes("remote") && /remote|عن بعد|work from home/.test(loc + " " + HA.norm(text));
     const excluded = (goals.exclude || []).find((x) => x && HA.norm(text).includes(HA.norm(x)));
-    let score = 10 * (0.4 * title + 0.3 * level + 0.2 * skills + 0.1 * location);
-    if (title < 0.2) score = Math.min(score, 4);
-    if (level === 0) score = Math.min(score, 3);
-    if (excluded) score = Math.min(score, 1);
-    if (gc.ok === false || lc.ok === false) score = Math.min(score, 3);
-    score = Math.max(1, Math.min(10, Math.round(score)));
+    const args = {
+      tracks: goals.tracks?.length ? goals.tracks : ["entry"], level: lv.level, min: lv.min,
+      goalOk: gc.ok, all: !!gc.all, hasTitles: !!goals.titles?.length, locOk: lc.ok, remote, excluded: !!excluded,
+      overlap: String(overlap), skills: String(skills), // exact round-trip through serde_json
+    };
+    const { score, trackId, parts, verdict } = HA.native?.sync?.("score", args) ?? rankJS(args, lv);
+    const { title, level } = parts;
     const why = [];
     if (best && title >= 0.5) why.push(`يطابق «${best.ar || best.en}»`);
+    if (sk?.have?.length) why.push(`مهاراتك: ${sk.have.slice(0, 3).join("، ")}`);
+    if (sk?.miss?.length) why.push(`ينقصك: ${sk.miss.slice(0, 2).join("، ")}`);
     if (lv.reasons.length) why.push(lv.reasons[0]);
     if (level >= 0.8) why.push("يناسب مسارك"); else if (level === 0) why.push("مستوى الخبرة لا يناسب مسارك");
     if (excluded) why.push(`يحتوي «${excluded}»`);
-    return { score, level: lv.level, years: lv.min, trackId, goalOk: gc.ok, locOk: lc.ok, gateWhy: [gc.ok === false ? gc.why : "", lc.ok === false ? lc.why : ""].filter(Boolean).join(" • "), parts: { title, level, skills, location }, why, verdict: score >= 7 ? "good" : score >= 5 ? "maybe" : "weak" };
+    return { score, have: sk?.have || [], missing: sk?.miss || [], level: lv.level, years: lv.min, trackId, goalOk: gc.ok, locOk: lc.ok, gateWhy: [gc.ok === false ? gc.why : "", lc.ok === false ? lc.why : ""].filter(Boolean).join(" • "), parts, why, verdict };
   };
 })(globalThis);

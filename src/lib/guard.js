@@ -91,7 +91,7 @@
   }
 
   /* ---- «applications closed» — a closing-date label is an OPEN job with a deadline ---- */
-  const CLOSED = /التقديم\s*(?:غير\s*(?:متاح|متوفر)|مغلق|متوقف)|(?:تم\s*)?(?:إغلاق|اغلاق|انتهاء)\s*(?:باب\s*)?التقديم|انتهى\s*(?:باب\s*)?التقديم|انتهت\s*مدة\s*التقديم|الوظيفة\s*مغلقة|لم\s*تعد\s*تقبل|no longer accepting(?: applications)?|applications? (?:are |is )?(?:now )?closed|job (?:is )?closed|position (?:has been )?filled|this (?:job|position|posting|vacancy) (?:has )?(?:expired|been filled|is no longer available)|(?:job|posting|vacancy) (?:has )?expired/gi;
+  const CLOSED = /التقديم\s*(?:غير\s*(?:متاح|متوفر)|مغلق|متوقف)|(?:تم\s*)?(?:إغلاق|اغلاق|انتهاء)\s*(?:باب\s*)?التقديم|انتهى\s*(?:باب\s*)?التقديم|انتهت\s*مدة\s*التقديم|الوظيفة\s*مغلقة|لم\s*تعد\s*تقبل|لم يعد يتم قبول طلبات|لا يتم قبول طلبات (?:التقديم|التوظيف)|لم تعد هذه الوظيفة تقبل طلبات|\bnot (?:currently )?accepting (?:new )?applications\b|applications are no longer being accepted|no longer accepting(?: applications)?|applications? (?:are |is )?(?:now )?closed|job (?:is )?closed|position (?:has been )?filled|this (?:job|position|posting|vacancy) (?:has )?(?:expired|been filled|is no longer available)|(?:job|posting|vacancy) (?:has )?expired/gi;
   const DATE_LABEL_BEFORE = /(?:تاريخ|موعد|آخر|اخر|حتى|لغاية|يوم|deadline|date|until|by)\s*(?:ل|ال)?\s*$/i;
   const DATE_AFTER = /^\s*(?:[:：\-–]|(?:on|في|بتاريخ|يوم)\s*[\d٠-٩]|[\d٠-٩])/i;
   function applyClosed(s) {
@@ -117,6 +117,15 @@
      (another job id / link, or posted after that application) may be applied to again. prev: [{ at, jobId, url }], job: { id, url, postedAt } */
   function roleBlocked(prev, job, days = 180) {
     const cool = Math.max(0, Number(days) || 0) * 864e5, now = Date.now();
+    // Independent veto. Keep the original browser checks even when Rust responds.
+    if (prev.length && prev.length <= 4096 && HA.native?.sync) {
+      const posted = Number(job?.postedAt);
+      const entries = prev.map(p => ({
+        at: Number(p?.at || 0), posted: job?.postedAt && Number.isFinite(posted) ? posted : null,
+        same: !!((p?.jobId && p.jobId === job?.id) || (p?.url && job?.url && String(p.url).split(/[?#]/)[0] === String(job.url).split(/[?#]/)[0]))
+      }));
+      if (HA.native.sync('rules', {now, cool, entries})?.blocked === true) return true;
+    }
     return prev.some((p) => {
       if (!p?.at || now - p.at < cool) return true;                                   // still inside the cooldown: blocked on every site
       const sameId = (p.jobId && p.jobId === job.id) || (p.url && job.url && p.url.split(/[?#]/)[0] === String(job.url).split(/[?#]/)[0]);
@@ -126,4 +135,9 @@
   }
   HA.guard = { text, isSuspicious, isAiTrap, hiddenTexts, strip, pageText, roleKey, roleBlocked };
   HA.applyClosed = applyClosed;
+  HA.currentPostingClosed = () => {
+    const scope = document.querySelector('.jobs-unified-top-card,.job-details-jobs-unified-top-card__container--two-pane') || document.querySelector('main') || document.body;
+    const top = (scope?.innerText || '').split(/\n(?:Similar jobs|More jobs|Recommended jobs|وظائف مشابهة|وظائف مقترحة)\s*\n/i)[0];
+    return applyClosed(top.slice(0,4000).replace(/\s+/g,' '));
+  };
 })(globalThis);

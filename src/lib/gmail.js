@@ -1,6 +1,7 @@
 /* Gmail without any setup: the person's own signed-in Gmail in this browser, read through Gmail's built-in feed
    (mail.google.com/mail/feed/atom — new unread inbox mail: sender, subject, the first lines). No Google Cloud, no Client ID, no token kept.
-   Used for ONE thing only: the verification code (or activation link) a company careers site e-mails during a sign-up
+   Verification is separate from opt-in read-only job signals (only aggregate counts and timestamps persisted).
+   Verification reads the code (or activation link) a company careers site e-mails during a sign-up
    («رموز التحقق من Gmail», off by default). Nothing is sent, nothing is stored, the code never goes to the log. */
 (function (g) {
   const HA = g.HA;
@@ -48,7 +49,24 @@
     return all.at(-1) || "";
   }
 
+  function signals(entries) {
+    const result = [];
+    for (const e of entries) {
+      const subject = e.title || "";
+      if (V_PRIVATE.test(subject) || /otp|password|passcode|verification|رمز|كود|تحقق|تفعيل|كلمة المرور/i.test(subject)) continue;
+      const kind = /interview|مقابلة|مقابله/i.test(subject) ? "interview" : /application (?:status|update|for)|your application|طلب التوظيف|طلب التقديم|بخصوص طلبك/i.test(subject) ? "reply" : null;
+      if (kind) result.push({kind, at:e.at});
+    }
+    return result;
+  }
   HA.gmail = {
+    signals,
+    digest(settings, hits, since) {
+      if (settings.mailWatch !== true) return null;
+      return {latest:hits.reduce((n,x)=>Math.max(n,x.at),since), replies:hits.filter(x=>x.kind==='reply').length,
+        interviews:hits.filter(x=>x.kind==='interview').length, newCount:hits.filter(x=>x.at>since).length};
+    },
+    async jobSignals() { const f = await feed(); if (!f) throw new Error("سجّل دخولك في Gmail أول"); return signals(f.entries); },
     verifyIn,
     /* the newest matching e-mail since `since` (ms) → { code } / { link } (+ from: the sender domain) / null */
     async findVerify({ keys, since }) {
