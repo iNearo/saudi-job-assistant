@@ -6,7 +6,7 @@
   "type": "module",
   "description": "Browser extension (Chrome/Edge/Firefox) that helps job seekers in Saudi Arabia find matching jobs, check their CV (ATS) and apply.",
   "scripts": {
-    "test": "node tests/run.mjs",
+    "test": "node tests/run.mjs && node tests/ai-providers.mjs && node tests/port-edu.cjs && node tests/port-score.cjs && node tests/port-tailor.cjs",
     "build": "node build.mjs",
     "build:release": "node build.mjs",
     "debug": "node tools/debug-bridge.mjs"

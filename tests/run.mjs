@@ -158,6 +158,33 @@ t('worker and Firefox load the same', () => assert.deepEqual([...sw.matchAll(/"\
   t('cv role + languages', () => { const s = E.suggest({ cvText: CVX }); assert.equal(s.curTitle, 'Accountant'); assert.equal(s.curEmployer, 'Almarai Company'); assert.equal(s.languages, 'Arabic (Native) | English (Fluent)'); });
   t('nothing invented', () => { const s = E.suggest({ cvText: 'Ahmed\nahmed@example.com' }); assert.equal(s.eduUni, ''); assert.equal(s.curTitle, ''); assert.equal(s.languages, ''); });
   const F = (q, p = {}, el = { type: 'text', placeholder: '' }) => HA.autofill.moreFacts(HA.norm(q), el, { cvText: CVX }, p);
+  /* one phone rule: a separate country-code box → local number only; one box → what it asks for, else E.164 */
+  t('phone: separate country-code box → local subscriber number only', () => {
+    const fp = (v, c) => HA.autofill.formatPhone(v, c), split = { split: true };
+    for (const v of ['+966551234567', '00966551234567', '966551234567', '0551234567', '551234567', '+966 55 123 4567', '+966 (0) 55-123-4567']) assert.equal(fp(v, split), '551234567', v);
+    assert.equal(fp('+971501234567', split), '501234567');
+    assert.equal(fp('+20 100 123 4567', split), '1001234567');
+  });
+  t('phone: one box → E.164, or the format its placeholder / pattern / maxlength asks for', () => {
+    const fp = (v, c = {}) => HA.autofill.formatPhone(v, c);
+    for (const v of ['0551234567', '+966551234567', '00966551234567', '966551234567']) assert.equal(fp(v), '+966551234567', v);
+    assert.equal(fp('0551234567', { placeholder: '05xxxxxxxx' }), '0551234567');
+    assert.equal(fp('+966551234567', { placeholder: '05X XXX XXXX' }), '0551234567');
+    assert.equal(fp('0551234567', { placeholder: '+966 5x xxx xxxx' }), '+966551234567');
+    assert.equal(fp('0551234567', { placeholder: '966501234567' }), '966551234567');
+    assert.equal(fp('0551234567', { placeholder: '5xxxxxxxx' }), '551234567');
+    assert.equal(fp('+966551234567', { maxLength: 10 }), '0551234567');
+    assert.equal(fp('+966551234567', { maxLength: 9 }), '551234567');
+    assert.equal(fp('+966551234567', { maxLength: 12 }), '966551234567');
+    assert.equal(fp('+966551234567', { pattern: '^05[0-9]{8}$' }), '0551234567');
+    assert.equal(fp('0551234567', { pattern: '^\\+[0-9]{8,15}$' }), '+966551234567');
+    assert.equal(fp('0551234567', { maxLength: 20 }), '+966551234567', 'a roomy box: E.164');
+  });
+  t('phone: what is not a phone is left as written', () => {
+    assert.equal(HA.autofill.parsePhone('12345'), null);
+    assert.equal(HA.autofill.formatPhone('12345', { split: true }), '12345');
+    assert.equal(HA.autofill.formatPhone('', { split: true }), '');
+  });
   t('answers: languages', () => { assert.equal(F('Do you speak English?'), 'Yes|نعم'); assert.equal(F('Do you speak French?'), 'No|لا'); assert.match(F('English proficiency level'), /^Fluent/); assert.equal(F('هل تجيد اللغة الإنجليزية؟'), 'Yes|نعم'); });
   t('answers: university, gpa, year', () => { assert.equal(F('University'), 'King Abdulaziz University'); assert.equal(F('GPA'), '4.3/5'); assert.equal(F('GPA', {}, { type: 'number' }), '4.3'); assert.equal(F('Graduation year'), '2020'); });
   t('answers: role only from the profile, never a desired «Job title»', () => { assert.equal(F('Current employer'), null); assert.equal(F('Current employer', { curEmployer: 'Almarai' }), 'Almarai'); assert.equal(F('Job title', { curTitle: 'Accountant' }), null); });
@@ -169,7 +196,12 @@ t('worker and Firefox load the same', () => assert.deepEqual([...sw.matchAll(/"\
     for (const h of ['www.linkedin.com', 'jadarat.sa', 'www.bayt.com', 'iam.gov.sa', 'www.absher.sa', 'www.alrajhibank.com.sa', 'accounts.google.com']) assert.ok(!HA.vault.allowed(h), h);
     for (const h of ['dxctechnology.wd1.myworkdayjobs.com', 'jobs.smartrecruiters.com', 'ehif.fa.em2.oraclecloud.com']) assert.ok(HA.vault.allowed(h), h);
     const p = HA.vault.gen(); assert.ok(p.length >= 18 && /[a-z]/.test(p) && /[A-Z]/.test(p) && /\d/.test(p) && /[^\w]/.test(p));
-    assert.match(bgAgentSrc, /okSite = \(!run\.jobId \|\| run\.trust\?\.\[snap\.host\]\?\.signup\) && HA\.vault\?\.allowed\(snap\.host\)/, 'only a trusted company site');
+    assert.match(bgAgentSrc, /okSite = snap\.url\.startsWith.*trust\?\.level==='trusted' && trust\.signup && HA\.vault\?\.allowed\(snap\.host\)/, 'only a trusted company site');
+    // simulation = a normal run for the ACCOUNT (sign up / sign in), but the application's final button is still never pressed
+    assert.match(bgAgentSrc, /const accountStep = \(meta\.act === 'account' \|\| meta\.act === 'login'\) && \(f\.register \|\| f\.password\);\s+if \(!navigation && !accountStep && !\(await HA\.native\.allowFinal\(run\.dry\)\)\)/);
+    assert.match(bgAgentSrc, /if \(run\.dry \|\| \(await HA\.devlog\?\.testOn\?\.\(\)\)\) \{\s+await done\("dry-run: paused before the final submit"\)/);
+    assert.match(bgAgentSrc, /meta\.consent && \(meta\.consentRisky \|\| \(\(run\.dry \|\| await HA\.devlog\?\.testOn\?\.\(\)\) && !f\.register\)\)/, 'in a simulation only the sign-up form\'s ordinary terms box');
+    assert.doesNotMatch(bgAgentSrc, /المحاكاة ما تنشئ حساب/);
   });
 }
 // click targeting: a Next that really submits pauses a stop-before-submit run; sign-in controls are never a form step; every press / miss is logged
@@ -272,6 +304,14 @@ t('worker and Firefox load the same', () => assert.deepEqual([...sw.matchAll(/"\
   const ap = await readFile(new URL('lib/apply.js', src), 'utf8'), mj = await readFile(new URL('background/main.js', src), 'utf8');
   t('apply: the page listens for apply:kick and re-asks when it found no task', () => { assert.match(ap, /m\?\.type === "apply:kick"\) boot\(\)/); assert.match(ap, /if \(!r\?\.ok \|\| !r\.task\) \{ g\.__haApplyBoot = false; return; \}/); });
   t('the engine kicks the job page after writing its task', async () => assert.match(await readFile(new URL('background/engine.js', src), 'utf8'), /await ext\.tabs\.sendMessage\(tab\.id, \{ type: "apply:kick" \}\)/));
+  t('LinkedIn external Apply: the new tab is awaited and opened BEFORE the agent starts; on by default', async () => {
+    const e = await readFile(new URL('background/engine.js', src), 'utf8'), m = await readFile(new URL('background/main.js', src), 'utf8');
+    const wait = e.indexOf('if (res.reason === "external" && !res.url) for (let w = 0; w < 20 && !popped.has(tab.id); w++)'), go = e.indexOf('await go(tab.id, res.url, show); }', wait), ag = e.indexOf('const ag = await agent(job, tab, s, hint, slot)', wait);
+    assert.ok(wait > 0 && go > wait && ag > go, 'wait → go → agent');
+    assert.match(e, /opener = \(await ext\.tabs\.get\(t\.id\)\.catch\(\(\) => null\)\)\?\.openerTabId/);
+    assert.match(e, /\/safety\\\/go\|\\\/redir\\\/\//);
+    assert.match(m, /liExternal: \(\(await HA\.store\.get\("settings", \{\}\)\)\.apply \|\| \{\}\)\.liExternal !== false/);
+  });
 }
 // ideas from open-source apply bots (GodsScion / naumov, MIT): new LinkedIn layout, AI error retry, daily limit, answer bank
 {
@@ -413,7 +453,7 @@ t('worker and Firefox load the same', () => assert.deepEqual([...sw.matchAll(/"\
 {
   const mn = await readFile(new URL('background/main.js', src), 'utf8'), ap = await readFile(new URL('lib/apply.js', src), 'utf8');
   t('trusted click cannot hang', () => {
-    assert.match(mn, /if \(!tb\?\.active \|\| wn\?\.state === "minimized"\) return \{ ok: false/);
+    assert.match(mn, /if \(!held && \(!tb\?\.active \|\| wn\?\.state === "minimized"\)\) return \{ ok: false/);          // a hidden tab is skipped unless the live view holds its debugger (the page draws then)
     assert.match(mn, /await ev\("mouseReleased"\); \}\)\(\), 5000, "النقرة الحقيقية"\)/);
     assert.match(ap, /type: "apply:trustedClick"[^\n]*HA\.sleep\(8000\)/);
   });
@@ -421,7 +461,7 @@ t('worker and Firefox load the same', () => assert.deepEqual([...sw.matchAll(/"\
 // Jadarat draws slowly: its in-tab sign-in check waits longer before saying «could not tell»
 {
   const mn = await readFile(new URL('background/main.js', src), 'utf8');
-  t('jadarat probe waits longer', () => assert.match(mn, /probeTab\(tid, pl === "jadarat" \? 16 : 8\)/));
+  t('jadarat probe waits longer', () => assert.match(mn, /probeTab\(tid, pl === "jadarat" \? 36 : 8\)/));
 }
 // Bayt: the «leave Bayt» page follows «Skip CV download and apply» (never downloads), and the BaytGPT search box is never the form or its submit
 {
@@ -458,10 +498,10 @@ t('worker and Firefox load the same', () => assert.deepEqual([...sw.matchAll(/"\
     assert.match(ca, /const CONSENT_RISKY = \/fee\|pay\|payment/); assert.ok(ca.includes('!harmlessConsent(el, n)) return fail('));
     assert.ok(ca.includes('(vis(el) || shownBox(el))'), 'a hidden checkbox drawn by its label is seen'); assert.ok(ca.includes('host?.innerText'), 'a web-component button takes its host text'); assert.match(ca, /\/\^file\$\/i\.test\(el\.type\)/); for (const w of ['subscri', 'newsletter', 'marketing', 'third[- ]part', 'رسوم', 'اشتراك', 'تسويق']) assert.ok(ca.includes(w), w);
   });
-  t('autofill: «Phone Extension» stays empty and a typed country-code box gets +966, never the number', async () => { const a = await readFile(new URL('lib/autofill.js', src), 'utf8'); const ix = a.indexOf('extension|'), ip = a.indexOf('return nationalPhone(p.phone, el);'); assert.ok(ix > 0 && ix < ip); assert.match('phone extension', /extension|\bext\b/); });
+  t('autofill: «Phone Extension» stays empty and a typed country-code box gets +966, never the number', async () => { const a = await readFile(new URL('lib/autofill.js', src), 'utf8'); const ix = a.indexOf('extension|', a.indexOf('function answerFor')), ip = a.indexOf('return phoneFor(p.phone, el);'); assert.ok(ix > 0 && ix < ip); assert.match('phone extension', /extension|\bext\b/); });
   t('the city comes from the CV header when «ملفي» has none; the national address fills its own boxes', async () => { const tr = await readFile(new URL('lib/tracks.js', src), 'utf8'); globalThis.HA ||= {}; HA.norm ||= (x) => String(x).toLowerCase(); new Function(tr)(); assert.equal(HA.cityFromCv('Sample Person\nJeddah, Saudi Arabia'), 'Jeddah'); assert.equal(HA.cityFromCv(''), ''); const af = await readFile(new URL('lib/autofill.js', src), 'utf8'); for (const k of ['addrPostal', 'addrBuilding', 'addrDistrict', 'addrStreet', 'addrExtra']) assert.ok(af.includes('p.' + k), k); const m = await readFile(new URL('background/main.js', src), 'utf8'); assert.match(m, /city: HA\.cityFromCv/); });
   t('one application per company + job title across every site', async () => { const g = await readFile(new URL('lib/guard.js', src), 'utf8'); globalThis.HA ||= {}; new Function(g)(); const k = HA.guard.roleKey; assert.equal(k('Al-Futtaim', 'Operations Manager | Rental & Leasing (182484)'), k('AL FUTTAIM Co.', 'operations manager - rental & leasing')); assert.notEqual(k('Al-Futtaim', 'Operations Manager'), k('Al-Futtaim', 'Sales Manager')); assert.notEqual(k('Al-Futtaim', 'Operations Manager'), k('Xebia', 'Operations Manager')); assert.equal(k('X', ''), ''); const B = HA.guard.roleBlocked, d = 864e5, now = Date.now(); assert.ok(B([{ at: now - 10 * d, jobId: 'a' }], { id: 'b' }, 180), 'inside the cooldown: blocked on any posting'); assert.ok(!B([{ at: now - 200 * d, jobId: 'a', url: 'https://x/1' }], { id: 'b', url: 'https://x/2' }, 180), 'after it: a new posting is allowed'); assert.ok(B([{ at: now - 200 * d, jobId: 'a' }], { id: 'a' }, 180), 'the same old posting: never twice'); assert.match(await readFile(new URL('app/app.js', src), 'utf8'), /roleCooldownDays/); const e = await readFile(new URL('background/engine.js', src), 'utf8'); assert.ok(e.includes('تم التقديم مسبقاً على نفس المسمى في هذه الشركة')); const m = await readFile(new URL('background/main.js', src), 'utf8'); assert.match(m, /appliedRoles/); });
-  t('side by side: up to 4 site workers, one agent run per tab, a 2x2 monitor, no per-site cap in a normal run', async () => { const e = await readFile(new URL('background/engine.js', src), 'utf8'), a = await readFile(new URL('background/agent.js', src), 'utf8'), app = await readFile(new URL('app/app.js', src), 'utf8'); assert.match(e, /Promise\.allSettled\(s\.slots\.map/); assert.match(e, /Math\.min\(4, Number\(slots \?\? settings\.apply\?\.slots \?\? 4\)/); assert.match(a, /const KEY = "agentRuns"/); assert.ok(!/HA\.store\.get\("agentRun"/.test(e)); assert.match(e, /"engine:skip"/); assert.match(app, /if \(lim && out\.length >= lim\) break;/); assert.ok(!/per\[j\.source\] \|\| 0\) >= 3/.test(app)); await readFile(new URL('app/monitor.html', src), 'utf8'); });
+  t('side by side: one worker per site with optional cap, one agent run per tab, a 2x2 monitor, no per-site cap in a normal run', async () => { const e = await readFile(new URL('background/engine.js', src), 'utf8'), a = await readFile(new URL('background/agent.js', src), 'utf8'), app = await readFile(new URL('app/app.js', src), 'utf8'); assert.match(e, /Promise\.allSettled\(s\.slots\.map/); assert.match(e, /HA\.native\.workers\(sites\.length/); assert.match(a, /const KEY = "agentRuns"/); assert.ok(!/HA\.store\.get\("agentRun"/.test(e)); assert.match(e, /"engine:skip"/); assert.match(app, /if \(lim && out\.length >= lim\) break;/); assert.ok(!/per\[j\.source\] \|\| 0\) >= 3/.test(app)); await readFile(new URL('app/monitor.html', src), 'utf8'); });
   t('gmail: a conversation with several codes → its LAST code, not the feed summary (Oracle sends every code into one thread)', async () => { const g = await readFile(new URL('lib/gmail.js', src), 'utf8'); assert.match(g, /async function lastCode\(entry\)/); assert.match(g, /all\.at\(-1\)/); assert.match(g, /code: last \|\| r\.code/); });
   t('monitor: same tab on start, work tabs folded in one group, the person taken to a waiting site and back', async () => { const e = await readFile(new URL('background/engine.js', src), 'utf8'), man = JSON.parse(await readFile(new URL('manifest.json', src), 'utf8')), h = await readFile(new URL('app/monitor.html', src), 'utf8'); assert.ok(man.permissions.includes('tabGroups')); assert.match(e, /title: "مساعد التوظيف", color: "green", collapsed: true/); assert.match(e, /"engine:start": async \(m, sender\) => start\(\{ \.\.\.m, fromTab: sender\?\.tab\?\.id \}\)/); assert.match(e, /async function nextOrMonitor/); assert.match(e, /if \(!ext\.tabs\.group \|\| !ext\.tabGroups\) return;/); assert.match(h, /\.grid4\.n3 > \.pane:last-child \{ grid-column: 1 \/ -1; \}/); });
   t('a job only for another country\'s citizens is skipped before it is opened', async () => { const e = await readFile(new URL('background/engine.js', src), 'utf8'); const R = new RegExp(e.match(/const OTHER_NATION = \/(.+)\/i;/)[1], 'i'); for (const x of ['Bedayati Trainee - UAE Nationals Only', 'Junior Electrical Engineer (Emirati National)']) assert.ok(R.test(x), x); for (const x of ['Night Manager', 'Saudi Nationals only', 'مشرف إدارة مرافق']) assert.ok(!R.test(x), x); });
@@ -485,10 +525,13 @@ t('worker and Firefox load the same', () => assert.deepEqual([...sw.matchAll(/"\
     assert.match(ap, /HA\.sleep\(8000\)\.then\(\(\) => \{ trustedDead = true;/);
   });
 }
-// Jadarat: a fully drawn page with no sign-in button counts as signed in (the member links sit in a closed menu)
+// Jadarat: a public page without a sign-in button is inconclusive until we see a member marker.
 {
   const sj = await readFile(new URL('lib/sites.js', src), 'utf8');
-  t('jadarat signed-in without visible member links', () => assert.match(sj, /\/تفاصيل الوظيفة\|الوصف الوظيفي\|الإعلانات الوظيفية\|عن جدارات\/\.test\(body\)/));
+  t('jadarat public pages do not imply membership', () => assert.match(sj, /ready: guest \|\| member, loggedIn: member/));
+  const engineSafe = await readFile(new URL('background/engine.js',src),'utf8');
+  t('do not replay an unconfirmed submission', () => assert.doesNotMatch(engineSafe, /const again = await script/));
+  t('search-only sources excluded from explicit queues', () => assert.match(engineSafe, /jobs\[id\] && HOST_RE\[jobs\[id\]\.source\]/));
 }
 // a fill that never ends hands the job back after 90 s and logs the field it was on (its name, never its value)
 {
@@ -535,4 +578,398 @@ t('worker and Firefox load the same', () => assert.deepEqual([...sw.matchAll(/"\
     assert.match(mn, /if \(s\.ready && !s\.wall && \(s\.loggedIn \|\| !allowTab\)\) return s;/);
   });
 }
+// places: Saudi Arabia only — no other country is searched, and a job located abroad is always outside, even with «كل مدن السعودية»
+{
+  const all = { placesAll: true, places: [], customPlaces: [], workModes: [] };
+  t('saudi only: «all» searches Saudi Arabia alone', () => { const sp = HA.places.specs(all); assert.equal(sp.length, 1); assert.equal(sp[0].country.id, 'sa'); assert.deepEqual(HA.places.countries.map((c) => c.id), ['sa']); });
+  t('saudi only: a job in Dubai / Doha is outside', () => {
+    assert.equal(HA.places.check({ location: 'Dubai, United Arab Emirates' }, all).ok, false);
+    assert.equal(HA.places.check({ location: 'الدوحة، قطر' }, all).ok, false);
+    assert.equal(HA.places.check({ location: 'Riyadh, Saudi Arabia' }, all).ok, true);
+    assert.equal(HA.places.check({ location: 'Riyadh, Saudi Arabia · Dubai' }, all).ok, true);
+    assert.equal(HA.places.check({ location: '' }, all).ok, true);
+    assert.equal(HA.places.check({ location: 'Dubai' }, { ...all, placesAll: false, places: ['riyadh'] }).ok, false);
+  });
+  t('saudi only: an old foreign place in the goals is dropped', () => {
+    const g = { placesAll: false, places: ['ae', 'riyadh'], customPlaces: ['الدوحة', 'الخبر'], workModes: [] };
+    assert.deepEqual(HA.places.selection(g).map((p) => p.ar), ['الرياض', 'الخبر']);
+    assert.ok(HA.places.specs(g).every((s) => !s.country || s.country.id === 'sa'));
+    assert.ok(HA.buildPlan({ ...g, tracks: ['entry'], titles: [{ ar: 'محاسب', en: 'accountant' }], platforms: ['bayt', 'linkedin'] }).every((st) => !/\/(uae|qatar|kuwait|bahrain|oman)\//.test(st.url) && !/United%20Arab|Qatar/.test(st.url)));
+  });
+  t('saudi only: plan never picks a job located abroad', () => assert.equal(HA.plan.fits({ goalOk: true, locOk: true, location: 'Abu Dhabi' }), false));
+  t('saudi only: a Bayt /uae/ address with no location is outside', () => {
+    assert.equal(HA.places.abroadJob({ url: 'https://www.bayt.com/en/uae/jobs/junior-electrical-engineer-75609199/', location: '' }), true);
+    assert.equal(HA.places.abroadJob({ url: 'https://www.bayt.com/en/saudi-arabia/jobs/accountant-75609199/', location: '' }), false);
+    assert.equal(HA.places.check({ url: 'https://ae.indeed.com/viewjob?jk=1', location: '' }, all).ok, false);
+  });
+}
+// run fixes 2026-12-18: same-page retry reloads, a sign-in form is never given a NEW password, page messages time out, badge titles are fixed
+{
+  const en = await readFile(new URL('background/engine.js', src), 'utf8'), ag = await readFile(new URL('background/agent.js', src), 'utf8'), st = await readFile(new URL('lib/sites.js', src), 'utf8');
+  t('engine reloads a page that only differs by #hash', () => assert.match(en, /if \(same\) await ext\.tabs\.reload\(tabId\);/));
+  t('agent: a new password only on a sign-up form', () => { assert.match(ag, /const reg = !!f\.register, okSite/); assert.match(ag, /const pwKey = key \+ ":pw:" \+ \(f\.register \? "new" : "in"\)/); });
+  t('agent: a page message never waits forever', () => assert.match(ag, /Promise\.race\(\[ext\.tabs\.sendMessage\(tabId, msg\)/));
+  t('linkedin: «How promoted jobs are ranked» is never a title', () => { assert.match(st, /how promoted jobs are ranked/); assert.match(en, /BAD_TITLE = \/\^\(how promoted jobs are ranked/); });
+}
+// company sign-up (checked end to end on a local mock careers site 2026-12-19): a new password stays «pending» until the site takes the account,
+// a pending one never signs in, «already registered» hands over to the person, and the loop pause no longer crashes («patch is not defined»)
+{
+  const ag = await readFile(new URL('background/agent.js', src), 'utf8'), va = await readFile(new URL('lib/vault.js', src), 'utf8');
+  t('vault: pending until confirmed', () => { assert.match(va, /async set\(host, \{ email, password, pending = false \}\)/); assert.match(va, /async confirm\(host\)/); assert.match(ag, /HA\.vault\.set\(snap\.host, \{ email, password: pw, pending: true \}\)/); assert.match(ag, /saved && !saved\.pending \? saved\.password : null/); });
+  t('agent: «already registered» → the person signs in', () => { const m = /const ALREADY_REG = (\/.*\/i);/.exec(ag); const R = eval(m[1]); assert.ok(R.test('An account with this email already exists')); assert.ok(!R.test('Already have an account? Sign In')); assert.ok(R.test('البريد مسجل مسبقاً')); });
+  t('agent: no undefined patch()', () => { assert.ok(!/[^.\w]patch\(/.test(ag)); assert.match(ag, /const patchRun = async/); });
+}
+// tailored CV: one page (tight layout), a line the old reader cut at 200 letters is finished from the CV text, and «شوفها» shows it inside the tool
+{
+  if (!HA.cvtailor) require(fileURLToPath(new URL('lib/cvtailor.js', src)));
+  const app = await readFile(new URL('app/app.js', src), 'utf8');
+  const long = 'Developed a web-based system concept for creating, managing, and validating work permits in commercial centers, designed to standardize permit workflows and reduce manual coordination between tenants, facilities, and security teams.';
+  const cut = long.slice(0, 200);
+  t('cvtailor: a cut line is finished from the CV, nothing else', () => {
+    const d = HA.cvtailor.mend({ experience: [], extra: [{ heading: 'Projects', items: [cut, 'Short line'] }] }, 'Projects\n' + long.replace('designed to', 'designed to\n') + '\nOther');
+    assert.equal(d.extra[0].items[0], long); assert.equal(d.extra[0].items[1], 'Short line');
+  });
+  t('cvtailor: 1.27 cm margins', () => { const x = Buffer.from(HA.cvtailor.buildDocx({ name: 'A', contact: [], skills: [], experience: [], education: [], extra: [{ heading: 'Languages', items: ['Arabic', 'English'] }] }, {}), 'base64').toString('utf8'); assert.match(x, /w:top="720"/); assert.match(x, /Arabic  •  English/); });
+  t('app: «شوفها» preview of a tailored copy', () => { assert.match(app, /async function openCvPreview\(id\)/); assert.match(app, /openCvPreview\(e\.id\)/); assert.ok(!/openCvPreview[\s\S]{0,3000}innerHTML/.test(app.slice(app.indexOf('async function openCvPreview')))); });
+}
+// contact line: «LinkedIn» → the real address from the CV file (a link in Word), «relocate to <company>» dropped; the layout steps down to stay on one page
+{
+  if (!HA.cvtailor) require(fileURLToPath(new URL('lib/cvtailor.js', src)));
+  t('tailoring never implies willingness to relocate based on the job city', () => {
+    const d = HA.cvtailor.contactFit({contact:['Jeddah']}, {location:'Riyadh'}, {city:'Jeddah'});
+    assert.deepEqual(d.contact,['Jeddah']);
+  });
+  t('saved tailored copies: merge projects and tools, preserve unique facts and explicit relocation', () => {
+    const tool='Built internal web-based tools supporting attendance workflows and operational data viewing.';
+    const d={contact:['Jeddah','Open to relocate to Riyadh'],experience:[{bullets:['Managed security.', 'Develop web-based tools to support mall workflows, including work permits, attendance, and operational data access.']}],extra:[{heading:'Projects',items:['Permit System','Developed a system concept for work permits.',tool]},{heading:'Operational Tools',items:[tool,'Built dashboards.']},{heading:'Languages',items:['Arabic']}]};
+    const clean=HA.cvtailor.prepare(d,'Jeddah');
+    assert.deepEqual(clean.contact,['Jeddah']);assert.deepEqual(clean.extra.map(x=>x.heading),['Projects','Languages']);
+    assert.deepEqual(clean.extra[0].items,['Permit System','Developed a system concept for work permits.',tool,'Built dashboards.']);
+    assert.deepEqual(clean.experience[0].bullets,['Managed security.']);
+    assert.deepEqual(HA.cvtailor.prepare(d,'Open to relocate to Riyadh',true).contact,['Jeddah','Open to relocate to Riyadh']);
+    assert.equal(d.extra.length,3);assert.deepEqual(HA.cvtailor.prepare(clean,''),clean);
+  });
+  t('cvtailor: LinkedIn word → address, no relocate to a company', () => {
+    const d = HA.cvtailor.tidyContact({ contact: ['a@b.com', 'LinkedIn', 'Open to relocate to Halliburton', 'Open to relocate to Riyadh'] }, { linkedin: 'https://www.linkedin.com/in/abc-123?utm_source=x' });
+    assert.deepEqual(d.contact, ['a@b.com', 'LinkedIn', 'Open to relocate to Riyadh']); assert.equal(d.links.LinkedIn, 'https://www.linkedin.com/in/abc-123');
+    assert.deepEqual(HA.cvtailor.tidyContact({ contact: ['LinkedIn'] }, {}).contact, []);
+  });
+  t('cvtailor: the address is a hyperlink in the .docx', () => { const z = Buffer.from(HA.cvtailor.buildDocx({ name: 'A', contact: ['LinkedIn'], links: { LinkedIn: 'https://www.linkedin.com/in/abc-123' }, skills: [], experience: [], education: [], extra: [] }, {}), 'base64').toString('utf8'); assert.match(z, /<w:hyperlink r:id="rIdL1"><w:r>.*?<w:t xml:space="preserve">LinkedIn<\/w:t>/); assert.match(z, /Target="https:\/\/www\.linkedin\.com\/in\/abc-123" TargetMode="External"/); });
+  t('cvtailor: a long CV steps down a size to stay on one page', () => { const b = 'Coordinated daily operations and reporting across several departments to keep the site running smoothly every day.'; const long = { name: 'A', contact: [], skills: [], experience: [{ role: 'R', org: 'O', bullets: Array(40).fill(b) }], education: [], extra: [] }; assert.ok(HA.cvtailor.layoutOf(long).step > 0); assert.equal(HA.cvtailor.layoutOf({ name: 'A', contact: [], skills: ['x'], experience: [], education: [], extra: [] }).step, 0); });
+}
+// side by side: each worker in its own window, tiled over the screen
+{
+  const eng = await readFile(new URL('background/engine.js', src), 'utf8');
+  t('engine: worker windows tile the screen', () => {
+    assert.ok(eng.includes('type: "popup", focused: false }') && eng.includes('ext.windows.create({ ...base, ...tile(i, n, b) })'));
+    const m = /function tile\(i, n, b\) \{([\s\S]*?)\n  \}/.exec(eng); assert.ok(m);
+    const tile = new Function('i', 'n', 'b', m[1]), b = { left: 0, top: 0, width: 1600, height: 900 };
+    assert.deepEqual(tile(0, 1, b), { left: 0, top: 0, width: 1600, height: 900 });
+    assert.deepEqual(tile(1, 2, b), { left: 800, top: 0, width: 800, height: 900 });
+    assert.deepEqual(tile(3, 4, b), { left: 800, top: 450, width: 800, height: 450 });
+  });
+}
+// training ground fixes (fake career sites, 2026-12-19)
+{
+  const ca = await readFile(new URL('content/agent.js', src), 'utf8'), ba = await readFile(new URL('background/agent.js', src), 'utf8');
+  t('agent: a send button on an invalid form reports the missing fields instead of «clicked»', () => assert.match(ca, /!form\.checkValidity\(\)\)[\s\S]{0,400}الصفحة ما تقبل الإرسال لين تعبّي/));
+  t('agent: a repeat is a loop only while the page is unchanged', () => assert.match(ba, /h\.sig === sig\(a\) && \(!h\.page \|\| h\.page === pageSig\)/));
+  t('agent: step buttons outside a form (web components) stay in the list', () => { assert.match(ca, /const lifted = new Set\(\[\.\.\.steps, \.\.\.needed\]\)/); assert.match(ca, /const formOf = /); });
+  t('agent: a required ID / IBAN field left empty → the person, not «ready»', () => assert.match(ba, /e\.required && e\.sensitive[\s\S]{0,900}why: "personal"/));
+  t('agent: a form inside an iframe is opened at its own address (same site / careers system only)', () => { assert.match(ca, /frames: \[\.\.\.document\.querySelectorAll\("iframe\[src\]"\)\]/); assert.match(ba, /\(snap\.frames \|\| \[\]\)\.find\(\(x\) => x\.same/); });
+}
+{
+  HA.ext.tabs = { onUpdated: { addListener() {} }, onRemoved: { addListener() {} } };
+  require(fileURLToPath(new URL('background/agent.js', src)));
+  const page = (value = '', reverse = false) => {
+    const elements = [{kind:'input',label:'Select',value}, {kind:'input',label:'City',value:'Test'}];
+    return {url:'https://example.org/apply',elements:reverse ? elements.reverse() : elements};
+  };
+  const attempt = (history, snap, type) => {
+    const rec = {t:type};
+    const blocked = HA.agent.loopGuard(history, snap, rec, snap.elements.find(e => e.label === 'Select'));
+    history.push(rec); return blocked;
+  };
+  t('mixed dropdown actions, changing indexes, same form: stop before fifth try', () => {
+    const h=[]; assert.deepEqual(['select','fill','click','select','fill'].map((k,i)=>attempt(h,page('',i%2),k)),[false,false,false,false,true]);
+  });
+  t('real progress and different workers keep their own retry budgets', () => {
+    const h=[]; for(let i=0;i<12;i++) assert.equal(attempt(h,page(String(i)),'fill'),false);
+    assert.equal(attempt([],page(),'select'),false);
+  });
+  t('alternating states and wait actions cannot spin indefinitely', () => {
+    const h=[]; assert.ok(Array.from({length:10},(_,i)=>attempt(h,page(String(i%2)),'wait')).some(Boolean));
+    assert.equal(attempt(h,page('0'),'finish'),false);
+  });
+}
+t('simulation watchdog allows long autofill, resets on progress and excludes human waits and real submissions', () => {
+  const r = {engine:true,dry:true,step:4,stage:'running'}, watch = {};
+  const expired = ms => HA.agent.simExpired(watch,r,ms);
+  assert.equal(expired(0),false); assert.equal(expired(151000),false);
+  r.step++; assert.equal(expired(181000),false); assert.equal(expired(361001),true);
+  r.waiting = {kind:'need'}; assert.equal(expired(500000),false);
+  r.waiting = null; assert.equal(expired(600000),false);
+  r.dry = false; assert.equal(expired(900000),false);
+});
+require(fileURLToPath(new URL('lib/gmail.js',src)));
+t('unread job signals never include OTP, financial mail or mail bodies',()=>{
+ const hits=HA.gmail.signals([{title:'Invitation to interview',at:5},{title:'دعوة مقابلة شخصية',at:6},{title:'Re: application update',at:7},{title:'Interview OTP',at:8},{title:'bank interview',at:9}]);
+ assert.deepEqual(hits,[{kind:'interview',at:5},{kind:'interview',at:6},{kind:'reply',at:7}]);
+});
+require(fileURLToPath(new URL('lib/native.js',src)));
+t('companion: no credentials, traces or screenshots in the mirror',()=>{
+ const v=HA.native.snapshot({apps:{job:{status:'applied',trace:['secret']}},companySites:{host:{has:true,password:'secret'}},appliedRoles:{k:{at:1}},settings:{token:'secret'}});
+ assert.ok(!JSON.stringify(v).includes('secret'));assert.equal(v.roles.k.at,1);assert.equal(v.apps.job.status,'applied');
+});
+t('normal mode all sites, explicit cap honored, simulation capped',()=>{
+ assert.equal(HA.native.workers(7,0,false),7);assert.equal(HA.native.workers(7,2,false),2);assert.equal(HA.native.workers(7,0,true),4);
+});
+assert.equal(await HA.native.call('ping'),null); // missing module: degrade gracefully
+{
+  const {runInNewContext}=await import('node:vm');
+  const script=await readFile(new URL('lib/native.js',src),'utf8');
+  let requests=0, nativeCalls=0;
+  const env={HA:{ext:{runtime:{getURL:p=>'chrome-extension://fixture/'+p,sendNativeMessage:()=>{nativeCalls++;}}},store:{get:async()=>({})}},TextEncoder,TextDecoder,setTimeout,clearTimeout,
+    fetch:async url=>{ requests++;assert.equal(url,'chrome-extension://fixture/lib/tawzeef.wasm');const bytes=await readFile(new URL('lib/tawzeef.wasm',src));return new Response(bytes); }};
+  runInNewContext(script,env);
+  t('embedded Rust starts on load without native permissions',()=>assert.equal(requests,1));
+  const core=env.HA.native;
+  const replies=await Promise.all(Array.from({length:12},(_,i)=>core.call('analyze',{kind:'cv',text:`مهارات SQL ${2000+i}`})));
+  t('real bundled Rust handles concurrent inputs independently',()=>replies.forEach((r,i)=>assert.equal(r?.years[0],2000+i)));
+  assert.equal((await core.call('guard',{dry:true,final:true})).allow,false);
+  assert.equal((await core.call('dedupe',{previousAt:1,now:5,days:10})).blocked,true);
+  assert.match((await core.call('ats',{text:'<script>سيرة'})).html,/&lt;script&gt;سيرة/);
+  assert.equal(await core.call('save',{data:{}}),null);
+  assert.equal(await core.call('analyze',{kind:'cv',text:'a'.repeat(310000)}),null);
+  assert.equal((await core.call('ping')).ok,true);
+  assert.equal(nativeCalls,0);assert.equal(requests,1);
+  /* Rust skills engine: Arabic + English spellings meet, generic ad words never count, and scoreJob uses it (with the old overlap as fallback) */
+  const ad='We are hiring a Data Analyst in Riyadh. Requirements: SQL, Python, Power BI, Excel, statistics, communication skills, 2 years experience, bachelor degree. Responsibilities include dashboards and reporting. '.repeat(3);
+  const sk=await core.call('skills',{cv:'محلل بيانات: خبرة في الإكسل و SQL وبايثون والإحصاء، لوحات المعلومات والتقارير',jobs:[{id:'a',text:ad},{id:'b',text:'وظيفة محاسب: مطلوب خبرة في المحاسبة و IFRS والزكاة والضريبة و SAP'}]});
+  t('Rust skills: named skills across scripts, missing ones listed',()=>{
+    const [a,b]=sk.results;
+    assert.equal(a.mode,'skills');assert.deepEqual([...a.have],['SQL','Python','Excel','Statistics','Dashboards & reporting']);assert.deepEqual([...a.miss],['Power BI']);assert.ok(a.score>=0.75,String(a.score));
+    assert.equal(b.mode,'skills');assert.equal(b.have.length,0);assert.ok(b.miss.includes('Accounting')&&b.miss.includes('IFRS'));assert.equal(b.score,0);
+  });
+  t('scoreJob: Rust skills replace the generic word overlap, old overlap still the fallback',()=>{
+    const goals={tracks:['entry'],titles:[{ar:'محلل بيانات',en:'data analyst'}],places:['riyadh'],customPlaces:[],placesAll:false,workModes:[],exclude:[]};
+    const job={id:'a',title:'Data Analyst',description:ad,location:'Riyadh'}, cv={tokenSet:new Set(HA.tokens('Data analyst SQL Python Excel statistics dashboards reporting'))};
+    const old=HA.scoreJob(job,goals,cv), neu=HA.scoreJob(job,goals,{...cv,skillFor:j=>sk.results.find(x=>x.id===j.id)});
+    assert.ok(old.parts.skills<0.5);assert.ok(neu.parts.skills>=0.75);assert.ok(neu.score>=old.score);
+    assert.ok(neu.why.some(w=>w.startsWith('مهاراتك: SQL')));assert.ok(neu.why.includes('ينقصك: Power BI'));assert.deepEqual([...neu.missing],['Power BI']);
+    assert.equal(HA.scoreJob(job,goals,{...cv,skillFor:()=>null}).parts.skills,old.parts.skills);
+  });
+  assert.equal(await core.call('skills',{cv:'x'}),null);
+  t('form readiness: embedded and offline paths never advance over missing or sensitive requirements',()=>{
+    const original = HA.native;
+    let calls = 0;
+    try {
+      for (const kind of ['input','select','textarea','file','radio','checkbox','password'])
+      for (const required of [false,true]) for(const filled of [false,true]) for(const sensitive of [false,true])
+      for (const count of [0,1,2]) {
+        const snap={elements:[{kind:'input',value:'filled'}, {kind,required,sensitive,value:filled?'private':'',checked:filled},
+          ...Array.from({length:count},(_,i)=>({i,kind:'button',inForm:true,label:'Next'}))]};
+        const expected=count===1 && (!required || filled);
+        HA.native=original;
+        assert.equal(!!HA.agent.quickAction({},snap,'test'),expected);
+        HA.native={sync(op,args){calls++;assert.equal(op,'readiness');assert.ok(!JSON.stringify(args).includes('private'));
+          const result=core.sync(op,args);assert.equal(result?.ready,!required || filled);return result;}};
+        assert.equal(!!HA.agent.quickAction({},snap,'test'),expected);
+      }
+      assert.ok(calls>=56);
+      const next={kind:'button',label:'Next',inForm:true,i:3};
+      HA.native={sync:()=>({ready:true})};
+      assert.equal(HA.agent.quickAction({},{elements:[{kind:'input',required:true},next]},'x'),null);
+      HA.native={sync:()=>({ready:false})};
+      assert.equal(HA.agent.quickAction({},{elements:[{kind:'input',value:'ok'},next]},'x'),null);
+    } finally { HA.native=original; }
+  });
+  t('embedded synchronous rules cannot read or write backups',()=>{
+    assert.equal(typeof core.sync,'function');
+    assert.equal(core.sync('load'),null);
+    assert.equal(core.sync('save',{data:{}}),null);
+    assert.equal(core.sync('rules',{entries:[{}],now:1,cool:0}),null);
+  });
+  t('Rust duplicate veto agrees with browser rules at cooldown and repost boundaries',()=>{
+    const original=HA.native, clock=Date.now, now=2000000000000;
+    let calls=0;
+    try {
+      Date.now=()=>now;
+      for(const days of [0,1,180]) for(const delta of [-1,0,1,86400000])
+      for(const same of ['id','url','none']) for(const posted of [-1,0,1,undefined]) {
+        const at=now-days*86400000-delta;
+        const prev=[{at,jobId:'a',url:'https://example.org/job?ref=1'}];
+        const job={id:same==='id'?'a':'b',url:same==='url'?'https://example.org/job#ref':'',postedAt:at+posted};
+        HA.native=original;
+        const expected=HA.guard.roleBlocked(prev,job,days);
+        HA.native={sync(op,args){ const reply=core.sync(op,args);assert.equal(reply?.blocked,expected);calls++;return reply; }};
+        assert.equal(HA.guard.roleBlocked(prev,job,days),expected);
+      }
+      assert.equal(calls,144);
+      HA.native={sync:()=>({blocked:false})};
+      assert.equal(HA.guard.roleBlocked([{at:now}],{},180),true);
+      HA.native={sync:()=>({blocked:true})};
+      assert.equal(HA.guard.roleBlocked([{at:1}],{},0),true);
+    } finally { HA.native=original;Date.now=clock; }
+  });
+}
+assert.equal(await HA.native.allowFinal(true),false);
+assert.equal(await HA.native.allowFinal(false),true);
+t('Gmail watcher: off by default; skips older alerts; persists only numeric counts',()=>{
+  const hits=[{at:10,kind:'reply'},{at:21,kind:'interview'}];
+  assert.equal(HA.gmail.digest({},hits,25),null);
+  assert.deepEqual(HA.gmail.digest({mailWatch:true},hits,20),{latest:21,replies:1,interviews:1,newCount:1});
+  assert.equal(HA.gmail.digest({mailWatch:true},hits,21).newCount,0);
+});
+t('options: never select a substring, negation, placeholder or ambiguous location', () => {
+  const pick = (ans,...texts) => HA.autofill.pickOption(texts.map(text=>({text})),ans)?.text;
+  for (const [a,b] of [['Male','Female'],['Married','Unmarried'],['No','Not applicable'],['Saudi','Non-Saudi'],['سعودي','غير سعودي'],['Yes','Yes / No'],['12','112'],['Select','Select'],['Riyadh','Not Riyadh']]) assert.equal(pick(a,b),undefined,`${a} -> ${b}`);
+  assert.equal(pick('Riyadh','Riyadh North','Riyadh South'),undefined);
+  assert.equal(pick('الرياض','Riyadh, Saudi Arabia'),'Riyadh, Saudi Arabia');
+  assert.equal(pick('ذكر','Female','Male'),'Male');
+  assert.equal(pick('بكالوريوس',"Bachelor's Degree (BSc)"),"Bachelor's Degree (BSc)");
+  assert.equal(pick('No','Yes','لا'),'لا');
+  assert.equal(pick('Yes','Yes, I agree'),'Yes, I agree');
+  assert.equal(pick('+966','Saudi Arabia (+966)'),'Saudi Arabia (+966)');
+});
+t('built-in assistant: bilingual fields from saved facts only; abstain on unsafe, unknown and conflicting labels',()=>{
+  assert.equal(HA.ai.agentReady(HA.ai.DEFAULTS),true);
+  assert.equal(HA.ai.ready(HA.ai.DEFAULTS),false);
+  assert.equal(HA.ai.agentReady({provider:'local',enabled:false}),false);
+  const p={city:'Jeddah',eduUni:'Example University',eduMajor:'Statistics',curTitle:'Analyst',curEmployer:'Example'};
+  const run={trust:{'example.test':{level:'trusted'}}};
+  const decide=(label,extra={},profile=p)=>HA.agent.liteAction(run,{host:'example.test',elements:[{kind:'input',required:true,i:1,label,...extra}]},profile);
+  for(const [label,key] of [['Your current city of residence','city'],['المدينة الحالية','city'],['University name','eduUni'],['اسم الجامعة','eduUni'],['Your academic major','eduMajor'],['التخصص الجامعي','eduMajor'],['Current job title','curTitle'],['جهة العمل الحالية','curEmployer']]) {
+    const a=decide(label);assert.equal(a.type,'fill',label);assert.equal(a.value,p[key]);
+  }
+  for(const label of ['Bank account','City of birth','Desired job title','Current job title and salary','جامعة الأب','اسم الجامعة ورقم الهوية','Password','OTP','Current employer ID','Current city or preferred city','Are you in Riyadh?','Current city 123']) assert.equal(decide(label).type,'need_user',label);
+  for(const extra of [{sensitive:true},{kind:'password'},{consent:true},{value:'already'},{type:'number'},{kind:'select',options:['Other']}]) assert.equal(decide('Current city',extra).type,'need_user');
+  assert.equal(decide('Current city',{},{}).type,'need_user');
+  assert.equal(decide('Current city',{kind:'select',options:['Jeddah','Riyadh']}).type,'select');
+  const final={kind:'button',act:'final',inForm:true,i:3,label:'Submit application'};
+  const plan=(elements,flags={})=>HA.agent.liteAction(run,{host:'example.test',elements,flags},p);
+  assert.equal(plan([final]).type,'click');
+  for(const e of [{kind:'checkbox',required:true},{kind:'file',required:true},{kind:'input',sensitive:true,required:true},final]) assert.equal(plan([e,final]).type,'need_user');
+  assert.equal(plan([final],{captcha:true}).type,'need_user');
+  assert.equal(plan([{...final,external:true}]).type,'need_user');
+  assert.equal(plan([{kind:'file',fileKind:'cv',required:true,i:2}]).type,'upload');
+  assert.equal(HA.agent.liteAction({finalAt:1},{host:'example.test',elements:[final]},p).type,'need_user');
+});
+{
+  const old=HA.store.get, json=HA.ai.json;
+  try {
+    HA.store.get=async (k,d)=>k==='profile'?{city:'Jeddah'}:d;
+    HA.ai.json=async()=>{throw Error('unexpected remote model request')};
+    const a=await HA.agent.decide({trust:{test:{level:'trusted'}}},{host:'test',elements:[{kind:'input',label:'current city',required:true,i:3}]});
+    assert.equal(a.value,'Jeddah');
+  } finally { HA.store.get=old;HA.ai.json=json; }
+}
+t('navigation is not submission: never quick-click again after a final attempt',()=>{
+  const snap={elements:[{kind:'button',i:1,label:'Apply now'}]};
+  assert.equal(HA.agent.quickAction({finalAt:1},snap,'x'),null);
+  assert.equal(HA.agent.quickAction({},snap,'x').type,'click');
+});
+t('dynamic forms: bounded loading, invalid fields, radio groups and review steps',()=>{
+  const run={trust:{test:{level:'trusted'}},history:[]};
+  const page={host:'test',elements:[{kind:'input',value:'filled',required:true}, {kind:'button',i:3,label:'Next',inForm:true}]};
+  const lite=s=>HA.agent.liteAction(run,s,{});
+  for(const flag of ['busy','invalid','suspicious','truncated']) {
+    const snap={...page,[flag]:true};
+    assert.equal(HA.agent.quickAction(run,snap,'x'),null,flag);
+    assert.equal(lite(snap).type,flag==='busy'?'wait':'need_user');
+  }
+  run.history=Array.from({length:3},()=>({t:'wait'}));
+  assert.equal(lite({...page,busy:true}).type,'need_user');
+  const radios=[{kind:'radio',required:true,checked:false,groupAnswered:true},{kind:'radio',checked:true}];
+  for(const label of ['Review application','مراجعة الطلب','Save and continue']) {
+    const snap={...page,elements:[...radios,{kind:'button',i:7,label,inForm:true}]};
+    assert.equal(HA.agent.quickAction(run,snap,label)?.index,7,label);
+    assert.equal(HA.agent.quickAction(run,{...snap,elements:[...snap.elements,{kind:'checkbox',required:true,checked:false}]},label),null);
+  }
+  const combo={kind:'input',combo:true,required:true,label:'Current city',i:2};
+  assert.equal(HA.agent.liteAction(run,{host:'test',elements:[combo]},{city:'Jeddah'}).type,'select');
+  assert.equal(lite({...page,elements:[{kind:'button',inForm:true,act:'final',label:'Submit application',i:1}],invalid:true}).type,'need_user');
+});
+t('section context disambiguates short field labels without copying work data into other sections',()=>{
+  const solve=(section,label,stepTitle='')=>HA.agent.liteAction({trust:{test:{level:'trusted'}}},{host:'test',stepTitle,elements:[{kind:'input',required:true,i:1,section,label}]},{curTitle:'Analyst',curEmployer:'Example',eduUni:'University',eduMajor:'Statistics'});
+  assert.equal(solve('Current employment','Job title').value,'Analyst');
+  assert.equal(solve('العمل الحالي','اسم الشركة').value,'Example');
+  assert.equal(solve('Education','Institution').value,'University');
+  assert.equal(solve('','التخصص','التعليم').value,'Statistics');
+  for(const section of ['Previous employment','References','الوظيفة المطلوبة','']) assert.equal(solve(section,'Job title','').type,'need_user');
+  assert.equal(solve('Previous employment','Job title','Current employment').type,'need_user');
+});
+t('LinkedIn closed posting and similar statuses in English and Arabic',()=>{
+ for(const s of ['Not currently accepting applications','NOT accepting new applications','No longer accepting applications','Applications are no longer being accepted','لم يعد يتم قبول طلبات التوظيف','لا يتم قبول طلبات التقديم حالياً','لم تعد هذه الوظيفة تقبل طلبات التقديم']) assert.equal(HA.applyClosed(s),true,s);
+ for(const s of ['Currently accepting applications','Closing date: 2027','تاريخ إغلاق التقديم: 2027','Applications are being accepted','Not currently accepting calls']) assert.equal(HA.applyClosed(s),false,s);
+});
+t('Halliburton: duplicate apply links, company terms and account registration boundaries',()=>{
+ const host='jobs.halliburton.com',url='https://'+host+'/job/example',trust={[host]:{level:'trusted',signup:true}};
+ const r={host,account:'none',dry:false,trust},link={kind:'link',label:'Apply now »',i:1,entryTarget:'same'};
+ const page={host,url,elements:[link,{...link,i:2},{kind:'input',label:'Search by Keyword'}]};
+ assert.equal(HA.agent.quickAction(r,page,'x')?.index,1);
+ assert.equal(HA.agent.quickAction(r,{...page,elements:[link,{...link,i:2,entryTarget:'different'}]},'x'),null);
+ const terms={i:2,kind:'checkbox',required:true,consent:true,label:'I agree to the Terms and Conditions'};
+ const create={i:3,act:'account',kind:'button',inForm:true,label:'Create Account'};
+ const reg=(extra={},control=terms,flags={})=>HA.agent.liteAction({...r,pwAt:1,pwHost:host,...extra},{host,url,flags:{register:true,password:2,...flags},elements:[control,create]},{});
+ assert.equal(reg().type,'check'); assert.equal(reg({},{...terms,checked:true}).index,3);
+ assert.equal(reg({dry:true}).type,'check','a simulation makes the account like a normal run');
+ for(const extra of [{account:'has'},{pwHost:'other.test'},{trust:{}},{pwAt:null}])assert.equal(reg(extra).type,'need_user');
+ for(const extra of [{consentRisky:true},{required:false},{label:'I agree to share my data with partners'},{label:'I agree to terms and marketing'},{label:'I consent to a background check'}])assert.equal(reg({},{...terms,...extra}).type,'need_user');
+ assert.equal(reg({},terms,{otp:true}).type,'need_user');
+ assert.equal(reg({},terms,{passwordEmpty:true}).type,'need_user');
+});
+t('embedded agent routes sign-in, registration, confirmation and closed jobs separately',()=>{
+ const host='jobs.halliburton.com',url='https://'+host+'/job/example';
+ const r={host,trust:{[host]:{level:'trusted',signup:true}},account:'none'};
+ const signup={kind:'link',act:'account',label:'Create an account',i:1},login={kind:'button',act:'login',label:'Sign In',inForm:true,i:2};
+ const snap={host,url,flags:{password:1,passwordEmpty:true},elements:[login,signup]};
+ const act=(run,page)=>HA.agent.liteAction(run,page,{});
+ assert.equal(act(r,snap).index,1);
+ assert.equal(act({...r,dry:true},snap).index,1,'a simulation opens the sign-up exactly like a normal run');
+ assert.equal(act({...r,account:'has',pwHost:host,pwAt:2},{...snap,flags:{password:1}}).index,2);
+ assert.equal(act(r,{...snap,closed:true}).status,'closed');
+ assert.equal(act(r,{...snap,elements:[signup,signup]}).type,'need_user');
+ assert.equal(act({...r,account:'has'},{...snap,flags:{password:1}}).type,'need_user');
+ assert.equal(HA.agent.quickAction(r,{...snap,elements:[{kind:'button',label:'Continue',inForm:true},{kind:'input',value:'Example'}]},'x'),null);
+});
+{
+ // no generative model in the extension any more: MiniLM maps a clear label to a profile fact; everything else waits for the person or the chosen API
+ const previous=HA.semantic, store=HA.store.get;
+ try {
+  HA.store.get=async(k,d)=>k==='profile'?{city:'Jeddah'}:d;
+  const host='test',run={trust:{test:{level:'trusted'}},history:[]};
+  const decide=(e,extra={})=>HA.agent.decide(run,{host,elements:[{i:3,...e}],...extra});
+  const item={kind:'input',label:'In which municipality do you reside?',required:true};
+  let asked=0;
+  HA.semantic={match:async labels=>{asked++;assert(!JSON.stringify(labels).includes('Jeddah'));return labels.map(l=>/^in which municipality/i.test(l)?{key:'city',score:.9,margin:.2}:null);}};
+  assert.equal((await decide(item)).value,'Jeddah');
+  for(const entry of [{sensitive:true},{consent:true},{external:true},{label:'Previous city'},{label:'Bank PIN'},{value:'existing'}])assert.equal((await decide({...item,...entry})).type,'need_user');
+  assert.equal((await decide(item,{flags:{captcha:true}})).type,'need_user');
+  HA.semantic={match:async labels=>labels.map(()=>null)};
+  assert.equal((await decide(item)).type,'need_user');
+  HA.semantic={match:async()=>{throw Error('MiniLM unavailable')}};
+  assert.equal((await decide(item)).type,'need_user');
+  assert.ok(asked>=1);
+ } finally {HA.store.get=store;HA.semantic=previous}
+}
+t('external AI is an escalation: built-in decisions first, provider only when the built-in engine needs help', async () => {
+  const store = HA.store.get, json = HA.ai.json, cfg = HA.ai.cfg;
+  let calls = 0;
+  try {
+    HA.store.get = async (k, d) => k === 'profile' ? { city: 'Jeddah' } : d;
+    HA.ai.cfg = async () => ({ ...HA.ai.DEFAULTS, enabled: true, provider: 'gemini', geminiKey: 'k' });
+    HA.ai.resetPause();
+    let last = null; HA.ai.json = async (a) => { calls++; last = a; return { type: 'click', index: 9, thought: 'from provider' }; };
+    const run = { trust: { test: { level: 'trusted' } }, history: [] };
+    const easy = await HA.agent.decide(run, { host: 'test', url: 'https://test/', title: '', text: '', flags: {}, scroll: { y: 0, max: 0 }, emptyFields: 1, elements: [{ i: 1, kind: 'input', label: 'Current city', required: true }] });
+    assert.equal(easy.value, 'Jeddah'); assert.equal(calls, 0);
+    const hard = await HA.agent.decide(run, { host: 'test', url: 'https://test/', title: '', text: '', flags: {}, scroll: { y: 0, max: 0 }, emptyFields: 1, elements: [{ i: 2, kind: 'input', label: 'Describe your motivation', required: true }] });
+    assert.equal(hard.index, 9); assert.equal(calls, 1);
+    assert.deepEqual([last.fast, !!last.hard, last.budget], [true, false, 45000], 'a normal step: the cheapest model, 45 s at most');
+    HA.ai.json = async () => null;
+    const busy = await HA.agent.decide(run, { host: 'test', url: 'https://test/', title: '', text: '', flags: {}, scroll: { y: 0, max: 0 }, emptyFields: 1, elements: [{ i: 2, kind: 'input', label: 'Describe your motivation', required: true }] });
+    assert.equal(busy.type, 'need_user');
+  } finally { HA.store.get = store; HA.ai.json = json; HA.ai.cfg = cfg; }
+});
 console.log(`${n} passed`);

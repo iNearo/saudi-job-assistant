@@ -33,18 +33,21 @@
 
   HA.vault = {
     allowed, gen,
-    async set(host, { email, password }) {
+    /* pending: the password was made and typed into a sign-up form, but the site has not taken the account yet (confirm() once the form is gone).
+       A pending password is never used to SIGN IN — it is only typed again into the same site's sign-up form. */
+    async set(host, { email, password, pending = false }) {
       if (!allowed(host)) throw new Error("موقع ما نحفظ له حساب");
       const iv = crypto.getRandomValues(new Uint8Array(12));
       const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await cryptoKey(), new TextEncoder().encode(password)));
-      await HA.store.patch(KEY, (m) => { m[host] = { host, email: email || "", iv: b64(iv), ct: b64(ct), at: Date.now() }; return m; }, {});
+      await HA.store.patch(KEY, (m) => { m[host] = { host, email: email || "", iv: b64(iv), ct: b64(ct), at: Date.now(), ...(pending ? { pending: true } : {}) }; return m; }, {});
     },
     async get(host) {
       const e = (await HA.store.get(KEY, {}))[host]; if (!e) return null;
-      try { const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64(e.iv) }, await cryptoKey(), unb64(e.ct)); return { email: e.email, password: new TextDecoder().decode(pt), at: e.at }; }
+      try { const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64(e.iv) }, await cryptoKey(), unb64(e.ct)); return { email: e.email, password: new TextDecoder().decode(pt), at: e.at, pending: !!e.pending }; }
       catch { return null; }      // the key is gone (browser data cleared): the person resets the password on the site
     },
-    async has(host) { return !!(await HA.store.get(KEY, {}))[host]; },
+    async has(host, confirmed = false) { const e = (await HA.store.get(KEY, {}))[host]; return !!e && (!confirmed || !e.pending); },
+    async confirm(host) { let was = false; await HA.store.patch(KEY, (m) => { if (m[host]?.pending) { delete m[host].pending; was = true; } return m; }, {}); return was; },
     async del(host) { await HA.store.patch(KEY, (m) => { delete m[host]; return m; }, {}); },
   };
 })(globalThis);

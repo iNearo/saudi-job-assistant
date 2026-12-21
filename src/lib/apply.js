@@ -430,14 +430,14 @@
     if (LI_LIMIT.test(bodyText().slice(0, 6000))) { step("لنكدن: وصلت حد التقديم السهل اليومي — نوقف لنكدن لليوم ونكمّل باقي المواقع"); return need("daily_limit"); }
     if (!easy && !modalPre()) {
       if (ALREADY.test(bodyText()) || findBtn(document, /^applied$|^تم التقديم$/i)) { step("مقدّم مسبقاً"); return done("already"); }
-      if (CLOSED.test(bodyText().slice(0, 4000))) { step("الوظيفة مغلقة"); return done("closed"); }
+      if (HA.currentPostingClosed?.() ?? CLOSED.test(bodyText().slice(0, 4000))) { step("الوظيفة مغلقة"); return done("closed"); }
       const EXT_RE = /^apply$|^apply (on|to|at|now)\b|^تقديم$|^التقديم/i;       // the visible text OR the aria-label on its own (a merged «Apply Apply on company website» would match neither anchor)
       const ext_ = deepAll(BTN + ', a[href*="/safety/go"], a[aria-label^="apply" i], a[aria-label^="تقديم"]').filter((e) => vis(e) && !e.disabled && e.getAttribute("aria-disabled") !== "true" && !/easy apply|تقديم سريع/i.test(`${T(e)} ${e.getAttribute("aria-label") || ""}`) && !e.closest("nav, header, [role=navigation]")).find((e) => EXT_RE.test(T(e).trim()) || EXT_RE.test((e.getAttribute("aria-label") || "").trim()));
       if (ext_) {                                  // «Apply» (not Easy Apply) leads to the company's own page: hand over its REAL address (LinkedIn wraps it in /safety/go/?url=…)
         const unwrap = (h) => { try { const u = new URL(h, location.href); return /\/safety\/go/.test(u.pathname) && u.searchParams.get("url") ? u.searchParams.get("url") : u.href; } catch { return ""; } };
         const raw = ext_.getAttribute("href") || document.querySelector('a[href*="/safety/go"]')?.getAttribute("href") || "";
         const real = raw && !/^(javascript|#)/.test(raw) ? unwrap(raw) : "";
-        if (!real && !o.liExternal) { step("هذي وظيفة تقديمها على موقع الشركة (مو Easy Apply) — التركيز الحين على Easy Apply، تركناها لك"); return need("external_li"); }
+        if (!o.liExternal) { step("هذي وظيفة تقديمها على موقع الشركة (مو Easy Apply) — التركيز الحين على Easy Apply، تركناها لك"); return need("external_li"); }
         if (!real) {                                 // a <button>: the real address only exists once LinkedIn opens the company's page — click it and let the background read that tab
           step("زر «Apply» خارجي (مو Easy Apply) — نضغطه ونلقط رابط موقع الشركة اللي يفتحه لنكدن");
           let opened = false;
@@ -489,13 +489,16 @@
     }
     /* LinkedIn: we fill everything and press «Submit application» — unless the person switched off «LinkedIn: أرسل الطلب عني» (settings.apply.liSubmit) */
     const liSubmit = (await HA.store.get("settings", {}))?.apply?.liSubmit !== false;
+    const liFollow = (await HA.store.get("settings", {}))?.apply?.liFollow === true;
     const res = await walkForm(o, modal, step, need, done, {
       maxSteps: 14, root: modalSel, userSubmits: !liSubmit,
       submit: /submit application|إرسال الطلب|تقديم الطلب|إرسال طلب/i, next: /^(review|next|continue)|review your application|continue to next step|التالي|مراجعة|متابعة/i,
       /* LinkedIn keeps resumes from earlier applications (maybe a different version, maybe not ATS-friendly). We never pick one of them blindly:
          we upload OUR file (original or tailored for this job), then make sure the selected card is ours — otherwise we stop and tell the person. */
       afterFill: async (m) => {
-        const f = m.querySelector('input[type=checkbox][id*="follow-company"]'); if (f?.checked) f.click();
+        /* «Follow <company> to stay up to date»: unticked unless the person switched on «LinkedIn · تابع الشركة» (settings.apply.liFollow) */
+        const follow = [...m.querySelectorAll('input[type=checkbox]')].filter((c) => /follow-?company/i.test(c.id || "") || /^follow\b|to stay up to date|تابع (ال)?شركة|متابعة (ال)?شركة/i.test(T(c.closest("label") || (c.id && m.querySelector(`label[for="${CSS.escape(c.id)}"]`)) || c.parentElement || c)));
+        for (const f of follow) if (f.checked !== liFollow) { f.click(); await HA.sleep(150); if (f.checked !== liFollow) { try { (f.closest("label") || f.parentElement)?.click(); } catch { /* */ } } }
         const base = String(o.cvFile?.name || "").replace(/\.[a-z0-9]+$/i, "").toLowerCase().replace(/[\s_-]+/g, ""); if (!base) return null;
         const cards = () => [...m.querySelectorAll('[class*="document-upload"], [class*="resume"], label, [role="radio"], li')].filter(vis).filter((e) => T(e).length < 300 && /\.(pdf|docx?)\b|resume|سيره/i.test(T(e)));
         const norm = (e) => T(e).toLowerCase().replace(/[\s_-]+/g, "");
@@ -570,12 +573,25 @@
 
   /* ---------- Jadarat: job page → «تقديم» → (confirmation dialog) ---------- */
   async function jadarat(o, step, need, done) {
+    /* Jadarat sometimes answers with its own error page (_error.html, a «RELOAD» button) — often right after a sign-in: open the job again, at most 3 times */
+    if (/\/_error\.html/i.test(location.pathname)) {
+      if ((o.hops || 0) > 3 || !/^https:\/\/(www\.)?jadarat\.sa\//i.test(o.job?.url || "")) { step("جدارات رجّعت صفحة خطأ أكثر من مرة"); return need("site_error"); }
+      step("جدارات رجّعت صفحة خطأ — نعيد فتح الإعلان"); await HA.sleep(2500); location.assign(o.job.url); await HA.sleep(15000); return { status: "navigated", trace: [] };
+    }
     if (/#ha-j=/.test(location.href)) {                 // an ad from «الإعلانات الوظيفية»: open it from the list first
       step("جدارات: نفتح الإعلان من «الإعلانات الوظيفية»");
-      const r = await HA.sites.ready(); if (r && r.ok === false) { step(r.why); return /انتهى|انحذف/.test(r.why) ? done("closed") : need("no_apply_button"); }
+      const r = await HA.sites.ready(); if (r && r.ok === false) {
+        step(r.why);
+        if (document.visibilityState === "hidden") { step("جدارات ما ترسم القائمة والتبويب في الخلفية"); return need("hidden"); }          // the engine tries once more with the tab in front
+        return /انتهى|انحذف/.test(r.why) ? done("closed") : need("no_apply_button");
+      }
     }
-    const loginBtn = findBtn(document, /سجل الدخول للتقديم|تسجيل الدخول للتقديم/);
-    const apply = await waitFor(() => findBtn(document, /^(تقديم|قدّم|قدم|التقديم|تقديم الطلب|(ال)?تقديم (على|لـ?) (هذه |هذي )?الوظيفة|قدّم (الآن|على الوظيفة)|تقدّم (الآن|للوظيفة))$/), 9000);
+    const APPLY_RE = /^(تقديم|قدّم|قدم|التقديم|تقديم الطلب|(ال)?تقديم (على|لـ?) (هذه |هذي )?الوظيفة|قدّم (الآن|على الوظيفة)|تقدّم (الآن|للوظيفة))$/;
+    const guestNow = () => findBtn(document, /سجل الدخول للتقديم|تسجيل الدخول للتقديم/) || /أنت تتصفح كزائر/.test(document.body.innerText);
+    /* a signed-in ad draws its «تقديم» button last (it asks the server about this person first — seen after 10+ s): wait until the page says
+       something — the button, the guest sign-in button, «already applied» or «closed» — not a fixed 9 s */
+    await waitFor(() => findBtn(document, APPLY_RE) || guestNow() || ALREADY.test(document.body.innerText) || CLOSED.test(document.body.innerText), 25000, 400);
+    const apply = findBtn(document, APPLY_RE) || (await waitFor(() => findBtn(document, APPLY_RE), 1500)), loginBtn = !apply && guestNow();
     if (!apply) {
       if (loginBtn || /أنت تتصفح كزائر/.test(document.body.innerText)) { step("جدارات: ما فيه جلسة دخول (نفاذ)"); return need("login"); }
       if (ALREADY.test(document.body.innerText)) return done("already");
@@ -642,7 +658,8 @@
   const formOf = () => {
     const forms = [...document.querySelectorAll("form")].filter((f) => {
       const n = [...f.querySelectorAll("input, select, textarea")].filter((e) => !/^(hidden|submit|button|image|reset|search)$/i.test(e.type) && (vis(e) || e.type === "file")).length;
-      return n >= 2 && !/search|subscribe|newsletter|login|sign-?in/i.test(`${f.id} ${f.className} ${f.getAttribute("role") || ""}`);
+      const shortApplication = n === 1 && !!findBtn(f, /submit (?:an |your )?application|send application|إرسال الطلب|تقديم الطلب/i);
+      return (n >= 2 || shortApplication) && !/search|subscribe|newsletter|login|sign-?in/i.test(`${f.id} ${f.className} ${f.getAttribute("role") || ""}`);
     });
     forms.sort((a, b) => b.querySelectorAll("input, select, textarea").length - a.querySelectorAll("input, select, textarea").length);
     if (forms[0]) return forms[0];
@@ -662,6 +679,11 @@
       const btn = findApply() || (await healFind(o, step, findApply));
       if (!btn) { step("ما لقينا نموذج تقديم ولا زر «Apply» في هذي الصفحة"); return (logMiss("apply button", o.job?.title), need("no_form")); }
       const href = btn.tagName === "A" && btn.getAttribute("href") && !/^(javascript|#)/.test(btn.getAttribute("href")) ? btn.href : "";
+      // A short form or a one-click ATS may have no visible fields. Never treat its submit as navigation.
+      if (FINALISH.test(LBL(btn)) || btn.form || btn.closest('form') || (o.dryRun && !href)) {
+        if (o.dryRun) return pauseAtFinal(o, btn, step, done);
+        if (!href || btn.form || btn.closest('form')) return need('manual');
+      }
       step(`ضغط «${T(btn).slice(0, 30)}»`); const u0 = location.href;
       await gclick(btn);
       root = await waitFor(formOf, 9000);

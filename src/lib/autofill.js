@@ -4,7 +4,7 @@
 (function (g) {
   const HA = g.HA;
   const BLOCK = new RegExp(["password", "passwd", "كلمة المرور", "iban", "آيبان", "ايبان", "national.?id", "iqama", "رقم الهوية", "الهوية الوطنية", "رقم الاقامة", "رقم الإقامة", "passport", "جواز", "captcha", "otp", "one.?time", "رمز التحقق", "رمز التأكيد", "card.?number", "cvv", "expir"].map((x) => /[؀-ۿ]/.test(x) ? HA.norm(x) : x).join("|"), "i");
-  const YES = /^\s*(yes|نعم|أجل|اجل|y)\b|^\s*(yes|نعم)\s*$/i, NO = /^\s*(no|لا|n)\b|^\s*(no|لا)\s*$/i;
+
   const clean = (s) => String(s || "").replace(/\s+/g, " ").replace(/\b(required|مطلوب)\b|[*＊]/gi, "").trim();
   const vis = (el) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length) && getComputedStyle(el).visibility !== "hidden";
 
@@ -49,8 +49,61 @@
     k.title = "اضغط لإخفاء"; k.onclick = () => k.remove(); document.body.appendChild(k);
   }
 
-  /* phone numbers: «05xxxxxxxx» / «+9665…» / «009665…» → which country-code option to pick, and the national number to type next to it */
+  /* phone numbers: «05xxxxxxxx» / «+9665…» / «009665…» → which country-code option to pick, and the number to type.
+     ONE rule everywhere (autofill, the agent's own fills, page fixes):
+       a separate country-code box next to the number (select, combobox, intl-tel-input dial code) → the local number only: no +966 / 00966 / 966, no leading 0 → 551234567
+       one phone box → what the box asks for (placeholder / pattern / maxlength: «05…» → 0551234567, «+966…» → +966551234567), else E.164 +966551234567 */
   const digits = (v) => String(v || "").replace(/[^\d+]/g, "");
+  const CC = ["966", "971", "965", "974", "973", "968", "20", "962", "1", "44", "91", "92", "63", "880", "977", "94", "249", "212", "216", "213", "961", "963", "964", "967"];
+  const CODE_RE = /country (phone |dial(ing)? |calling )?code|phone (country|code)|dial(ing)? code|calling code|country prefix|phone prefix|رمز الدول|مفتاح الدول|كود الدول|رمز الاتصال|مفتاح الاتصال|مفتاح الهاتف/;
+  const NOT_CODE = /without|excluding|exclude|no country|بدون|من غير|دون (رمز|مفتاح|كود)/;
+  /* «+966 55 123 4567» → { cc: "966", nat: "551234567" }; a Saudi number written locally («05…», «5…») is +966; anything unreadable → null */
+  function parsePhone(v) {
+    let d = digits(v); if (!d) return null;
+    if (d.startsWith("00")) d = "+" + d.slice(2);
+    if (d.startsWith("+")) { const n = d.slice(1).replace(/\D/g, ""), cc = CC.filter((c) => n.startsWith(c)).sort((a, b) => b.length - a.length)[0]; return cc ? { cc, nat: n.slice(cc.length).replace(/^0/, "") } : null; }
+    d = d.replace(/\D/g, "");
+    if (/^9665\d{8}$/.test(d)) return { cc: "966", nat: d.slice(3) };
+    if (/^0?5\d{8}$/.test(d)) return { cc: "966", nat: d.replace(/^0/, "") };
+    return null;
+  }
+  /* ctx = { split, placeholder, pattern, maxLength } — pure, so it is unit-tested without a page */
+  function formatPhone(phone, ctx = {}) {
+    const p = parsePhone(phone); if (!p) return String(phone || "");
+    if (ctx.split) return p.nat;
+    const ph = String(ctx.placeholder || "").replace(/\s/g, ""), pat = String(ctx.pattern || ""), max = +ctx.maxLength > 0 ? +ctx.maxLength : 0;
+    if (/^(\+|00)\d/.test(ph) || /\\\+|\[\+\]/.test(pat)) return "+" + p.cc + p.nat;
+    if (/^9665/.test(ph) || (max && max === p.cc.length + p.nat.length)) return p.cc + p.nat;
+    if (/^0\d|^0x|^05/i.test(ph) || /\^\(?0|\^05/.test(pat) || (max && max <= p.nat.length + 1 && max > p.nat.length)) return "0" + p.nat;
+    if ((/^5\d|^5x/i.test(ph) && p.cc === "966") || (max && max === p.nat.length)) return p.nat;
+    return "+" + p.cc + p.nat;
+  }
+  /* is `x` a country-code control (not the number box itself)? */
+  const isCodeCtl = (x, el) => {
+    if (!x || x === el || x.type === "hidden" || x.disabled) return false;
+    const t = HA.norm(labelOf(x) + " " + (x.id || "") + " " + (x.name || "") + " " + (x.getAttribute?.("aria-label") || ""));
+    if (CODE_RE.test(t) && !NOT_CODE.test(t)) return true;
+    if (/phonenumber-country|countrycode|country_code|dialcode|dial_code|phonecode|phone_code/i.test((x.id || "") + " " + (x.name || ""))) return true;
+    if (x.tagName === "SELECT") return [...x.options].slice(0, 40).filter((o) => /\(?\+\d{1,4}\)?/.test(o.textContent)).length >= 5;     // a list of «+966 / +971 …»
+    return false;
+  };
+  /* the number box's surroundings: a code control in the same small group (walk up a few parents, never past the form / dialog), or an intl-tel-input with a separate dial code */
+  function phoneCtx(el) {
+    const ctx = { split: false, placeholder: el.getAttribute?.("placeholder") || "", pattern: el.getAttribute?.("pattern") || "", maxLength: el.maxLength > 0 && el.maxLength < 30 ? el.maxLength : 0 };
+    const lbl = HA.norm(labelOf(el) + " " + ctx.placeholder);
+    if (NOT_CODE.test(lbl) && /code|رمز|مفتاح|كود/.test(lbl)) { ctx.split = true; return ctx; }      // «Phone number (without country code)»
+    const iti = el.closest?.(".iti, .intl-tel-input, .react-tel-input, .PhoneInput, .vti__input, [class*=phone-input]");
+    if (iti?.querySelector(".iti__selected-dial-code, .selected-dial-code, .PhoneInputCountrySelect, select")) { ctx.split = true; return ctx; }
+    let node = el.parentElement;
+    for (let up = 0; node && up < 6; up++, node = node.parentElement) {
+      const found = [...node.querySelectorAll("select, input:not([type=hidden]), [role=combobox], button[aria-haspopup]")].some((x) => isCodeCtl(x, el));
+      if (found) { ctx.split = true; break; }
+      if (node.matches?.("form, [role=dialog], fieldset")) break;
+    }
+    return ctx;
+  }
+  const phoneFor = (phone, el) => (el ? formatPhone(phone, phoneCtx(el)) : String(phone || ""));
+  const isPhoneBox = (el, lbl) => el && el.tagName !== "SELECT" && (el.type === "tel" || /phone|mobile|cell|whatsapp|جوال|هاتف|موبايل|واتس|رقم التواصل/.test(lbl)) && !(CODE_RE.test(lbl) && !NOT_CODE.test(lbl)) && !/extension|\bext\b|تحويله|فرعي/.test(lbl);
   function phoneCountry(phone) {
     const d = digits(phone);
     if (/^(\+|00)966|^0?5\d{8}$/.test(d)) return "Saudi Arabia (+966)|+966|Saudi Arabia|السعودية";
@@ -61,13 +114,6 @@
     if (/^(\+|00)968/.test(d)) return "Oman (+968)|+968|Oman";
     if (/^(\+|00)20/.test(d)) return "Egypt (+20)|+20|Egypt";
     return null;
-  }
-  function nationalPhone(phone, el) {
-    const d = digits(phone); if (!d) return phone;
-    const scope = el.closest("form, [role=dialog], [class*=modal]") || el.getRootNode?.() || document;
-    const hasCode = [...(scope.querySelectorAll?.("select") || [])].some((x) => /country code|phone country|رمز الدوله|مفتاح الدوله|كود الدوله/.test(HA.norm(labelOf(x) + " " + (x.id || "") + " " + (x.name || ""))) || /phonenumber-country/i.test(x.id || ""));
-    if (!hasCode) return phone;
-    return d.replace(/^(\+|00)\d{1,3}/, "").replace(/^0/, "");            // the code is picked in its own box: type the number without it
   }
   /* the tool/skill a question is about (the words after with / in / using / of …) */
   const STOP = new Set(["the", "a", "an", "and", "or", "of", "in", "with", "using", "any", "work", "working", "professional", "experience", "years", "year", "role", "job", "this", "that", "your", "you", "have", "do", "to", "for", "on", "at", "as", "is", "are", "مع", "في", "على"]);
@@ -263,10 +309,11 @@
     if (/marital|الحاله الاجتماعيه/.test(lbl)) return A.maritalStatus;
     { const d = derived(lbl, A, p); if (d != null && d !== "") return d; }
     if (el.type === "email" || /e-?mail|البريد/.test(lbl)) return p.email;
-    if (el.tagName === "SELECT" && /country code|phone country|رمز الدوله|مفتاح الدوله|كود الدوله/.test(lbl)) return phoneCountry(p.phone);   // «Phone country code»: Saudi Arabia (+966) …
+    if (el.tagName === "SELECT" && (CODE_RE.test(lbl) || isCodeCtl(el, null)) && !NOT_CODE.test(lbl)) return phoneCountry(p.phone);   // «Phone country code»: Saudi Arabia (+966) …
     if (/extension|\bext\b|تحويله|الرقم الفرعي|رقم فرعي/.test(lbl)) return null;      // «Phone Extension»: an office line's extra digits — a mobile has none, left empty
-    if (el.tagName !== "SELECT" && /country (phone )?code|phone country|dial(ing)? code|رمز الدوله|مفتاح الدوله|كود الدوله/.test(lbl)) return /^\+?966|^05/.test(digits(p.phone || "").replace(/^00/, "")) ? "+966" : null;   // a typed country-code box gets the code, never the number
-    if (el.type === "tel" || /phone|mobile|cell|whatsapp|جوال|هاتف|موبايل|واتس|رقم التواصل/.test(lbl)) return nationalPhone(p.phone, el);
+    /* «Phone number (without country code)» is the NUMBER box, not the code box (training ground 2026-12-19: it got «+966») */
+    if (el.tagName !== "SELECT" && CODE_RE.test(lbl) && !NOT_CODE.test(lbl)) { const pp = parsePhone(p.phone); return pp ? "+" + pp.cc : null; }   // a typed country-code box gets the code, never the number
+    if (el.type === "tel" || /phone|mobile|cell|whatsapp|جوال|هاتف|موبايل|واتس|رقم التواصل/.test(lbl)) return phoneFor(p.phone, el);
     const arField = /[\u0600-\u06ff]/.test(lbl) || (!/[a-z]/.test(lbl) && /^ar/i.test(document.documentElement.lang || ""));
     const nm = (k) => (arField ? p[k] || p[k + "En"] : p[k + "En"] || p[k]) || "";      // Arabic field → Arabic name, English field → English name
     if (/first.?name|given.?name|fname|forename|الاسم الاول/.test(lbl)) return nm("firstName");
@@ -309,13 +356,15 @@
   const textAns = (ans, label) => { const a = alts(ans); return a.length > 1 && HA.isArabic(label) ? a[a.length - 1] : a[0] || ""; };
   const pickOption = (opts, ans) => { for (const one of alts(ans)) { const h = pickOne(opts, one); if (h) return h; } return null; };
   const pickOne = (opts, ans) => {
-    const a = HA.norm(String(ans));
-    const isYes = YES.test(String(ans)), isNo = NO.test(String(ans));
-    return opts.find((o) => HA.norm(o.text) === a) || (isYes ? opts.find((o) => YES.test(o.text)) : isNo ? opts.find((o) => NO.test(o.text)) : null) || opts.find((o) => HA.norm(o.text).includes(a) && a.length > 1) || sameMeaning(opts, a);
+    const a = HA.norm(String(ans)).trim();
+    if (!a || PLACEHOLDER.test(sm(a))) return null;
+    const exact = opts.filter(o => HA.norm(o.text).trim() === a);
+    if (exact.length) return exact.length === 1 ? exact[0] : null;
+    return sameMeaning(opts, a);
   };
   /* «ذكر» saved once, «Male» on the page; «Bachelor» → «Bachelor's Degree (BSc)»: same meaning across Arabic / English and wording (from v0.4 option-match.js).
      Whole words only, never a placeholder, never an option that says the opposite («I do not wish…» for «Yes»); nothing close → null (the field is left alone). */
-  const SAME = [["yes", "نعم", "ايوه"], ["no", "لا"], ["male", "ذكر", "man", "رجل"], ["female", "انثي", "woman", "امراه"],
+  const SAME = [["yes", "نعم", "ايوه", "اجل", "y"], ["no", "لا", "n"], ["male", "ذكر", "man", "رجل"], ["female", "انثي", "woman", "امراه"],
     ["saudi arabia", "المملكه العربيه السعوديه", "السعوديه", "ksa", "kingdom of saudi arabia"], ["saudi", "سعودي", "saudi arabian", "سعوديه"],
     ["single", "اعزب", "عزباء", "unmarried"], ["married", "متزوج", "متزوجه"], ["high school", "ثانوي", "ثانويه", "secondary"], ["diploma", "دبلوم"],
     ["bachelor", "bachelors", "bachelor degree", "bachelors degree", "بكالوريوس", "bsc", "undergraduate"], ["master", "masters", "master degree", "masters degree", "ماجستير", "msc"],
@@ -327,23 +376,37 @@
   const sm = (s) => HA.norm(s).replace(/['’`]/g, "").replace(/[^\p{L}\p{N}+]+/gu, " ").trim();
   const SAME_OF = new Map(); for (const g of SAME) for (const w of g) if (!SAME_OF.has(w)) SAME_OF.set(w, g);
   const PLACEHOLDER = /^(select|choose|please select|اختر|اختار|الرجاء الاختيار|none selected)( one| an option| من القائمه)?$/;
-  const NEGATED = /\b(not|don ?t|do not|never|no)\b|لا |لست|غير /;
+  const NEGATED = /\b(not|dont|do not|never|no|non|without|unavailable)\b| (لا|لست|غير|بدون|ليس) /;
   function sameMeaning(opts, ans) {
     const a = sm(ans); if (!a) return null;
-    const alts = SAME_OF.has(a) ? [a, ...SAME_OF.get(a).filter((w) => w !== a)] : [a];
-    const neg = NEGATED.test(` ${a} `), list = opts.map((o) => ({ o, n: sm(o.text) })).filter((x) => x.n && !PLACEHOLDER.test(x.n) && NEGATED.test(` ${x.n} `) === neg);
-    const has = (hay, w) => ` ${hay} `.includes(` ${w} `), pick = (f) => list.find(f)?.o || null;
-    return pick((x) => alts.includes(x.n)) || pick((x) => alts.some((w) => w.length >= 3 && has(x.n, w))) || pick((x) => x.n.length >= 4 && has(a, x.n))
-      || (() => { const aw = new Set(a.split(" ")); let best = null, top = 0; for (const x of list) { const ow = new Set(x.n.split(" ")), k = [...aw].filter((w) => ow.has(w)).length / Math.max(aw.size, ow.size); if (k > top) { top = k; best = x.o; } } return top >= 0.6 ? best : null; })();
+    const words = SAME_OF.get(a) || [a];
+    const neg = NEGATED.test(` ${a} `);
+    const list = opts.map(o => ({o, n:sm(o.text)})).filter(x => x.n && !PLACEHOLDER.test(x.n));
+    const unique = rows => rows.length === 1 ? rows[0].o : null;
+    const exact = list.filter(x => words.includes(x.n));
+    if (exact.length) return unique(exact);
+    const safe = list.filter(x => NEGATED.test(` ${x.n} `) === neg);
+    if (words.includes('yes') || words.includes('no')) {
+      return unique(safe.filter(x => words.some(w => w.length > 1 && x.n.startsWith(w + ' ')) && !/(?:^| )(?:yes|نعم) .*?(?:no|لا)(?: |$)|(?:^| )(?:no|لا) .*?(?:yes|نعم)(?: |$)/.test(x.n)));
+    }
+    const has = (hay,w) => ` ${hay} `.includes(` ${w} `);
+    return unique(safe.filter(x => words.some(w => w.length >= 3 && has(x.n,w)) || (x.n.length >= 4 && has(a,x.n))));
   }
   /* a type-ahead (city, school, skill): wait for the list and click the suggestion that MEANS the value — never just the first one (v0.4 form-fill.js) */
   async function pickSuggestion(el, value) {
     const rt = el.getRootNode?.() || document, Q = '[role="listbox"] [role="option"], [role="option"], [data-automation-id="promptOption"], .basic-typeahead__selectable';
     for (let t = 0; t < 10; t++) {
       await HA.sleep(t ? 250 : 600);
-      const opts = [...new Set([...(rt.querySelectorAll?.(Q) || []), ...document.querySelectorAll(Q)])].filter(vis).map((o) => ({ o, text: clean(o.innerText || o.textContent || "") })).filter((x) => x.text);
+      if (!el.isConnected || el.disabled || el.getAttribute('aria-disabled') === 'true') return false;
+      // An ARIA owner can point to a portal elsewhere in the document. Never
+      // pick from an unrelated listbox while the owned one is still loading.
+      const ids = (el.getAttribute('aria-controls') || el.getAttribute('aria-owns') || '').trim().split(/\s+/).filter(Boolean);
+      const roots = ids.length ? ids.map(id => rt.getElementById?.(id) || document.getElementById(id)).filter(Boolean) : [rt,document];
+      const nodes = [...new Set(roots.flatMap(r => [...r.querySelectorAll(Q)]))].filter(o => vis(o) && !o.closest('[aria-hidden=true],[aria-disabled=true],[disabled],a[href],button[type=submit]') && !o.querySelector('a,button,input'));
+      if (!ids.length && new Set(nodes.map(o => o.closest('[role=listbox]') || o.parentElement)).size > 1) continue;
+      const opts = nodes.map(o => ({o,text:clean(o.innerText || o.textContent || '')})).filter(x=>x.text);
       if (!opts.length) continue;
-      const hit = pickOption(opts, value) || (opts.length === 1 ? opts[0] : null);
+      const hit = pickOption(opts, value);
       if (hit) { hit.o.click(); return true; }
       if (t >= 4) return false;                      // a list is there but nothing in it is our value: leave it (a wrong city is worse than an empty one)
     }
@@ -374,6 +437,13 @@
     if (/certificat|course|training|شهاده|شهادات|دوره|دورات/.test(b)) return "cert";
     if (/photo|picture|avatar|headshot|profile.?(pic|image)|selfie|صوره/.test(b) || (acc && acc.split(",").every((x) => /^\s*(image\/|\.(png|jpe?g|webp|gif|heic))/.test(x)))) return "photo";
     return /pdf|doc/.test(acc) ? "doc" : "unknown";
+  }
+  /* does this file fit the field's «accept» list («.pdf», «application/pdf», «image/*»…)? No list = anything. A Word CV in a PDF-only field was
+     uploaded without a word (training ground 2026-12-19) — the site then refuses it or keeps an empty field. */
+  function fileFits(inp, f) {
+    const acc = String(inp?.accept || "").toLowerCase().split(",").map((x) => x.trim()).filter(Boolean); if (!acc.length) return true;
+    const name = String(f?.name || "").toLowerCase(), type = String(f?.type || "").toLowerCase(), ext = (/\.[a-z0-9]+$/.exec(name) || [""])[0];
+    return acc.some((a) => (a.startsWith(".") ? ext === a : a.endsWith("/*") ? type.startsWith(a.slice(0, -1)) : type === a));
   }
   const fetchDoc = (id) => HA.ext.runtime.sendMessage({ type: "fill:file", id }).then((r) => (r?.ok ? r.file : null)).catch(() => null);
 
@@ -416,12 +486,14 @@
       if (el.tagName === "SELECT") {
         if (el.value && !/^(select|choose|اختر|--)/i.test(el.selectedOptions[0]?.textContent.trim() || "")) continue;
         const ans = answerFor(b, el, A);
-        const opts = [...el.options].filter((o) => o.value && !/^(select|choose|اختر|--)/i.test(o.textContent.trim())).map((o) => ({ o, text: clean(o.textContent) }));
+        const opts = [...el.options].filter((o) => o.value && !o.disabled && !/^(select|choose|اختر|--)/i.test(o.textContent.trim())).map((o) => ({ o, text: clean(o.textContent) }));
         const hit = ans != null && ans !== "" ? pickOption(opts, ans) : null;
         if (hit) { setVal(el, hit.o.value); mark(el); exp.push({ el, q, kind: "select", v: hit.o.value, text: hit.text }); filled.push(q); detail.push({ q, a: hit.text, src: srcNow() }); } else if (isRequired(el)) unknown.push({ q, why: "سؤال ما عندنا إجابة له", options: opts.map((o) => o.text).slice(0, 6) });
         continue;
       }
       // text-like
+      /* a number already in the box (LinkedIn / the site prefilled «+966…») next to its own country-code box: the SAME number, re-typed without the code */
+      if (el.value && isPhoneBox(el, b) && parsePhone(el.value)) { const ctx = phoneCtx(el); if (ctx.split) { const local = formatPhone(el.value, ctx); if (local !== el.value.trim()) { el.focus?.(); setVal(el, local); mark(el); note?.(`📞 رقم الجوال بدون مفتاح الدولة (${local.length} أرقام) — المفتاح في خانته`); } continue; } }
       if (el.value && el.value.trim() && !el.hasAttribute("data-ha-filled")) continue;
       let ans = answerFor(b, el, A);
       if (ans != null && el.type === "number") { const n = String(ans).match(/\d+(?:\.\d+)?/); ans = n ? n[0] : null; }
@@ -439,19 +511,21 @@
       const inputs = [...root.querySelectorAll("input[type=file]")].filter((i) => !i.disabled && !i.files?.length);
       const kinds = new Map(inputs.map((i) => [i, fileKind(i)]));
       const put = (inp, list) => {
+        list = list.filter((f) => fileFits(inp, f));
+        if (!list.length) { unknown.push({ q: labelOf(inp) || "رفع ملف", why: `الخانة تقبل ${String(inp.accept).slice(0, 40)} بس` }); return false; }
         const dt = new DataTransfer();
         for (const f of inp.multiple ? list : list.slice(0, 1)) dt.items.add(new File([HA.fromB64(f.b64)], f.name, { type: f.type || "application/octet-stream" }));
         inp.files = dt.files;
         inp.dispatchEvent(new Event("input", { bubbles: true })); inp.dispatchEvent(new Event("change", { bubbles: true }));
-        mark(inp);
+        mark(inp); return true;
       };
       if (cvFile) {
         const generic = inputs.filter((i) => ["doc", "unknown"].includes(kinds.get(i)));
         const target = inputs.find((i) => kinds.get(i) === "cv") || (strictFiles ? null : generic.find((i) => kinds.get(i) === "doc") || (generic.length === 1 ? generic[0] : null));
-        if (target) { try { put(target, [cvFile]); files.push("السيرة"); } catch { /* the site blocks programmatic file set */ } }
+        if (target) { try { if (put(target, [cvFile])) files.push("السيرة"); } catch { /* the site blocks programmatic file set */ } }
       }
       if (photoFile) {
-        for (const i of inputs.filter((x) => kinds.get(x) === "photo")) { try { put(i, [photoFile]); files.push("الصورة الشخصية"); break; } catch { /* */ } }
+        for (const i of inputs.filter((x) => kinds.get(x) === "photo")) { try { if (put(i, [photoFile])) { files.push("الصورة الشخصية"); break; } } catch { /* */ } }
       }
       const mine = [...(docs || [])].filter((d) => !d.noFile).sort((a, b) => (b.at || 0) - (a.at || 0));        // a certificate saved by name only has no file to attach
       for (const i of inputs) {
@@ -460,7 +534,7 @@
         try {
           const list = [];
           for (const d of (i.multiple ? pick : pick.slice(0, 1))) { const f = await getDoc(d.id); if (f?.b64) list.push(f); }
-          if (list.length) { put(i, list); files.push(...(i.multiple ? pick : pick.slice(0, 1)).map((d) => d.title || d.name)); }
+          if (list.length && put(i, list)) { files.push(...(i.multiple ? pick : pick.slice(0, 1)).map((d) => d.title || d.name)); }
         } catch { /* */ }
       }
     }
@@ -577,7 +651,7 @@
       }
       const q = clean(labelOf(el) || el.placeholder || el.name || "").slice(0, 200); if (!q) continue;
       if (el.tagName === "SELECT") {
-        const opts = [...el.options].filter((o) => o.value && !/^(select|choose|اختر|--)/i.test(o.textContent.trim()));
+        const opts = [...el.options].filter((o) => o.value && !o.disabled && !/^(select|choose|اختر|--)/i.test(o.textContent.trim()));
         items.push({ ...base, type: "select", q, options: opts.map((o) => clean(o.textContent)).slice(0, 60), value: opts.includes(el.selectedOptions[0]) ? clean(el.selectedOptions[0].textContent) : "" });
         els.push({ kind: "select", el, opts }); continue;
       }
@@ -599,15 +673,15 @@
     }
     if (e.kind === "select") { const o = e.opts.find((x) => HA.norm(clean(x.textContent)) === HA.norm(v)); if (!o) return false; setVal(e.el, o.value); mark(e.el); return e.el.value === o.value; }
     if (e.priv || BLOCK.test(blobOf(e.el))) return false;
-    let val = v; if (e.el.type === "number") { const n = v.match(/\d+(?:\.\d+)?/); if (!n) return false; val = n[0]; }
+    let val = v; if (isPhoneBox(e.el, HA.norm(labelOf(e.el))) && parsePhone(v)) val = phoneFor(v, e.el); if (e.el.type === "number") { const n = v.match(/\d+(?:\.\d+)?/); if (!n) return false; val = n[0]; }
     e.el.focus?.(); setVal(e.el, val); mark(e.el);
     if (e.el.getAttribute("role") === "combobox" || e.el.getAttribute("aria-autocomplete")) await pickSuggestion(e.el, val);
     return true;
   }
 
   HA.autofill = {
-    snapshot, applyFix, pickOption, honeypot,
-    moreFacts, selfHeal, labelOf, vis, fileKind, BLOCK, IDISH, birthFor, blobOf, isRequired, setVal, mark, clean,
+    snapshot, applyFix, pickOption, pickSuggestion, honeypot, parsePhone, formatPhone, phoneCtx, phoneFor, isPhoneBox, isCodeCtl,
+    moreFacts, selfHeal, labelOf, vis, fileKind, fileFits, BLOCK, IDISH, birthFor, blobOf, isRequired, setVal, mark, clean,
     fillIn,
     /* the helper-panel "fill my details" button */
     async run({ profile, cvFile, photoFile, docs, answers, strictFiles }) {

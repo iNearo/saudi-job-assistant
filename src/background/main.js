@@ -12,7 +12,7 @@
     const url = APP() + (hash ? "#" + hash : "");
     const tabs = await ext.tabs.query({ url: APP() + "*" }).catch(() => []);
     if (tabs[0]) { await ext.tabs.update(tabs[0].id, { active: true, url: hash ? url : undefined }); await ext.windows.update(tabs[0].windowId, { focused: true }).catch(() => {}); }
-    else await ext.tabs.create({ url });
+    else { const w = await HA.homeWin?.().catch(() => undefined); await ext.tabs.create({ url, ...(w != null ? { windowId: w } : {}) }); }
   }
   ext.action.onClicked.addListener(() => openApp());
   /* install / update / reload: the person's data in chrome.storage.local is never touched here (an update keeps it; a fresh install that finds old data goes straight to the app) */
@@ -55,6 +55,21 @@
     if (cvCache.at !== cv.at) cvCache = { at: cv.at, ctx: { text: cv.text, tokenSet: new Set(HA.tokens(cv.text)) } };
     return cvCache.ctx;
   }
+  /* skills match for many jobs in a few Rust calls (lib/tawzeef.wasm) → a context whose skillFor(job) answers from that batch.
+     Any failure → the plain context: scoreJob then uses its old word overlap. */
+  const skillText = (j) => `${j.title || ""}\n${(j.description || j.snippet || "").slice(0, 12000)}`;
+  async function withSkills(cv, list) {
+    if (!cv?.text || !list.length) return cv;
+    const map = new Map();
+    try {
+      for (let i = 0; i < list.length; i += 150) {
+        const r = await HA.native.call("skills", { cv: cv.text.slice(0, 300000), jobs: list.slice(i, i + 150).map((j) => ({ id: j.id, text: skillText(j) })) });
+        if (!r?.results) return cv;
+        for (const x of r.results) map.set(x.id, x);
+      }
+    } catch { return cv; }
+    return { ...cv, skillFor: (j) => map.get(j.id) || null };
+  }
     /* goals saved by older versions: one free «cities» list → the new places fields; no cities used to mean «anywhere» */
   async function getGoals() {
     const g0 = await HA.store.get("goals", null);
@@ -67,10 +82,11 @@
   }
 
   function applyScore(job, sc) {
-    return { ...job, score: sc.score, level: sc.level, years: sc.years, trackId: sc.trackId, why: sc.why, verdict: sc.verdict, goalOk: sc.goalOk, locOk: sc.locOk, gateWhy: sc.gateWhy, gv: 2 };
+    return { ...job, score: sc.score, level: sc.level, years: sc.years, trackId: sc.trackId, why: sc.why, verdict: sc.verdict, have: sc.have, missing: sc.missing, goalOk: sc.goalOk, locOk: sc.locOk, gateWhy: sc.gateWhy, gv: 3 };          // gv 3: Saudi Arabia only (jobs located abroad are re-scored out)
   }
   async function upsertJobs(list, meta = {}) {
-    const [goals, cv] = [await getGoals(), await cvCtx()];
+    const [goals, cv0, now] = [await getGoals(), await cvCtx(), await HA.store.get("jobs", {})];
+    const cv = await withSkills(cv0, list.filter((j) => j.url && j.title).map((j) => { const id = jobId(j.url), o = now[id]; return { ...j, id, description: j.description || o?.description || "" }; }));
     let added = 0; const ids = [];
     await HA.store.patch("jobs", (jobs) => {
       for (const j of list) {
@@ -88,7 +104,8 @@
     return { added, ids };
   }
   async function rescoreAll() {
-    const [goals, cv] = [await getGoals(), await cvCtx()];
+    const [goals, cv0, now] = [await getGoals(), await cvCtx(), await HA.store.get("jobs", {})];
+    const cv = await withSkills(cv0, Object.entries(now).map(([id, j]) => ({ ...j, id })));
     await HA.store.patch("jobs", (jobs) => { for (const k of Object.keys(jobs)) { const j = jobs[k]; jobs[k] = { ...applyScore(j, HA.scoreJob(j, goals, cv)), aiNote: undefined }; } return jobs; }, {});
   }
 
@@ -158,7 +175,7 @@
   const autoCfg = async () => (await HA.store.get("settings", {})).auto || {};
   const PERF = { tabs: 0, reused: 0, t0: 0 };          // [PERF] what a search opens (Live Debug / debug bridge)
   /* a page the search shows (only when «اعرض صفحات البحث» is on): a normal background tab with the green bar, closed once it is read */
-  async function openTab(url, kind, text) { const tab = await ext.tabs.create({ url, active: false }); PERF.tabs++; if (text) BANNER.set(tab.id, { text, lines: [] }); return { tab }; }
+  async function openTab(url, kind, text) { const w = await HA.homeWin?.().catch(() => undefined), tab = await ext.tabs.create({ url, active: false, ...(w != null ? { windowId: w } : {}) }); PERF.tabs++; if (text) BANNER.set(tab.id, { text, lines: [] }); return { tab }; }
   async function closeTab(o) { BANNER.delete(o.tab.id); await ext.tabs.remove(o.tab.id).catch(() => {}); }
   /* searching WITHOUT opening and closing pages: while a search runs, each site gets ONE background tab — never a window, never focus — that is
      re-used for every query and job page of that site, and closed once when the search ends. «auto.showSearch: true» (Settings → المواقع والتقديم →
@@ -185,7 +202,7 @@
       }
       SEARCH_TABS.delete(key);
     }
-    const t = await ext.tabs.create({ url, active: false }); PERF.tabs++;
+    const w = await HA.homeWin?.().catch(() => undefined), t = await ext.tabs.create({ url, active: false, ...(w != null ? { windowId: w } : {}) }); PERF.tabs++;
     const wait = loadDone(t.id);
     ext.tabs.update(t.id, { autoDiscardable: false }).catch(() => {});          // the browser must not unload it between two queries
     SEARCH_TABS.set(key, t.id); await wait;
@@ -229,7 +246,7 @@
     if (!goals.platforms.length) { const e = new Error("كل المواقع اللي اخترتها مطفّاة — شغّل موقع واحد على الأقل من «حساباتي والتقديم»."); e.code = "sites_off"; e.sites = chosen; throw e; }
     /* the announcement sites need no goals; LinkedIn / Bayt / … do */
     const siteChosen = goals.platforms.some((id) => HA.PLATFORMS.find((p) => p.id === id && p.kind !== "listing")), listChosen = goals.platforms.some((id) => HA.PLATFORMS.find((p) => p.id === id && p.kind === "listing"));
-    const missing = !goals.tracks?.length ? "اختر مساراً واحداً على الأقل (خريج جديد، مبتدئ…)." : (!goals.titlesAll && !goals.titles?.length) ? "اختر نوع وظيفة، أو فعّل «كل الوظائف المتاحة»." : (!goals.placesAll && !goals.places?.length && !goals.customPlaces?.length) ? "اختر مدينة أو منطقة أو دولة، أو فعّل «الكل»." : "";
+    const missing = !goals.tracks?.length ? "اختر مساراً واحداً على الأقل (خريج جديد، مبتدئ…)." : (!goals.titlesAll && !goals.titles?.length) ? "اختر نوع وظيفة، أو فعّل «كل الوظائف المتاحة»." : (!goals.placesAll && !goals.places?.length && !goals.customPlaces?.length) ? "اختر مدينة أو منطقة، أو فعّل «كل مدن السعودية»." : "";
     const gap = auto ? "" : missing;          // the automation fills the gaps itself (any level, any job type, Saudi Arabia) — it never skips LinkedIn because a box was left empty
     if (siteChosen && gap && !listChosen) throw new Error(gap);
     /* «كل الوظائف» (or no titles) with the field gate on: search WORDS from his field (major + CV), not a blind first page — Jadarat in particular has no way to browse thousands of ads */
@@ -405,6 +422,7 @@
   async function setApp(id, patch, note) {
     await HA.store.patch("apps", (apps) => {
       const a = apps[id] || { history: [] };
+      if (!Array.isArray(a.history)) a.history = [];          // older / imported records may have none
       if (patch.status && patch.status !== a.status) a.history.push({ t: Date.now(), status: patch.status, note: note || "" });
       apps[id] = { ...a, ...patch };
       return apps;
@@ -426,6 +444,7 @@
     if (d.reason === "install") await note("ha-welcome", "مساعد التوظيف جاهز 👋", "أكمل الإعداد من الصفحة اللي انفتحت. وثبّت الأيقونة 📌 من قائمة الإضافات (🧩) عشان تنتبه لتنبيهاتها.", true);
   });
   refreshBadge();
+  HA.notify.expire().catch(() => {});          // old unread notices (3+ days) stop counting on the icon; the listener below repaints it
   ext.storage.onChanged.addListener((c, area) => { if (area === "local" && (c.onboarded || c.notices)) refreshBadge(); });
   /* a click opens the exact place: the waiting tab (sign-in, paused before submit), the review pop-ups, or the dashboard view of that notice */
   async function openNotice(n) {
@@ -482,7 +501,7 @@
          like a person, look at the drawn page in a background tab before believing it */
       if (s.ready && !s.wall) HA.devlog?.auto("info", `login check: ${PNAME[pl] || pl} looks signed out in the page text — looking at the drawn page to be sure`);
     }
-    return withTab(url, async (tid) => { const r = await probeTab(tid, pl === "jadarat" ? 16 : 8); /* Jadarat draws its page slowly (often past 12 s) */ const t = await ext.tabs.get(tid).catch(() => null); return { ...(r || {}), url: t?.url || "" }; }, "", null, true);
+    return withTab(url, async (tid) => { const r = await probeTab(tid, pl === "jadarat" ? 36 : 8); /* Jadarat draws its page slowly (often past 12 s) */ const t = await ext.tabs.get(tid).catch(() => null); return { ...(r || {}), url: t?.url || "" }; }, "", null, true);
   };
   const setAccount = (pl, patch) => HA.store.patch("accounts", (a) => ({ ...a, [pl]: { ...(a[pl] || {}), ...patch, at: Date.now() } }), {});
   /* signed in? true / false / null (couldn't tell). Read-only: opens a background tab and looks at the page. */
@@ -504,7 +523,7 @@
   }
   /* «سجّل دخول» in the program: the site's sign-in page opens in a normal tab; once the person is in we notice it ourselves and that tab closes */
   async function startLoginWatch(pl) {
-    const t = await ext.tabs.create({ url: LOGIN_URL[pl] || PROBE_URL[pl], active: true });
+    const w = await HA.homeWin?.().catch(() => undefined), t = await ext.tabs.create({ url: LOGIN_URL[pl] || PROBE_URL[pl], active: true, ...(w != null ? { windowId: w } : {}) });
     await HA.store.set("loginWatch", { platform: pl, tabId: t.id, until: Date.now() + 15 * 60e3 });
     return { opened: true };
   }
@@ -581,7 +600,7 @@
     },
     rescore: async () => { await rescoreAll(); return {}; },
     "job:score": async ({ job }) => {
-      const [goals, cv] = [await getGoals(), await cvCtx()], sc = HA.scoreJob(job, goals, cv), id = jobId(job.url);
+      const [goals, cv0] = [await getGoals(), await cvCtx()], id = jobId(job.url), cv = await withSkills(cv0, [{ ...job, id }]), sc = HA.scoreJob({ ...job, id }, goals, cv);
       const jobs = await HA.store.get("jobs", {}), apps = await HA.store.get("apps", {});
       return { score: sc, id, status: jobs[id]?.status || null, app: apps[id]?.status || null, ready: !!(goals.tracks?.length && (await HA.store.get("profile", null))) };
     },
@@ -608,7 +627,7 @@
         return { ok: true, answers: out };
       } catch (e) { return { ok: false, why: String(e.message || e).slice(0, 100), answers: [] }; }
     },
-    "fill:data": async (_m, sender) => { const SETX = await HA.store.get("settings", {}); let profile = await HA.store.get("profile", null); if (profile && !profile.city) profile = { ...profile, city: HA.cityFromCv?.((await HA.store.get("cv", null))?.text) || "" }; const task = sender?.tab ? Object.values(await HA.store.get("applyTasks", {})).find((t) => t.tabId === sender.tab.id) : null, tcv = task ? await HA.cvtailor.file(task.id) : null; const cvF = tcv || (await HA.store.get("cvFile", null)), cvMeta = await HA.store.get("cv", null); return { profile, cvFile: cvF, cvInfo: { name: cvF?.name || "", tailored: !!tcv, has: !!cvF?.b64 || !!cvF?.data, at: cvMeta?.at || cvMeta?.updatedAt || null, chars: String(cvMeta?.text || "").length },  photoFile: await HA.store.get("photoFile", null), docs: await HA.store.get("docs", []), answers: await HA.getAnswers(), cvText: String((await HA.store.get("cv", null))?.text || "").slice(0, 30000), jobText: await (async () => { const j = task ? (await HA.store.get("jobs", {}))[task.id] : null; return j ? `${j.title || ""}\n${j.salary || ""}\n${String(j.description || j.snippet || "").slice(0, 6000)}` : ""; })(), reqCheck: ((await HA.store.get("settings", {})).apply || {}).reqCheck !== false, reqStrict: ((await HA.store.get("settings", {})).apply || {}).strict === true, trusted: ((await HA.store.get("settings", {})).apply || {}).trusted !== false, aiForms: ((await HA.store.get("settings", {})).answers || {}).aiForms !== false, reviewSecs: Number.isFinite(Number(SETX.apply?.reviewSecs)) && SETX.apply?.reviewSecs !== "" && SETX.apply?.reviewSecs != null ? Number(SETX.apply.reviewSecs) : 10, liExternal: ((await HA.store.get("settings", {})).apply || {}).liExternal === true }; },
+    "fill:data": async (_m, sender) => { const SETX = await HA.store.get("settings", {}); let profile = await HA.store.get("profile", null); if (profile && !profile.city) profile = { ...profile, city: HA.cityFromCv?.((await HA.store.get("cv", null))?.text) || "" }; const task = sender?.tab ? Object.values(await HA.store.get("applyTasks", {})).find((t) => t.tabId === sender.tab.id) : null, tcv = task ? await HA.cvtailor.file(task.id) : null; const cvF = tcv || (await HA.store.get("cvFile", null)), cvMeta = await HA.store.get("cv", null); return { profile, cvFile: cvF, cvInfo: { name: cvF?.name || "", tailored: !!tcv, has: !!cvF?.b64 || !!cvF?.data, at: cvMeta?.at || cvMeta?.updatedAt || null, chars: String(cvMeta?.text || "").length },  photoFile: await HA.store.get("photoFile", null), docs: await HA.store.get("docs", []), answers: await HA.getAnswers(), cvText: String((await HA.store.get("cv", null))?.text || "").slice(0, 30000), jobText: await (async () => { const j = task ? (await HA.store.get("jobs", {}))[task.id] : null; return j ? `${j.title || ""}\n${j.salary || ""}\n${String(j.description || j.snippet || "").slice(0, 6000)}` : ""; })(), reqCheck: ((await HA.store.get("settings", {})).apply || {}).reqCheck !== false, reqStrict: ((await HA.store.get("settings", {})).apply || {}).strict === true, trusted: ((await HA.store.get("settings", {})).apply || {}).trusted !== false, aiForms: ((await HA.store.get("settings", {})).answers || {}).aiForms !== false, reviewSecs: Number.isFinite(Number(SETX.apply?.reviewSecs)) && SETX.apply?.reviewSecs !== "" && SETX.apply?.reviewSecs != null ? Number(SETX.apply.reviewSecs) : 10, liExternal: ((await HA.store.get("settings", {})).apply || {}).liExternal !== false }; },
     "fill:file": async ({ id }) => { const meta = (await HA.store.get("docs", [])).find((d) => d.id === id); const b64 = meta && (await HA.store.get("docb:" + id, null)); if (!b64) throw new Error("المستند غير موجود"); return { file: { name: meta.name, type: meta.type, b64 } }; },
     "accounts:check": async ({ platform, open }) => { for (const pl of platform ? [platform] : SITE_PLATFORMS) await (CHECKING[pl + ":" + !!open] ||= checkAccount(pl, open).finally(() => delete CHECKING[pl + ":" + !!open])); return { accounts: await HA.store.get("accounts", {}) }; },
     "account:login": async ({ platform }) => startLoginWatch(platform),
@@ -629,14 +648,15 @@
       let has = false; try { has = await ext.permissions.contains({ permissions: ["debugger"] }); } catch { /* */ }
       if (!has || !ext.debugger) return { ok: false, why: "إذن «debugger» غير مفعّل (يطلبه البرنامج عند «ابدأ»)" };
       /* a page in a minimized window or a background tab draws nothing, and the browser's mouse event then waits for a frame forever: skip it there (the plain click already ran) */
-      { const tb = await ext.tabs.get(tabId).catch(() => null), wn = tb && (await ext.windows.get(tb.windowId).catch(() => null)); if (!tb?.active || wn?.state === "minimized") return { ok: false, why: "the tab is hidden — no real click" }; }
+      const held = !!HA.live?.has(tabId);          // live view: the engine already holds this tab's debugger and the page draws as if shown — click through it, never detach it
+      { const tb = await ext.tabs.get(tabId).catch(() => null), wn = tb && (await ext.windows.get(tb.windowId).catch(() => null)); if (!held && (!tb?.active || wn?.state === "minimized")) return { ok: false, why: "the tab is hidden — no real click" }; }
       const tgt = { tabId }, z = (await ext.tabs.getZoom(tabId).catch(() => 1)) || 1; x *= z; y *= z;          // the page may be zoomed out (the small work window): the browser clicks in screen units, not the page's
       try {
-        await ext.debugger.attach(tgt, "1.3");
+        if (!held) await ext.debugger.attach(tgt, "1.3");
         try {
           const ev = (type, extra = {}) => ext.debugger.sendCommand(tgt, "Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1, ...extra });
           await limit((async () => { await ev("mouseMoved", { button: "none", clickCount: 0 }); await HA.sleep(120); await ev("mousePressed"); await HA.sleep(90); await ev("mouseReleased"); })(), 5000, "النقرة الحقيقية");          // never hang the form on one click
-        } finally { try { await ext.debugger.detach(tgt); } catch { /* */ } }
+        } finally { if (!held) { try { await ext.debugger.detach(tgt); } catch { /* */ } } }
         return { ok: true };
       } catch (e) { return { ok: false, why: String(e.message || e).slice(0, 120) }; }
     },
@@ -667,6 +687,10 @@
     },
     /* Gmail, read-only, no setup: the person's signed-in Gmail in this browser — only for the code / link a company site e-mails during a sign-up («رموز التحقق من Gmail») */
     "gmail:status": async () => HA.gmail.status(),
+    "gmail:signals": async (_, sender) => {
+      if (!sender.url?.startsWith(ext.runtime.getURL("app/"))) throw new Error("not allowed");
+      return {signals: await HA.gmail.jobSignals()};
+    },
     /* the company-site password the tool made: only for the extension's own page (the person's click in «المواقع»), never for a web page */
     "vault:reveal": async ({ host }, sender) => { if (!String(sender?.url || "").startsWith(ext.runtime.getURL("app/"))) throw new Error("not allowed"); const v = await HA.vault.get(host); return { password: v?.password || "", email: v?.email || "" }; },
     "vault:del": async ({ host }, sender) => { if (!String(sender?.url || "").startsWith(ext.runtime.getURL("app/"))) throw new Error("not allowed"); await HA.vault.del(host); return {}; },
@@ -679,6 +703,9 @@
     "ai:test": async ({ cfg }) => HA.ai.diagnose(cfg),
     "ai:reviewCv": async (m) => { const r = await HA.ai.reviewCv(m); if (!r) throw new Error("المساعد غير مفعّل أو ما رجع رد. تأكد من المفتاح في الإعدادات."); return r; },
   };
+  ext.storage.onChanged.addListener((c, area) => {
+    if (area === "local" && (c.apps || c.companySites || c.appliedRoles)) HA.native.mirror().catch(() => {});
+  });
   HA.agent.setApp = setApp;
   /* what the apply engine (background/engine.js) uses */
   HA.core = { recordApply, setApp, offSite, hostPlatform };
@@ -691,8 +718,30 @@
   });
 
   /* ---------- resilience: a worker that woke up continues a search; a run is never continued by itself ---------- */
-  async function resume() { HA.agent?.resume?.(); await HA.engine.reset("توقف التشغيل (المتصفح أوقف الإضافة مؤقتاً) — اضغط ابدأ من جديد"); const st = await HA.store.get("searchState", null); if (st?.running) loop(); }
-  ext.alarms.onAlarm.addListener(async (a) => { if (a.name === "ha-watch") resume(); });
+  async function resume() { HA.agent?.resume?.(); await HA.engine.reset("توقف التشغيل (المتصفح أوقف الإضافة مؤقتاً) — اضغط ابدأ من جديد"); const st = await HA.store.get("searchState", null); if (st?.running) loop(); else await ext.alarms.clear("ha-watch").catch(() => {}); }          // no search left: the minute alarm stops waking the browser (it logged «extension started» every minute)
+  const MAIL_ALARM = 'ha-mail-signals';
+  async function mailSchedule() {
+    if ((await HA.store.get('settings',{})).mailWatch !== true) {
+      await ext.alarms.clear(MAIL_ALARM); await HA.store.remove('mailCounts'); return;
+    }
+    if (!(await ext.alarms.get(MAIL_ALARM))) await ext.alarms.create(MAIL_ALARM,{delayInMinutes:1,periodInMinutes:15});
+  }
+  ext.storage.onChanged.addListener((c,area) => {
+    if (area==='local' && c.settings && c.settings.oldValue?.mailWatch !== c.settings.newValue?.mailWatch) mailSchedule().catch(()=>{});
+  });
+  mailSchedule().catch(()=>{});
+  ext.alarms.onAlarm.addListener(async (a) => {
+    if (a.name === 'ha-watch') return resume();
+    if (a.name !== MAIL_ALARM || (await HA.store.get('settings',{})).mailWatch !== true) return;
+    const last=await HA.store.get('mailCounts',{});
+    const hits=await HA.gmail.jobSignals().catch(()=>null);
+    const prefs=await HA.store.get('settings',{});
+    if (prefs.mailWatch!==true) return;
+    if (!hits) return HA.store.set('mailCounts',{...last,error:true});
+    const counts=HA.gmail.digest(prefs,hits,last.latest || 0);
+    await HA.store.set('mailCounts',{...counts,at:Date.now()});
+    if (last.at && counts.newCount) note('ha-mail-update','تحديثات التوظيف',`في Gmail ${counts.newCount} رسالة جديدة محتملة عن طلب أو مقابلة.`,false);
+  });
   ext.runtime.onStartup?.addListener(startup);
   /* a NEW browser session: nothing starts by itself — every run still marked «running» is stopped (storage.session is emptied whenever the browser closes) */
   async function freshSession() { try { const s = ext.storage?.session; if (!s) return false; if ((await s.get("haAlive"))?.haAlive) return false; await s.set({ haAlive: Date.now() }); return true; } catch { return false; } }

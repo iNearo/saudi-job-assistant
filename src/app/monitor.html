@@ -16,9 +16,19 @@
   .mtop h1 { font-size: 18px; }
   .mtop .grow { flex: 1; }
   .tot { display: flex; gap: var(--s2); flex-wrap: wrap; }
-  .grid4 { flex: 1; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: var(--s3); padding: var(--s3); min-height: 0; }
-  .grid4.n1 { grid-template-columns: 1fr; grid-template-rows: 1fr; }
-  .grid4.n2 { grid-template-rows: 1fr; }
+  .grid4 { flex: 1; display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: minmax(0, 1fr); gap: var(--s3); padding: var(--s3); min-height: 0; }
+  .grid4.n1 { grid-template-columns: 1fr; }
+  .grid4 { overflow-y:auto; }
+  .grid4.n4 { grid-auto-rows:minmax(325px,1fr); }
+  @media (max-width:760px) { .grid4 { grid-auto-rows:minmax(360px,1fr); } }
+  @media (min-width: 1120px) {
+    .grid4.n3 { grid-template-columns: repeat(3,minmax(0,1fr)); }
+    .grid4.n3 > .pane:last-child:last-child { grid-column: auto; }
+  }
+  #zoom { border: 0; padding: 0; background: var(--card); margin: auto; max-width: 96vw; max-height: 96vh; }
+  #zoom::backdrop { background: #000b; }
+  #zoom img { display:block; max-width:94vw; max-height:88vh; cursor:zoom-out; }
+  #zoom button { margin: 6px; }
   .grid4.n3 > .pane:last-child { grid-column: 1 / -1; }      /* 3 sites: the third fills the whole bottom row, no empty corner */
   .pane { display: flex; flex-direction: column; min-height: 0; background: var(--card); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
   .pane.wait { border-color: var(--gold); box-shadow: 0 0 0 2px color-mix(in srgb, var(--gold) 30%, transparent); }
@@ -33,17 +43,50 @@
   .pill .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
   .pill.run .dot { animation: pulse 1.6s var(--ease) infinite; }
   @keyframes pulse { 50% { opacity: .25; } }
-  .pb { flex: 1; display: grid; grid-template-rows: minmax(0, 1fr) auto; min-height: 0; }
-  .shot { min-height: 0; background: var(--soft); display: grid; place-items: center; overflow: hidden; }
-  .shot img { width: 100%; height: 100%; object-fit: cover; object-position: top; }
-  .shot .none { color: var(--mute); font-size: 12.5px; padding: var(--s3); text-align: center; }
-  .feed { list-style: none; margin: 0; padding: var(--s2) var(--s3); font-size: 13px; max-height: 9.5em; overflow: auto; border-top: 1px solid var(--line); }
+  .pb { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+  .shot { flex: 1 1 0; min-height: 0; background: var(--soft); overflow: hidden; position: relative; }      /* the picture gets its own height — the steps list no longer squeezes it to a strip */
+  .shot img { width: 100%; height: 100%; object-fit: contain; display: block; object-position: center; cursor: zoom-in; }
+  .shot .age { position: absolute; inset-inline-start: 6px; bottom: 6px; background: rgba(0,0,0,.6); color: #fff; font-size: 11.5px; padding: 2px 8px; border-radius: 99px; }
+  .pb > .none { color: var(--mute); font-size: 12.5px; padding: var(--s2) var(--s3); background: var(--soft); }
+  .shot + .feed { flex: 0 1 22%; min-height: 3em; }
+  .feed { flex: 1; list-style: none; margin: 0; padding: var(--s2) var(--s3); font-size: 13px; min-height: 5em; overflow: auto; border-top: 1px solid var(--line); }
   .feed li { color: var(--mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .feed li:last-child { color: var(--ink); font-weight: 600; }
   .pf { display: flex; gap: var(--s2); padding: var(--s2) var(--s3); border-top: 1px solid var(--line); }
   .empty { margin: auto; text-align: center; color: var(--mute); }
   @media (prefers-reduced-motion: reduce) { .pill.run .dot { animation: none; } }
   @media (max-width: 760px) { .grid4 { grid-template-columns: 1fr; grid-template-rows: none; } }
+
+  /* command-centre look: agent cards with a live bar, a calm page sketch while no fresh picture, ✓ done / ● now steps */
+  body { background: var(--bg); }
+  .mtop { background: color-mix(in srgb, var(--card) 88%, transparent); backdrop-filter: blur(16px); }
+  .grid4 { gap: 14px; padding: 14px; }
+  .pane { border-radius: 15px; }
+  .pane.wait { border-color: var(--maybe); box-shadow: 0 0 0 3px color-mix(in srgb, var(--maybe) 18%, transparent); }
+  .ph { padding: 13px 15px; border-bottom: 0; }
+  .ph b { font-size: 15px; }
+  .pbar { height: 3px; background: var(--line); overflow: hidden; }
+  .pbar i { display: block; height: 100%; width: 100%; background: var(--brand); }
+  .pane.wait .pbar i { background: var(--maybe); }
+  .pane.idle .pbar i { background: var(--mute); }
+  .pbar.busy i { width: 38%; }
+  .pb > .none { flex: 0 0 auto; display: flex; flex-direction: column; gap: 10px; background: linear-gradient(var(--soft), var(--card)); padding: 16px; }
+  .ghost { position: relative; display: flex; flex-direction: column; gap: 9px; height: 120px; }
+  .ghost i { display: block; height: 8px; width: 62%; border-radius: 4px; background: var(--line); }
+  .ghost i.f { height: 24px; width: 100%; border-radius: 6px; background: none; border: 1px solid var(--line); }
+  .ghost i.s { width: 80%; }
+  .ghost .cur { position: absolute; width: 12px; height: 12px; border-radius: 50%; background: var(--brand); box-shadow: 0 0 12px var(--brand); top: 30px; left: 30px; }
+  .none .why { font-size: 12px; color: var(--mute); }
+  .feed li { padding: 3px 0; color: var(--mute); }
+  .feed li::before { content: "✓ "; color: var(--brand); }
+  .pane:not(.idle) .feed li:last-child { color: var(--ink); }
+  .pane:not(.idle) .feed li:last-child::before { content: "● "; color: var(--info); }
+  .pane.wait .feed li:last-child::before { color: var(--maybe); }
+  .pf { border-top: 0; padding: 0 15px 15px; }
+  @media (prefers-reduced-motion: no-preference) {
+    .pbar.busy i { animation: mSlide 1.4s ease-in-out infinite; } @keyframes mSlide { from { transform: translateX(100%); } to { transform: translateX(-270%); } }
+    .ghost .cur { animation: mMove 3s ease-in-out infinite; } @keyframes mMove { 50% { top: 86px; left: 60%; } }
+  }
 </style>
 </head>
 <body>
@@ -55,6 +98,7 @@
     <a class="btn sm" id="back" href="index.html">رجوع للبرنامج</a>
     <button class="btn danger sm" id="stop" type="button">■ إيقاف الكل</button>
   </header>
+  <dialog id="zoom" aria-label="معاينة مباشرة"><button class="btn sm" type="button">إغلاق ×</button><img alt="معاينة الصفحة"></dialog>
   <main class="grid4" id="grid"><div class="empty">ما فيه تشغيل شغّال الحين.</div></main>
   <script src="../lib/util.js"></script>
   <script src="monitor.js"></script>

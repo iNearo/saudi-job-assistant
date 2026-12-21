@@ -43,9 +43,24 @@
     extra: { type: "array", items: { type: "object", properties: { heading: { type: "string" }, items: { type: "array", items: { type: "string" } } }, required: ["heading", "items"] } },
   }, required: ["name", "skills", "experience", "education"] };
 
+  const BUL_MAX = 600, ITEM_MAX = 600, OLD_CUT = [200, 400];          // OLD_CUT: where copies made before 2026-12-19 were cut
+  /* a line the old reader cut exactly at 200 / 400 letters (mid-sentence, e.g. «…between tenants,») is finished from the CV's own text — up to the end of
+     that sentence only, never anything new */
+  function mend(doc, cvText) {
+    const flat = String(cvText || "").replace(/\s+/g, " ");
+    if (!doc || !flat) return doc;
+    const fix = (s) => {
+      const t = String(s || ""); if (!OLD_CUT.includes(t.length) || /[.!?؟]$/.test(t)) return s;
+      const i = flat.indexOf(t); if (i < 0) return s;
+      const m = /^[^.!?؟]{0,300}[.!?؟](?=\s|$)/.exec(flat.slice(i + t.length)); return m ? t + m[0] : s;
+    };
+    for (const e of doc.experience || []) e.bullets = (e.bullets || []).map(fix);
+    for (const x of doc.extra || []) x.items = (x.items || []).map(fix);
+    return doc;
+  }
   async function structure(cvText, cfg) {
     const key = "cvStruct:" + HA.hash(cvText), cached = await HA.store.get(key, null);
-    if (cached?.v === 1 && cached.data) return cached.data;
+    if (cached?.v === 2 && cached.data) return cached.data;          // v2: longer items kept whole (v1 cut a project line at 200 letters, mid-sentence)
     const raw = await HA.ai.json({ cfg, fast: true, maxTokens: 6000, schema: S_STRUCT,
       system: "You convert a resume into JSON sections. COPY the words EXACTLY as written in the resume (same language, same spelling, same numbers). Do not translate, summarise, correct, merge, reword or add anything. Put contact details (phone, e-mail, city, links) in `contact`. Anything that is not summary / skills / experience / education goes to `extra` with its own heading (certifications, languages, courses, projects, volunteering…). Keep the order of the resume.",
       user: "RESUME:\n" + String(cvText).slice(0, 14000) });
@@ -56,12 +71,12 @@
     const out = {
       name: clip(raw.name, 90), headline: keep(raw.headline || "", 0.7) ? clip(raw.headline, 120) : "", contact: (raw.contact || []).filter((x) => keep(x, 0.9)).map((x) => clip(x, 120)),
       summary: raw.summary && keep(raw.summary, 0.8) ? clip(raw.summary, 900) : "", skills: (raw.skills || []).filter((x) => keep(x, 0.9)).map((x) => clip(x, 70)).slice(0, 60),
-      experience: (raw.experience || []).slice(0, 12).map((e) => ({ role: keep(e.role || "", 0.7) ? clip(e.role, 100) : "", org: keep(e.org || "", 0.7) ? clip(e.org, 100) : "", period: keep(e.period || "", 0.7) ? clip(e.period, 50) : "", bullets: (e.bullets || []).filter((b) => keep(b, 0.8)).map((b) => clip(b, 400)).slice(0, 12) })).filter((e) => e.role || e.org),
+      experience: (raw.experience || []).slice(0, 12).map((e) => ({ role: keep(e.role || "", 0.7) ? clip(e.role, 100) : "", org: keep(e.org || "", 0.7) ? clip(e.org, 100) : "", period: keep(e.period || "", 0.7) ? clip(e.period, 50) : "", bullets: (e.bullets || []).filter((b) => keep(b, 0.8)).map((b) => clip(b, BUL_MAX)).slice(0, 12) })).filter((e) => e.role || e.org),
       education: (raw.education || []).slice(0, 8).map((e) => ({ degree: keep(e.degree || "", 0.7) ? clip(e.degree, 120) : "", org: keep(e.org || "", 0.7) ? clip(e.org, 100) : "", period: keep(e.period || "", 0.7) ? clip(e.period, 50) : "", details: e.details && keep(e.details, 0.8) ? clip(e.details, 200) : "" })).filter((e) => e.degree || e.org),
-      extra: (raw.extra || []).slice(0, 8).map((x) => ({ heading: clip(x.heading, 60), items: (x.items || []).filter((i) => keep(i, 0.8)).map((i) => clip(i, 200)).slice(0, 20) })).filter((x) => x.heading && x.items.length),
+      extra: (raw.extra || []).slice(0, 8).map((x) => ({ heading: clip(x.heading, 60), items: (x.items || []).filter((i) => keep(i, 0.8)).map((i) => clip(i, ITEM_MAX)).slice(0, 20) })).filter((x) => x.heading && x.items.length),
     };
     if (!out.name || total < 5 || kept / total < 0.8 || (!out.experience.length && !out.education.length)) return null;       // the AI did not read this CV faithfully → do not touch it
-    await HA.store.set(key, { v: 1, data: out, at: Date.now() });
+    await HA.store.set(key, { v: 2, data: out, at: Date.now() });
     return out;
   }
 
@@ -81,6 +96,18 @@
     const srcRaw = String(cvText), srcNorm = N(cvText), plan = { headline: "", summary: "", skills: null, order: {}, gaps: [] };
     if (raw.summary && factsOk(raw.summary, srcRaw, srcNorm) && String(raw.summary).length <= 700) plan.summary = clip(raw.summary, 700);
     if (raw.headline && factsOk(raw.headline, srcRaw, srcNorm) && String(raw.headline).length <= 120) plan.headline = clip(raw.headline, 120);
+    // Native selection returns indices only; keep the original strings and fact checks here.
+    const gaps = (raw.gaps || []).map((x) => clip(x, 100));
+    const selected = HA.native?.sync?.('tailor', {
+      skills: st.skills, keys: st.skills.map(N), first: Array.from(raw.skills_first || [], N),
+      counts: st.experience.map((e) => e.bullets.length), orders: raw.bullet_order || [], gaps,
+    });
+    if (selected?.ok) {
+      plan.skills = selected.skills && selected.skills.map((i) => st.skills[i]);
+      plan.order = selected.order;
+      plan.gaps = selected.gaps.map((i) => gaps[i]);
+      return plan;
+    }
     const sk = new Map(st.skills.map((x) => [N(x), x])), first = [];
     for (const x of raw.skills_first || []) { const k = N(x); if (sk.has(k) && !first.includes(sk.get(k))) first.push(sk.get(k)); }
     if (first.length) plan.skills = [...first, ...st.skills.filter((x) => !first.includes(x))];
@@ -96,25 +123,59 @@
   /* ---------- 3) the .docx (one column, ATS friendly; Arabic paragraphs are right-to-left) ---------- */
   const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   let DOC_RTL = false;                                                    // an Arabic CV: every paragraph runs right-to-left (a line with only dates / numbers would otherwise sit on the left)
-  function para(text, { bold = false, size = 21, color = "", after = 60, before = 0, bullet = false, border = false } = {}) {
+  /* the page must be ONE A4 page when it can: the text is laid out at the first size step whose estimated height fits (checked against Word renders 2026-12-19:
+     a copy estimated over the page really spilled two lines onto page 2). Sizes in half-points, spacing in twips. */
+  const STEPS = [
+    { body: 21, small: 19, h2: 24, name: 36, head: 24, h2b: 120, bul: 10, role: 60 },
+    { body: 20, small: 18, h2: 22, name: 32, head: 22, h2b: 100, bul: 0, role: 40 },
+    { body: 19, small: 17, h2: 21, name: 30, head: 21, h2b: 80, bul: 0, role: 30 },
+  ];
+  const PAGE_PT = (16838 - 1440) / 20, WIDTH_PT = (11906 - 1440) / 20;
+  let Z = STEPS[0], EST = 0;
+  /* the height a paragraph takes: Arial averages half an em per letter, lines wrap a little early on whole words */
+  const estimate = (text, size, before, after, bullet) => { const cpl = Math.max(20, Math.floor((WIDTH_PT - (bullet ? 15 : 0)) / (size / 4) * 0.92)); return Math.max(1, Math.ceil(String(text).length / cpl)) * (size / 2) * 1.16 + (before + after) / 20; };
+  function para(text, { bold = false, size = Z.body, color = "", after = 60, before = 0, bullet = false, border = false } = {}) {
+    EST += estimate((bullet ? "• " : "") + text, size, before, after, bullet) + (border ? 3 : 0);
     const rtl = DOC_RTL || isAr(text), rpr = `<w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/>${bold ? "<w:b/><w:bCs/>" : ""}${rtl ? "<w:rtl/>" : ""}${color ? `<w:color w:val="${color}"/>` : ""}<w:sz w:val="${size}"/><w:szCs w:val="${size}"/></w:rPr>`;
     const ppr = `<w:pPr>${border ? '<w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="999999"/></w:pBdr>' : ""}<w:spacing w:before="${before}" w:after="${after}"/>${bullet ? '<w:ind w:start="300" w:hanging="200"/>' : ""}${rtl ? "<w:bidi/>" : ""}</w:pPr>`;
     return `<w:p>${ppr}<w:r>${rpr}<w:t xml:space="preserve">${esc((bullet ? "• " : "") + text)}</w:t></w:r></w:p>`;
   }
-  function documentXml(st, plan) {
+  /* the contact line; a web address in it (linkedin.com/in/…) is a real link in Word (its own relationship), the text stays readable for an ATS */
+  let RELS = [];
+  function contactPara(items, links = {}) {
+    EST += estimate(items.join("  |  "), Z.small, 0, 40);
+    const rpr = (link) => `<w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/>${link ? '<w:color w:val="0563C1"/><w:u w:val="single"/>' : '<w:color w:val="444444"/>'}<w:sz w:val="${Z.small}"/><w:szCs w:val="${Z.small}"/></w:rPr>`;
+    const run = (t, link) => `<w:r>${rpr(link)}<w:t xml:space="preserve">${esc(t)}</w:t></w:r>`;
+    const parts = items.map((c, i) => {
+      const t = String(c), sep = i ? run("  |  ") : "";
+      const url = links[t] || (/^https?:\/\/\S+$/i.test(t) ? t : "");
+      if (/^https:\/\//i.test(url)) { const id = "rIdL" + (RELS.length + 1); RELS.push({ id, url }); return sep + `<w:hyperlink r:id="${id}">${run(t, true)}</w:hyperlink>`; }
+      return sep + run(t);
+    });
+    return `<w:p><w:pPr><w:spacing w:before="0" w:after="40"/>${DOC_RTL ? "<w:bidi/>" : ""}</w:pPr>${parts.join("")}</w:p>`;
+  }
+  /* the size step a CV is laid out at (0 = normal); the in-tool preview uses the same one */
+  function fitStep(st, plan) { for (let k = 0; k < STEPS.length; k++) { layout(st, plan, k); if (EST <= PAGE_PT + 6) return k; /* calibrated on Word renders: an estimate of 772 pt fitted, 797 pt spilled two lines */ } return STEPS.length - 1; }
+  function documentXml(st, plan) { return layout(st, plan, fitStep(st, plan)); }
+  function layout(st, plan, step) {
+    RELS = []; EST = 0; Z = STEPS[step];
     plan = plan || {}; plan.order = plan.order || {};
     const ar = isAr([st.summary, st.experience[0]?.role, st.skills.join(" ")].join(" ")), L = (DOC_RTL = ar) ? { sum: "الملخص المهني", sk: "المهارات", ex: "الخبرات", ed: "التعليم" } : { sum: "Summary", sk: "Skills", ex: "Experience", ed: "Education" };
-    const P = [], h2 = (t) => P.push(para(t, { bold: true, size: 24, color: "1F3864", before: 160, after: 80, border: true }));
-    P.push(para(st.name, { bold: true, size: 36, after: 40 }));
-    const head = plan.headline || st.headline; if (head) P.push(para(head, { size: 24, color: "444444", after: 40 }));
-    if (st.contact.length) P.push(para(st.contact.join("  |  "), { size: 19, color: "444444", after: 80 }));
+    /* tight spacing and 1.27 cm margins: a graduate's CV fits ONE page */
+    const P = [], h2 = (t) => P.push(para(t, { bold: true, size: Z.h2, color: "1F3864", before: Z.h2b, after: 40, border: true }));
+    P.push(para(st.name, { bold: true, size: Z.name, after: 40 }));
+    const head = plan.headline || st.headline; if (head) P.push(para(head, { size: Z.head, color: "444444", after: 40 }));
+    if (st.contact.length) P.push(contactPara(st.contact, st.links || {}));
     const sum = plan.summary || st.summary; if (sum) { h2(L.sum); P.push(para(sum)); }
     const skills = plan.skills || st.skills; if (skills.length) { h2(L.sk); P.push(para(skills.join("  •  "))); }
-    if (st.experience.length) { h2(L.ex); st.experience.forEach((e, i) => { P.push(para([e.role, e.org].filter(Boolean).join(" — "), { bold: true, after: 20, before: 60 })); if (e.period) P.push(para(e.period, { size: 19, color: "555555", after: 30 })); for (const k of plan.order[i] || e.bullets.map((_, j) => j)) P.push(para(e.bullets[k], { bullet: true, after: 30 })); }); }
-    if (st.education.length) { h2(L.ed); for (const e of st.education) { P.push(para([e.degree, e.org].filter(Boolean).join(" — "), { bold: true, after: 20, before: 40 })); if (e.period) P.push(para(e.period, { size: 19, color: "555555", after: 20 })); if (e.details) P.push(para(e.details, { after: 30 })); } }
-    for (const x of st.extra) { h2(x.heading); for (const it of x.items) P.push(para(it, { bullet: true, after: 20 })); }
-    return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${P.join("")}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="900" w:right="900" w:bottom="900" w:left="900" w:header="400" w:footer="400" w:gutter="0"/></w:sectPr></w:body></w:document>`;
+    if (st.experience.length) { h2(L.ex); st.experience.forEach((e, i) => { P.push(para([e.role, e.org].filter(Boolean).join(" — "), { bold: true, after: 0, before: Z.role })); if (e.period) P.push(para(e.period, { size: Z.small, color: "555555", after: 20 })); for (const k of plan.order[i] || e.bullets.map((_, j) => j)) P.push(para(e.bullets[k], { bullet: true, after: Z.bul })); }); }
+    if (st.education.length) { h2(L.ed); for (const e of st.education) { P.push(para([e.degree, e.org].filter(Boolean).join(" — "), { bold: true, after: 0, before: 40 })); if (e.period || e.details) P.push(para([e.period, e.details].filter(Boolean).join("  •  "), { size: Z.small, color: "555555", after: 20 })); } }
+    for (const x of st.extra) { h2(x.heading); if (x.items.length > 1 && x.items.every((it) => String(it).length <= 60)) P.push(para(x.items.join("  •  "), { after: 20 })); else for (const it of x.items) P.push(para(it, { bullet: true, after: Z.bul })); }          // short items (languages) on one line
+    return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>${P.join("")}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="720" w:right="720" w:bottom="720" w:left="720" w:header="360" w:footer="360" w:gutter="0"/></w:sectPr></w:body></w:document>`;
   }
+  /* for the preview: the step the .docx uses, and its sizes in points */
+  const layoutOf = (doc) => { const k = fitStep({ contact: [], skills: [], experience: [], education: [], extra: [], ...doc }, { order: {} }); return { step: k, estPt: Math.round(EST), pagePt: Math.round(PAGE_PT), pt: Object.fromEntries(["body", "small", "h2", "name", "head"].map((x) => [x, STEPS[k][x] / 2])) }; };
+
   const crcT = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
   const crc32 = (u) => { let c = 0xffffffff; for (let i = 0; i < u.length; i++) c = crcT[(c ^ u[i]) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
   /* a zip with stored (uncompressed) entries — enough for a .docx */
@@ -137,6 +198,7 @@
       { name: "[Content_Types].xml", text: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>' },
       { name: "_rels/.rels", text: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>' },
       { name: "word/document.xml", text: documentXml(st, plan) },
+      ...(RELS.length ? [{ name: "word/_rels/document.xml.rels", text: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + RELS.map((r) => `<Relationship Id="${r.id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="${esc(r.url).replace(/"/g, "&quot;")}" TargetMode="External"/>`).join("") + "</Relationships>" }] : []),
     ]));
   }
 
@@ -164,22 +226,57 @@
     if (ex) ex.items = [...ex.items, ...[...new Set(add)]]; else doc.extra = [...(doc.extra || []), { heading: head, items: [...new Set(add)] }];
     return doc;
   }
-  /* the job is in another city / country: his own city stays (it is a fact), and «Open to relocate to <city>» is added beside it — the line recruiters and ATS filters look for.
-     E-mail and phone are put in the contact line when the CV text had them only in a header/picture (the ATS check needs them as plain text). */
   const CITY_EN = { "الرياض": "Riyadh", "جدة": "Jeddah", "مكة": "Makkah", "مكة المكرمة": "Makkah", "المدينة": "Madinah", "المدينة المنورة": "Madinah", "الدمام": "Dammam", "الخبر": "Khobar", "الظهران": "Dhahran", "الطائف": "Taif", "تبوك": "Tabuk", "أبها": "Abha", "خميس مشيط": "Khamis Mushait", "حائل": "Hail", "بريدة": "Buraidah", "القصيم": "Qassim", "جازان": "Jazan", "جيزان": "Jazan", "نجران": "Najran", "الجبيل": "Jubail", "ينبع": "Yanbu", "الأحساء": "Al Ahsa", "الاحساء": "Al Ahsa", "الباحة": "Al Baha", "محايل": "Muhayil", "محايل عسير": "Muhayil Asir", "القطيف": "Qatif", "حفر الباطن": "Hafar Al Batin", "سكاكا": "Sakaka", "عرعر": "Arar", "الخرج": "Al Kharj" };
-  const COUNTRY = /saudi arabia|ksa|السعودية|المملكة العربية السعودية|المملكة/i;
+  const CITY_ALL = new Set([...Object.keys(CITY_EN), ...Object.values(CITY_EN)].map((x) => x.toLowerCase()));
+  const cityKnown = (x) => CITY_ALL.has(String(x || "").trim().toLowerCase()) || /^(makkah|mecca|medina|al[ -]\w+|riyadh|jeddah|dammam|khobar)$/i.test(String(x || "").trim());
+  /* the contact line of any copy (also ones saved earlier): the word «LinkedIn» stays as it is and becomes a clickable link to the profile (doc.links — the
+     person's choice: a word, not the address) or goes when no profile address is known, and a «relocate to» a place that is not a city (a company name) goes */
+  function tidyContact(doc, { linkedin = "" } = {}) {
+    if (!doc) return doc;
+    const li = (() => { try { const x = new URL(linkedin); return /(^|\.)linkedin\.com$/i.test(x.hostname) && /^\/in\//.test(x.pathname) ? "https://www.linkedin.com" + x.pathname.replace(/\/+$/, "") : ""; } catch { return ""; } })();
+    doc.links = { ...(doc.links || {}) };
+    doc.contact = (doc.contact || []).flatMap((c) => {
+      const t = String(c).trim();
+      if (/^linked ?in$/i.test(t) || /^(https?:\/\/)?(www\.)?linkedin\.com\/in\//i.test(t)) { if (!li) return []; doc.links.LinkedIn = li; return ["LinkedIn"]; }
+      const m = /^(?:open to relocate to|مستعد للانتقال إلى)\s+([^,،]+)/i.exec(t); if (m && !cityKnown(m[1])) return [];
+      return [t];
+    });
+    return doc;
+  }
+  // The vacancy's city says nothing about willingness to relocate. Clean old copies in memory.
+  function prepare(source, cvText, edited = false) {
+    const doc = mend(JSON.parse(JSON.stringify(source)), cvText);
+    const key = s => String(s || '').toLowerCase().replace(/\s+/g,' ').trim();
+    const original = key(cvText);
+    doc.contact = (doc.contact || []).filter(s => !/^(open to relocate to|مستعد للانتقال إلى)\s/i.test(key(s)) || original.includes(key(s)));
+    const sections = doc.extra || [];
+    const projects = sections.filter(x => /^(?:(?:selected |personal )?projects?|operation(?:al|s)? tools|المشاريع|المشروعات|الأدوات التشغيلية|أدوات تشغيلية)$/.test(key(x.heading)));
+    if (!projects.length) return doc;
+    const seen = new Set();
+    const items = projects.flatMap(x => x.items || []).filter(s => {
+      const k = key(s).replace(/^[•–-]\s*|[.。]$/g,'');
+      if (!k || seen.has(k)) return false;
+      seen.add(k); return true;
+    });
+    const first = projects[0];
+    first.items = items;
+    if (projects.length > 1) first.heading = isAr(first.heading) ? 'المشاريع' : 'Projects';
+    doc.extra = sections.filter(x => !projects.includes(x) || (x === first && items.length));
+    if (edited) return doc;
+    const details = key(items.join(' '));
+    const covered = /work permits?\b/.test(details) && /attendance/.test(details) && /operational data/.test(details) && /web[- ]based tools/.test(details);
+    for (const role of doc.experience || []) {
+      const kept = role.bullets.filter(s => !seen.has(key(s).replace(/\.$/,'')) && !(covered &&
+        /^develop(?:ed)? web[- ]based tools to support mall workflows,? including work permits, attendance, (?:and )?operational data (?:access|viewing)\.?$/i.test(key(s))));
+      if (kept.length) role.bullets = kept;
+    }
+    if (covered && doc.summary) doc.summary = doc.summary.replace(/, (maintains staff rosters), and has developed web[- ]based tools for mall workflows(?=\.)/i,' and $1').replace(/,? and has developed web[- ]based tools for mall workflows(?=\.)/i,'');
+    return doc;
+  }
   function contactFit(doc, job, profile) {
-    const ar = isAr([doc.summary, doc.experience?.[0]?.role, (doc.skills || []).join(" ")].join(" "));
     const c = [...(doc.contact || [])], all = c.join(" ").toLowerCase();
     if (profile?.email && !all.includes(String(profile.email).toLowerCase())) c.push(profile.email);
     const ph = String(profile?.phone || "").replace(/\s/g, ""); if (ph && !all.replace(/[\s\-()]/g, "").includes(ph.replace(/^\+?966/, "").replace(/^0/, ""))) c.push(profile.phone);
-    const loc = String(job?.location || "").split(/[,،|·\-–]/).map((x) => x.trim()).filter((x) => x && !COUNTRY.test(x));
-    const city = loc[0] || "", country = String(job?.location || "").match(/(united arab emirates|uae|الإمارات|qatar|قطر|kuwait|الكويت|bahrain|البحرين|oman|عمان)/i)?.[0] || "";
-    let mine = `${profile?.city || ""} ${all}`.toLowerCase();
-    for (const [a, e] of Object.entries(CITY_EN)) { if (mine.includes(a)) mine += " " + e.toLowerCase(); if (mine.includes(e.toLowerCase())) mine += " " + a; }
-    const cityOut = ar ? city : CITY_EN[city] || (/[\u0600-\u06FF]/.test(city) ? "" : city);
-    if (cityOut && !mine.includes(city.toLowerCase()) && !mine.includes(cityOut.toLowerCase()) && !c.some((x) => /relocate|الانتقال/i.test(x)))
-      c.push(ar ? `مستعد للانتقال إلى ${city}${country ? "، " + country : ""}` : `Open to relocate to ${cityOut}${country ? ", " + country : ""}`);
     doc.contact = c;
     return doc;
   }
@@ -208,7 +305,7 @@
       /* a copy already saved for this job is reused (no new AI call) — always when the person edited it, and when the CV has not changed since */
       if (ex && (ex.edited || ex.cvHash === hash)) {
         const docs = ex.edited ? null : await HA.store.get("docs", []);          // a certificate added since goes in too (never into a copy the person edited himself)
-        await HA.store.patch(LIB, (L) => { const e = L[job.id]; if (e) { e.active = true; if (docs) e.doc = withCerts(e.doc, docs, text); } return L; }, {});
+        await HA.store.patch(LIB, (L) => { const e = L[job.id]; if (e) { e.active = true; if (docs) e.doc = withCerts(mend(e.doc, text), docs, text); } return L; }, {});
         return metaOf(ex);
       }
       const ai = await HA.ai.cfg();
@@ -220,7 +317,7 @@
       if (!changed) return null;
       const nm = safe([profile?.firstNameEn || profile?.firstName, profile?.lastNameEn || profile?.lastName].filter(Boolean).join(" ")) || "CV";
       const entry = { id: job.id, at: Date.now(), jobTitle: clip(job.title, 120), company: clip(job.company, 80), cvHash: hash, fileName: nm, active: true, edited: false,
-        headline: plan.headline, summary: plan.summary, skillsFirst: (plan.skills || []).slice(0, 6), gaps: plan.gaps, reordered: Object.keys(plan.order).length, doc: contactFit(withCerts(resolve(st, plan), await HA.store.get("docs", []), text), job, profile) };
+        headline: plan.headline, summary: plan.summary, skillsFirst: (plan.skills || []).slice(0, 6), gaps: plan.gaps, reordered: Object.keys(plan.order).length, doc: tidyContact(contactFit(withCerts(prepare(resolve(st, plan), text), await HA.store.get("docs", []), text), job, profile), { linkedin: await linkedinOf(cv) }) };
       entry.ats = atsOf(entry.doc, text, job.description || job.desc || "");
       await put(entry);
       HA.log("cv_tailored", { job: String(job.title || "").slice(0, 40), gaps: plan.gaps.length });
@@ -231,12 +328,21 @@
   async function file(jobId) {
     if (!jobId) return null;
     const e = (await libGet())[jobId];
-    return e?.active && e.doc ? fileOf(e) : null;
+    return e?.active && e.doc ? fileFor(e) : null;
   }
+  /* the .docx of a saved copy, with any line the old reader cut finished from the CV text */
+  async function fileFor(e) { const cv = await HA.store.get("cv", null); return fileOf({ ...e, doc: tidyContact(prepare(e.doc, cv?.text, e.edited), { linkedin: await linkedinOf(cv) }) }); }
+  /* the person's LinkedIn address: his own answer first, else the link in his CV file */
+  async function linkedinOf(cv) { const a = ((await HA.store.get("settings", {})).answers || {}).linkedin; return String(a || "").trim() || (cv?.links || []).find((u) => /linkedin\.com\/in\//i.test(u)) || ""; }
   /* «tailoring is off for this run»: the saved copy stays in the library but is not attached */
   async function drop(jobId) { await HA.store.patch(LIB, (L) => { if (L[jobId]) L[jobId].active = false; return L; }, {}); }
   async function list() { return Object.values(await libGet()).sort((a, b) => (b.at || 0) - (a.at || 0)); }
-  async function get(jobId) { return (await libGet())[jobId] || null; }
+  async function get(jobId) {
+    const e = (await libGet())[jobId];
+    if (!e?.doc) return e || null;
+    const cv = await HA.store.get("cv", null);
+    return {...e, doc: prepare(e.doc, cv?.text, e.edited)};
+  }
   async function remove(jobId) { await HA.store.patch(LIB, (L) => { delete L[jobId]; return L; }, {}); }
   /* the person's own edit: whatever he writes is his (no fact check — it is his CV); the copy is then used for that job and never regenerated */
   async function save(jobId, doc) {
@@ -261,5 +367,5 @@
       education: (d.education || []).map((e) => ({ institution: e.org, studyType: e.degree, ...years(e.period) })),
       skills: d.skills.length ? [{ name: "Skills", keywords: d.skills }] : [] };
   }
-  HA.cvtailor = { docText, atsOf, contactFit, forJob, file, drop, list, get, remove, save, resolve, fileOf, jsonResume, structure, choose, buildDocx, zip, factsOk, supported };
+  HA.cvtailor = { prepare, layoutOf, mend, tidyContact, linkedinOf, fileFor, docText, atsOf, contactFit, forJob, file, drop, list, get, remove, save, resolve, fileOf, jsonResume, structure, choose, buildDocx, zip, factsOk, supported };
 })(globalThis);

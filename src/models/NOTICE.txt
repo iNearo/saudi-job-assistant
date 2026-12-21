@@ -1,0 +1,5 @@
+Xenova/paraphrase-multilingual-MiniLM-L12-v2 (Apache-2.0), ONNX conversion of sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2
+https://huggingface.co/Xenova/paraphrase-multilingual-MiniLM-L12-v2/tree/2c4055b12046f11709e9df2c122e59ffbdc2f900
+model_quantized.onnx SHA-256 66fc00f5f29afcaff34092e1bdd20008ca3918265a82fb9695a551e510cc4ebc
+Transformers.js @huggingface/transformers 3.8.1 (Apache-2.0, runtime/LICENSE)
+ONNX Runtime Web distributed with Transformers.js (MIT, runtime/ONNX-LICENSE).
