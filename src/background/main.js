@@ -568,7 +568,11 @@
     if (!/^https?:\/\//i.test(url)) throw new Error("الصق رابط وظيفة كامل يبدأ بـ https://");
     const off = await offSite(url); if (off) throw new Error(`الموقع (${PNAME[off] || off}) متوقف من «حساباتي والتقديم».`);
     const pl = hostPlatform(url), host = (() => { try { return new URL(url).hostname; } catch { return ""; } })();
-    const { ids } = await upsertJobs([{ url, title: "اختبار — " + host, company: "", source: pl && HA.engine.HOST_RE[pl] ? pl : "external" }]);
+    /* the job's real name and company: the saved ones, else LinkedIn's public posting page. Without the company no site could be linked to it (Amazon's own site read as «unknown»), and a saved job lost its name */
+    const old = (await HA.store.get("jobs", {}))[jobId(url)], named = old?.title && !/^اختبار — /.test(old.title) && old.company, info = named ? { title: old.title, company: old.company } : {};
+    const li = pl === "linkedin" && !named && (/\/jobs\/view\/(?:[^/?#]*-)?(\d{8,})/.exec(url) || [])[1];
+    if (li) { const html = await HA.engine.liPage(li).catch(() => ""), p = HA.liPathOf(html); for (const [k, v] of Object.entries(HA.liInfo(html))) if (v) info[k] = v; if (p) { info.liPath = p; info.easyApply = p === "easy"; } }
+    const { ids } = await upsertJobs([{ url, title: "اختبار — " + host, company: "", ...info, source: pl && HA.engine.HOST_RE[pl] ? pl : "external" }]);
     const sim = forced === true ? true : await HA.devlog.dry();          // the «المحاكاة» page always stops before the send
     HA.devlog.auto("info", `quick test started on ${host}${sim ? " (Dry-Run)" : " (LIVE — Dry-Run is off)"}`, { url });
     return HA.engine.start({ ids, sim });

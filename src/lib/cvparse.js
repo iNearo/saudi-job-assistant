@@ -53,6 +53,23 @@
     return pages.join("\n\n").trim();
   }
 
+  /* the Latin side of a two-language form, left to right: digits printed one per box keep their order (used for the national address proof) */
+  async function pdfLatinLines(buf, maxPages = 2) {
+    const pdfjs = await import(HA.ext.runtime.getURL("vendor/pdf.mjs"));
+    pdfjs.GlobalWorkerOptions.workerSrc = HA.ext.runtime.getURL("vendor/pdf.worker.min.mjs");
+    const doc = await pdfjs.getDocument({ data: new Uint8Array(buf.slice(0)) }).promise, out = [];
+    for (let p = 1; p <= Math.min(doc.numPages, maxPages); p++) {
+      const { items } = await (await doc.getPage(p)).getTextContent(), rows = [];
+      for (const c of items) {
+        if (!c.str?.trim() || AR_LETTER.test(c.str)) continue;
+        const y = c.transform[5]; let row = rows.find((r) => Math.abs(r.y - y) <= 5);
+        if (!row) rows.push((row = { y, items: [] })); row.items.push({ x: c.transform[4], s: c.str.trim() });
+      }
+      rows.sort((a, b) => b.y - a.y); out.push(...rows.map((r) => r.items.sort((a, b) => a.x - b.x).map((i) => i.s).join(" ")));
+    }
+    await doc.destroy(); return out;
+  }
+
   /* minimal zip reader → DOCX text (uses DecompressionStream, available in all current browsers) */
   async function inflateRaw(u8) {
     const ds = new DecompressionStream("deflate-raw");
@@ -125,5 +142,5 @@
     else throw new Error("نوع الملف غير مدعوم. استخدم PDF أو DOCX أو TXT.");
     return { text, buf };
   };
-  HA._cv = { lineToText, pdfText, docxText };
+  HA._cv = { lineToText, pdfText, pdfLatinLines, docxText };
 })(globalThis);

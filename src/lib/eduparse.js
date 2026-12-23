@@ -115,5 +115,20 @@
     };
   }
 
-  HA.eduparse = { education, currentRole, languages, suggest, level };
+  /* national address: only these five facts and the city, each checked for its shape. The name and ID number on the proof are never returned. */
+  function cleanAddress(o) {
+    const dg = (v, n) => { const x = String(v || "").replace(/[٠-٩]/g, (c) => "٠١٢٣٤٥٦٧٨٩".indexOf(c)).replace(/\s/g, ""); return new RegExp("^\\d{" + n + "}$").test(x) ? x : ""; };
+    const tx = (v) => { const x = String(v || "").replace(/\s+/g, " ").trim().slice(0, 80); return /\d{7,}/.test(x) || !/\p{L}{2}/u.test(x) ? "" : x; };
+    return { addrBuilding: dg(o?.building, 4), addrStreet: tx(o?.street), addrDistrict: tx(o?.district), addrPostal: dg(o?.postal, 5), addrExtra: dg(o?.extra, 4), city: tx(o?.city) };
+  }
+  /* the lines of the SPL «Address Proof» (cvparse.js pdfLatinLines): the values are on the line under their labels */
+  function address(lines) {
+    const L = (lines || []).map((x) => String(x).replace(/\s+/g, " ").trim()).filter(Boolean), under = (rx) => { const i = L.findIndex((x) => rx.test(x)); return i < 0 ? "" : L[i + 1] || ""; };
+    const row = (s) => { const m = /^((?:\d ?){4})(?!\d)\s*(.*?)\s*(?:(?:\d ?){4})?$/.exec(s); return m ? [m[1], m[2]] : ["", ""]; };
+    const [building, street] = row(under(/^Building (No|Number)\b/i)), [extra, district] = row(under(/^(Secondary|Additional) (No|Number)\b/i));
+    const postal = (/^(?:\d ?){5}/.exec(under(/^(Postal|Zip) Code\b/i)) || [""])[0], city = under(/^City\b/i);
+    return cleanAddress({ building, street, extra, district, postal, city });
+  }
+
+  HA.eduparse = { address, cleanAddress, education, currentRole, languages, suggest, level };
 })(globalThis);

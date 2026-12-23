@@ -321,7 +321,7 @@
     if (st === "submitted") return { status: "submitted", via: "agent", trace };
     if (st === "closed") return { status: "closed", via: "agent", trace };
     if (st === "already") return { status: "already", via: "agent", trace };
-    if (st === "ready_to_submit") return s.sim ? { status: "dry_run", via: "agent", trace } : { status: "needs_user", reason: "final", via: "agent", trace: [...trace, why] };
+    if (st === "ready_to_submit") return s.sim ? { status: "dry_run", via: "agent", trace, simUsed: run.simUsed || [], simOwn: run.simOwn || [] } : { status: "needs_user", reason: "final", via: "agent", trace: [...trace, why] };
     if (st === "stopped") return { status: "stopped", via: "agent", trace };
     return { status: run?.waiting || st === "stuck" ? "needs_user" : "failed", reason: why || "agent", via: "agent", trace };
   }
@@ -370,6 +370,7 @@
       await setSlot(slot, { wait: false });
       if (a === "done") { add("حليت التحقق — نكمل"); res = await script(job, tab, s, slot); add(res.trace); }
     }
+    const liPath = job.source === 'linkedin' ? (['external','external_li'].includes(res.reason) ? 'external' : res.liPath) : null;
     if (res.reason === "unconfirmed" || res.reason === "external_li") {
       res.status = "needs_user";
       add(res.reason === "unconfirmed" ? "ما ظهر تأكيد الإرسال — راجع الطلب يدويًا بدون إعادة الإرسال" : "التقديم الخارجي في LinkedIn معطّل");
@@ -385,6 +386,10 @@
       const ag = await agent(job, tab, s, hint, slot); add(ag.trace); res = { ...ag, trace: steps };
       await keepDetail(job, tab.id);                                // the agent may have reached the Jadarat ad itself
     }
+    if (liPath) {          // what the page really showed is kept on the job
+      if (s.sim) res.liPath = liPath;
+      await HA.store.patch("jobs", (all) => { if (all[job.id]) { all[job.id].liPath = liPath; all[job.id].easyApply = liPath === "easy"; } return all; }, {});
+    }
     res.ms = Date.now() - t0; res.steps = steps.slice(-40);
     if (cancel.has(slot)) { cancel.delete(slot); res.status = "skipped"; }
     if (s.sim && ["dry_run", "needs_user", "failed"].includes(res.status)) await shot(job.id, tab.id);
@@ -396,7 +401,7 @@
   }
   const verdict = (r, sim) => {
     if (r.status === "submitted" || r.status === "already") return { k: "sent", t: r.status === "already" ? "مقدّم عليها من قبل" : "✔ تم التقديم" };
-    if (r.status === "dry_run") return { k: "ok", t: "✔ وصل لآخر خطوة (ما ضغطنا إرسال)" };
+    if (r.status === "dry_run") return { k: "ok", t: "✔ وصل لآخر خطوة (ما ضغطنا إرسال)" + (r.simUsed?.length ? ` — ${r.simUsed.length} سؤال تعبّى بقيمة تجريبية` : "") + (r.simOwn?.length ? ` — يبقى عليك: ${r.simOwn.join("، ")}` : "") };
     if (r.status === "closed" || (r.status !== "needs_user" && /\b404\b|no longer (accepting|available)|not (currently )?accepting applications|job (is )?(closed|expired|removed)|غير متاحة للتقديم|غير موجود|لم تعد متاح|انتهى التقديم|محذوف/i.test(r.reason || ""))) return { k: "skip", t: "الوظيفة مقفلة أو انحذفت" };      // a removed job is not a failure of the tool
     if (r.status === "stopped") return { k: "skip", t: "أوقفت التشغيل" };
     if (r.status === "skipped") return { k: "skip", t: r.reason === "abroad" ? "الوظيفة خارج السعودية" : "تخطّيتها" };
@@ -415,6 +420,18 @@
     const previousAt = others.reduce((last, p) => Math.max(last, Number(p.at) || 0), 0);
     return previousAt > 0 && (await HA.native.call("dedupe", {previousAt, now:Date.now(), days}))?.blocked === true;
   }
+  /* the public posting page of a LinkedIn job (no account, nothing sent), a short pause between pages */
+  async function liPage(id, again = true) {
+    const ac = new AbortController(), to = setTimeout(() => ac.abort(), 8000);
+    try {
+      const r = await fetch(`https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/${id}`, { credentials: "omit", signal: ac.signal });
+      if (r.status === 404 || r.status === 410) return "";
+      if (r.ok) return await r.text();
+      if (r.status !== 429 || !again) throw new Error("HTTP " + r.status);
+    } finally { clearTimeout(to); await HA.sleep(700); }
+    await HA.sleep(2500);                       // LinkedIn answers 429 now and then: wait, one more try
+    return liPage(id, false);
+  }
   /* ---------- the run ---------- */
   async function start({ ids = [], sim = false, perSite = 3, slots, fromTab } = {}) {
     if ((await get())?.running && running) throw new Error("فيه تشغيل شغّال — أوقفه أو انتظره.");
@@ -424,13 +441,17 @@
     const ap = await HA.applySettings();
     let queue = [...new Set(ids)].filter((id) => jobs[id] && HOST_RE[jobs[id].source] && !DONE_STATES.includes(apps[id]?.status) && ap.enabled[jobs[id].source] !== false);
     if (sim && !ids.length) {                                        // no choice: a few saved jobs from every switched-on site — no filter on field or place
-      const per = {};
       /* random picks (the person's choice 2026-12-19): each simulation tries different saved jobs instead of the same newest ones every time */
       const pool = Object.values(jobs); for (let k = pool.length - 1; k > 0; k--) { const r = Math.floor(Math.random() * (k + 1)); [pool[k], pool[r]] = [pool[r], pool[k]]; }
-      for (const j of pool) {
-        if (!j?.id || DONE_STATES.includes(apps[j.id]?.status) || ap.enabled[j.source] !== true || !HOST_RE[j.source] || (per[j.source] || 0) >= perSite || HA.places?.abroadJob?.(j)) continue;          // Saudi Arabia only
-        per[j.source] = (per[j.source] || 0) + 1; queue.push(j.id);
+      const eligible = pool.filter(j => j?.id && !/^اختبار — /.test(j.title || "") && !/^(how promoted jobs are ranked|كيف يتم ترتيب الوظائف)/i.test(j.title || "") && !DONE_STATES.includes(apps[j.id]?.status) && ap.enabled[j.source] === true && HOST_RE[j.source] && !HA.places?.abroadJob?.(j));
+      const external = settings.apply?.liExternal !== false;
+      const kinds = await HA.liResolve(eligible, perSite, liPage, { external });
+      if (Object.keys(kinds).length) {
+        for (const j of eligible) if (kinds[j.id]) j.liPath = kinds[j.id];
+        await HA.store.patch("jobs", (all) => { for (const [k, p] of Object.entries(kinds)) if (all[k]) { all[k].liPath = p; all[k].easyApply = p === "easy"; } return all; }, {});
       }
+      log("info", `LinkedIn job types read: ${Object.values(kinds).filter((x) => x === "easy").length} Easy Apply, ${Object.values(kinds).filter((x) => x === "external").length} external`, null);
+      queue = HA.simPick(eligible, perSite, settings.apply?.liExternal !== false).map(j => j.id);
     }
     if (!queue.length) throw new Error(sim ? "ما فيه وظائف محفوظة من المواقع المفعّلة — اضغط «ابحث عن وظائف» أول." : "ما فيه وظائف جديدة في الاختيار.");
     if (sim) for (const k of Object.keys(await ext.storage.local.get(null))) if (k.startsWith("simShot:")) await HA.store.remove(k);
@@ -488,7 +509,7 @@
     try { res = await one(job, await get(), i); } catch (e) { res = { status: "failed", reason: clip(e.message || e, 160), steps: [] }; }
     if (rk && res.reason !== "unconfirmed" && !["submitted", "already", "dry_run"].includes(res.status)) claimed.delete(rk);
     const v = verdict(res, s.sim);
-    await setResult(id, { status: res.status, k: v.k, text: v.t, reason: res.reason || "", via: res.via || "script", steps: res.steps || [], ms: res.ms || 0, site: job.source, title: job.title, company: job.company, url: job.url, at: Date.now() });
+    await setResult(id, { status: res.status, ...(res.liPath ? {liPath: res.liPath} : {}), k: v.k, text: v.t, reason: res.reason || "", via: res.via || "script", steps: res.steps || [], ms: res.ms || 0, site: job.source, title: job.title, company: job.company, url: job.url, at: Date.now() });
     await setSlot(i, { msg: v.t, wait: false, done: ((await get()).slots?.[i]?.done || 0) + 1 });
     log(v.k === "fail" ? "error" : v.k === "wait" ? "warn" : "info", `result: ${res.status}${res.reason ? " — " + res.reason : ""} (${Math.round((res.ms || 0) / 1000)} s)`, job);
     if (!s.sim && !["stopped", "skipped"].includes(res.status)) await HA.core.recordApply(job, { ...res, trace: res.steps }, false);
@@ -586,7 +607,7 @@
   }
 
   HA.engine = {
-    start, stop, answer, reset, get, LOGIN_URL, HOST_RE, tile, _live: { on: liveOn, off: liveOff, shot: paneShot }, _popped: popped,
+    start, stop, answer, reset, get, liPage, LOGIN_URL, HOST_RE, tile, _live: { on: liveOn, off: liveOff, shot: paneShot }, _popped: popped,
     handlers: {
       "engine:start": async (m, sender) => start({ ...m, fromTab: sender?.tab?.id }),
       "engine:stop": async () => stop(),

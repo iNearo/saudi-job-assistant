@@ -46,6 +46,8 @@
   }
   const syncSettings = (cur) => { if (!isObj(S.settings)) S.settings = {}; mergeIn(S.settings, S._base || {}, cur || {}); S._base = structuredClone(cur || {}); };
   ext.storage.onChanged.addListener((c, area) => { if (area === "local" && c.settings && isObj(c.settings.newValue)) syncSettings(c.settings.newValue); });
+  /* only the changed parts are written: a second open page with older data can no longer wipe what was saved in the first */
+  const saveProfile = (part) => { S.profile = Object.assign(S.profile || {}, part); return HA.store.patch("profile", (x) => Object.assign(x || {}, part), {}); };
   const saveGoals = () => HA.store.set("goals", S.goals);
   const saveSettings = async () => { syncSettings(await HA.store.get("settings", {})); await HA.store.set("settings", S.settings); S._base = structuredClone(S.settings); };
   const isReady = () => !!(S.profile?.firstName && S.profile?.lastName && S.cv && S.goals.tracks.length && goalsDone());
@@ -89,7 +91,7 @@
     let editing = false;
     const done = async () => { onChange?.(); };
     const apply = async (v, approx) => {
-      Object.assign(p, v); await HA.store.set("profile", p);
+      Object.assign(p, v); await saveProfile(v);
       UI.toast(approx ? "اعتمدنا الاسمين (العربي والإنجليزي). الترجمة تقريبية — راجعها من «بياناتي»." : "اعتمدنا الاسم من السيرة بالعربي والإنجليزي", approx ? 7000 : 3500); await done();
     };
     const panel = () => {
@@ -287,7 +289,7 @@
     const level = h("select", { id: "eduLevel" }, h("option", { value: "" }, "— اختر مستواك —"), HA.EDU.map((e) => h("option", { value: e.id, selected: p.eduLevel === e.id }, e.ar)));
     const major = h("input", { id: "eduMajor", type: "text", value: p.eduMajor || "", placeholder: "مثال: Civil Engineering | هندسة مدنية", autocomplete: "off" });
     if (autosave) {
-      const save = async () => { const q = S.profile; q.eduLevel = level.value; q.eduMajor = major.value.trim(); await HA.store.set("profile", q); UI.toast("تم الحفظ"); };
+      const save = async () => { const q = S.profile; q.eduLevel = level.value; q.eduMajor = major.value.trim(); await saveProfile({ eduLevel: q.eduLevel, eduMajor: q.eduMajor }); UI.toast("تم الحفظ"); };
       level.addEventListener("change", save); major.addEventListener("change", save);
     }
     return { level, major, el: h("div", { class: "grid g2" }, UI.field("المستوى التعليمي", level), UI.field("التخصص (اختياري)", major, "اكتبه إنجليزي ثم | ثم عربي عشان يناسب كل المواقع.")) };
@@ -309,13 +311,13 @@
   }
   function eduMore() {
     const p = S.profile || (S.profile = {}), inputs = {};
-    const save = async () => { for (const [k] of EDU_MORE) S.profile[k] = inputs[k].value.trim(); await HA.store.set("profile", S.profile); UI.toast("تم الحفظ"); };
+    const save = async () => { for (const [k] of EDU_MORE) S.profile[k] = inputs[k].value.trim(); await saveProfile(Object.fromEntries(EDU_MORE.map(([k]) => [k, S.profile[k]]))); UI.toast("تم الحفظ"); };
     for (const [k, , ph] of EDU_MORE) { inputs[k] = h("input", { type: "text", id: "pf-" + k, value: p[k] || "", placeholder: ph, autocomplete: "off" }); inputs[k].addEventListener("change", save); }
     const box = h("div", { id: "eduSuggest" });
     const setField = async (k, v) => {
       if (inputs[k]) { inputs[k].value = v; S.profile[k] = v; }
       else { const el = document.getElementById(k); if (el) { el.value = v; el.dispatchEvent(new Event("change")); } S.profile[k] = v; }
-      await HA.store.set("profile", S.profile);
+      await saveProfile({ [k]: v });
     };
     const read = async (quiet) => {
       const doc = await eduDocText(), scan = doc.why === "image" || doc.why === "scan";
@@ -472,7 +474,7 @@
       out.replaceChildren(h("p", { class: "muted" }, "نقرأ السيرة…"));
       try {
         const res = await ingestCv(file);
-        if (!S.profile.phone && res.guess.phone) { S.profile.phone = res.guess.phone; await HA.store.set("profile", S.profile); }
+        if (!S.profile.phone && res.guess.phone) { await saveProfile({ phone: res.guess.phone }); }
         showCv(res); refreshName();
       } catch (e) { out.replaceChildren(drop, h("p", { class: "err" }, e.message)); }
     };
@@ -768,10 +770,10 @@
         L.length ? h("ul", { class: "docs", id: "portalList" }, L.map((p) => h("li", {},
           h("div", {}, h("b", {}, p.name || p.host), " ", h("span", { class: `tag ${(ST[p.status] || [])[1] || ""}` }, (ST[p.status] || [p.status])[0]),
             h("div", { class: "hint" }, [h("bdi", {}, p.host), p.email ? h("span", {}, "الإيميل: ", h("bdi", {}, p.email)) : null, p.job ? h("span", {}, "أول وظيفة: ", h("bdi", {}, p.job)) : null, h("bdi", {}, new Date(p.at || p.firstAt).toLocaleDateString("en-GB"))].filter(Boolean).flatMap((x, i) => (i ? [" • ", x] : [x])))),
-          h("div", { class: "row", style: "gap:6px;flex-wrap:wrap" }, p.url ? popLink(p.url, "افتح") : null, (vaultHosts.has(p.host) ? pwButton(p.host) : null),
+          h("div", { class: "row", style: "gap:6px;flex-wrap:wrap" }, p.url ? popLink(p.url, "افتح") : null, (vaultHosts.has(p.key || p.host) ? pwButton(p.key || p.host) : null),
             h("button", { type: "button", class: "btn sm danger", onclick: async () => {
-              if (vaultHosts.has(p.host) && !confirm("نشيل الموقع وكلمة المرور المحفوظة له؟ انسخها أول لو تحتاجها — بعد الحذف ما ترجع.")) return;
-              await HA.store.patch("portals", (m) => { delete m[p.host]; return m; }, {}); await ext.runtime.sendMessage({ type: "vault:del", host: p.host }).catch(() => {}); draw();
+              if (vaultHosts.has(p.key || p.host) && !confirm("نشيل الموقع وكلمة المرور المحفوظة له؟ انسخها أول لو تحتاجها — بعد الحذف ما ترجع.")) return;
+              await HA.store.patch("portals", (m) => { delete m[p.key || p.host]; return m; }, {}); await ext.runtime.sendMessage({ type: "vault:del", host: p.key || p.host }).catch(() => {}); draw();
             } }, "شيل من القائمة")))))
           : h("div", { class: "hint" }, "تظهر هنا أول ما ننشئ لك حساب في موقع شركة."));
     };
@@ -1310,7 +1312,7 @@
     });
     const cs = Object.entries(await HA.store.get("companySites", {})).filter(([, v]) => v.has);
     const compRows = cs.length ? h("div", { class: "acct", style: "display:block" }, h("b", {}, "مواقع الشركات"), h("div", { class: "sub" }, "مواقع وظائف شركات حددت إن عندك حساب فيها (تسجيل الدخول منك أنت)."),
-      h("div", { class: "row", style: "gap:6px;margin-top:6px" }, cs.map(([host, v]) => h("span", { class: "tag good", style: "gap:4px" }, popLink("https://" + host + "/", host, "lk"), h("button", { class: "btn sm", "aria-label": "إزالة " + host, style: "padding:0 6px", onclick: async () => { await send({ type: "agent:site", host, has: null }); drawSide(); } }, "✕"))))) : null;
+      h("div", { class: "row", style: "gap:6px;margin-top:6px" }, cs.map(([host, v]) => h("span", { class: "tag good", style: "gap:4px" }, popLink("https://" + host.split("|")[0] + "/", v.name || host.split("|")[0], "lk"), h("button", { class: "btn sm", "aria-label": "إزالة " + host, style: "padding:0 6px", onclick: async () => { await send({ type: "agent:site", host, has: null }); drawSide(); } }, "✕"))))) : null;
     const need = ACCT.filter((a) => a.kind !== "listing"), ready = need.filter((a) => en[a.id] && stateOf(a) === "on").length;
     const accountCard = h("div", { class: "card acct-card" },
       h("div", { class: "row space" }, h("h2", {}, "مواقع التوظيف"), h("span", { class: "tag " + (ready === need.length ? "good" : ready ? "maybe" : "weak") }, `${ready} من ${need.length} جاهز`)),
@@ -1910,18 +1912,52 @@
         goalsEditor(() => send({ type: "rescore" }).catch(() => {}))));
       return;
     }
-    const p = S.profile || (S.profile = {}), NI = {}, nameHint = pairHint(() => p, async (fl) => { Object.assign(p, fl); await HA.store.set("profile", p); for (const k in fl) if (NI[k]) NI[k].value = fl[k]; UI.toast("تم تحديث الاسم وحفظه"); }), PH = { firstName: "مثال: إبراهيم، عبدالله", lastName: "مثال: العسيري، الزهراني", firstNameEn: "Example: Ibrahim, Abdullah", lastNameEn: "Example: Alasiri, Alzahrani", email: "اختياري", phone: "اختياري", addrBuilding: "مثال: 7524", addrStreet: "مثال: شارع الأمير سلطان", addrDistrict: "مثال: حي الروضة", addrPostal: "مثال: 23434", addrExtra: "مثال: 3157" }, inp = (k, type = "text") => { const i = h("input", { type, value: p[k] || "", placeholder: PH[k] || "", dir: type === "email" || type === "tel" || /En$/.test(k) ? "ltr" : "auto" }); i.addEventListener("change", async () => {
+    const p = S.profile || (S.profile = {}), NI = {}, nameHint = pairHint(() => p, async (fl) => { Object.assign(p, fl); await saveProfile(fl); for (const k in fl) if (NI[k]) NI[k].value = fl[k]; UI.toast("تم تحديث الاسم وحفظه"); }), PH = { firstName: "مثال: إبراهيم، عبدالله", lastName: "مثال: العسيري، الزهراني", firstNameEn: "Example: Ibrahim, Abdullah", lastNameEn: "Example: Alasiri, Alzahrani", email: "اختياري", phone: "اختياري", addrBuilding: "مثال: 7524", addrStreet: "مثال: شارع الأمير سلطان", addrDistrict: "مثال: حي الروضة", addrPostal: "مثال: 23434", addrExtra: "مثال: 3157" }, inp = (k, type = "text") => { const i = h("input", { type, value: p[k] || "", placeholder: PH[k] || "", dir: type === "email" || type === "tel" || /En$/.test(k) ? "ltr" : "auto" }); i.addEventListener("change", async () => {
       const v = i.value.trim();
       if (/^(firstName|lastName)$/.test(k) && !HA.names.arabicOnly(v)) { i.value = p[k] || ""; return UI.toast("الاسم العربي لازم يكون بحروف عربية.", 5000); }
       if (/^(firstName|lastName)En$/.test(k) && !HA.names.latinOnly(v)) { i.value = p[k] || ""; return UI.toast("الاسم الإنجليزي لازم يكون بحروف إنجليزية.", 5000); }
-      p[k] = v; await HA.store.set("profile", p); UI.toast("تم الحفظ");
+      clearTimeout(i._t); p[k] = v; await saveProfile({ [k]: v }); UI.toast("تم الحفظ");
       if (/^(firstName|lastName)(En)?$/.test(k)) nameHint.update(/En$/.test(k) ? "en" : "ar");
-    }); NI[k] = i; return i; };
+    });
+      /* the address is kept while it is typed: closing the page before leaving the box does not lose it */
+      if (/^addr/.test(k)) i.addEventListener("input", () => { clearTimeout(i._t); i._t = setTimeout(() => { p[k] = i.value.trim(); saveProfile({ [k]: p[k] }).catch(() => {}); }, 600); });
+      NI[k] = i; return i; };
     const citySel = h("select", { id: "cityS" }, h("option", { value: "" }, "— اختر مدينتك —"), HA.CITIES.map((c) => h("option", { value: c[1], selected: p.city === c[1] }, c[0])));
-    citySel.addEventListener("change", async () => { p.city = citySel.value; await HA.store.set("profile", p); UI.toast((await addCityToGoals(p.city)) ? "حفظنا مدينتك وأضفناها لأماكن التقديم" : "تم الحفظ"); });
-    const me = h("div", { class: "card" }, h("h2", {}, "بياناتي"), photoBlock(), h("div", { class: "grid g2" }, UI.field("الاسم الأول (عربي)", inp("firstName")), UI.field("الاسم الأخير (عربي)", inp("lastName")), UI.field("First name (English)", inp("firstNameEn")), UI.field("Last name (English)", inp("lastNameEn"))), nameHint.el, h("div", { class: "grid g2" }, UI.field("الإيميل (يفضّل إضافته)", inp("email", "email"), "إضافة الإيميل تمكّن الإضافة من إرسال الرسائل مباشرة لمديري ومسؤولي التوظيف."), UI.field("الجوال (اختياري)", inp("phone", "tel")), UI.field("مدينتك (تُضاف لأماكن التقديم)", citySel)),
+    citySel.addEventListener("change", async () => { p.city = citySel.value; await saveProfile({ city: p.city }); UI.toast((await addCityToGoals(p.city)) ? "حفظنا مدينتك وأضفناها لأماكن التقديم" : "تم الحفظ"); });
+    /* «ارفع ملف العنوان الوطني»: a PDF is read on the device; of a picture only the address part is sent to the chosen AI, after the person sees it and agrees. The file is not kept. */
+    const addrIn = h("input", { type: "file", id: "addrFile", accept: ".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg", hidden: true }), addrBox = h("div", { id: "addrRead" });
+    const addrSay = (t, bad) => addrBox.replaceChildren(h("p", { class: bad ? "hint err" : "hint" }, t));
+    const ADDR = [["addrBuilding", "رقم المبنى"], ["addrStreet", "الشارع"], ["addrDistrict", "الحي"], ["addrPostal", "الرمز البريدي"], ["addrExtra", "الرقم الإضافي"]];
+    const addrShow = (r) => {
+      const rows = ADDR.filter(([k]) => r?.[k]); if (rows.length < 3) return addrSay("ما قدرنا نقرأ العنوان من هذا الملف. اكتبه في الخانات تحت.", true);
+      const c = HA.CITIES.find((x) => HA.norm(x[1]) === HA.norm(r.city) || HA.norm(x[0]) === HA.norm(r.city));
+      addrBox.replaceChildren(h("b", {}, "راجعها قبل الحفظ:"), h("ul", {}, rows.map(([k, l]) => h("li", {}, l + ": ", h("b", {}, r[k]))), c ? h("li", {}, "المدينة: ", h("b", {}, c[0])) : null),
+        h("div", { class: "row" }, h("button", { type: "button", class: "btn p sm", id: "addrUse", onclick: async () => {
+          const v = Object.fromEntries(rows.map(([k]) => [k, r[k]])); for (const k in v) { clearTimeout(NI[k]._t); NI[k].value = v[k]; }
+          if (c && !p.city) { v.city = c[1]; citySel.value = c[1]; }
+          Object.assign(p, v); await saveProfile(v); addrBox.replaceChildren(); UI.toast("حفظنا عنوانك");
+        } }, "احفظها"), h("button", { type: "button", class: "btn sm", onclick: () => addrBox.replaceChildren() }, "إلغاء")));
+    };
+    addrIn.addEventListener("change", async () => {
+      const f = addrIn.files[0]; addrIn.value = ""; if (!f) return;
+      try {
+        if (f.size > 8 * 1024 * 1024) throw new Error("الملف أكبر من 8 ميجابايت.");
+        if (f.type === "application/pdf" || /\.pdf$/i.test(f.name)) { addrSay("نقرأ الملف على جهازك…"); return addrShow(HA.eduparse.address(await HA._cv.pdfLatinLines(await f.arrayBuffer()))); }
+        if (!/^image\/(png|jpeg)$/.test(f.type)) throw new Error("الصيغ المدعومة: PDF أو PNG أو JPG.");
+        const bmp = await createImageBitmap(f), full = bmp.height / bmp.width > 1.3, y = full ? Math.round(bmp.height * 0.365) : 0, hh = full ? Math.round(bmp.height * 0.3) : bmp.height, k = Math.min(1, 1400 / bmp.width);
+        const cv = h("canvas", { id: "addrCrop", style: "max-width:100%;border-radius:8px" }); cv.width = Math.round(bmp.width * k); cv.height = Math.round(hh * k); cv.getContext("2d").drawImage(bmp, 0, y, bmp.width, hh, 0, 0, cv.width, cv.height);
+        const cfg = await HA.ai.cfg();
+        addrBox.replaceChildren(h("p", { class: "hint" }, "ملفك صورة، وقراءتها تحتاج الذكاء الاصطناعي. ينرسل له هذا الجزء بس. تأكد إن رقم هويتك ما يظهر فيه:"), cv,
+          h("div", { class: "row" }, HA.ai.usable(cfg) ? h("button", { type: "button", class: "btn p sm", id: "addrAi", onclick: async () => {
+            const b64 = cv.toDataURL("image/jpeg", 0.9).split(",")[1]; addrSay("نقرأ العنوان… (ثواني)");
+            try { const r = await HA.ai.readAddress({ type: "image/jpeg", b64 }, cfg); if (!r) return addrSay("ما قدرنا نقرأ الصورة (" + (HA.ai.lastError() || "ما رجع رد") + "). اكتب العنوان في الخانات تحت.", true); addrShow(r); } catch (e) { addrSay(e.message, true); }
+          } }, "اقرأ هذا الجزء") : h("span", { class: "hint" }, "الذكاء الاصطناعي مو مفعّل: اكتب العنوان في الخانات تحت."), h("button", { type: "button", class: "btn sm", onclick: () => addrBox.replaceChildren() }, "إلغاء")));
+      } catch (e) { addrSay(e.message || "ما قدرنا نفتح الملف.", true); }
+    });
+    const me = h("div", { class: "card" }, h("h2", {}, "بياناتي"), photoBlock(), h("div", { class: "grid g2" }, UI.field("الاسم الأول (عربي)", inp("firstName")), UI.field("الاسم الأخير (عربي)", inp("lastName")), UI.field("First name (English)", inp("firstNameEn")), UI.field("Last name (English)", inp("lastNameEn"))), nameHint.el, h("div", { class: "grid g2" }, UI.field("الإيميل (يفضّل إضافته)", inp("email", "email"), "إضافة الإيميل تمكّن الإضافة من إرسال الرسائل مباشرة لمديري ومسؤولي التوظيف."), UI.field("الجوال (اختياري)", inp("phone", "tel")), UI.field("مدينة سكنك (تُعبّى في الطلبات وتُضاف لأماكن التقديم)", citySel)),
       h("details", { class: "addr", open: !!(p.addrStreet || p.addrPostal) || undefined }, h("summary", {}, "العنوان الوطني (اختياري) — لمواقع الشركات اللي تطلب العنوان"),
-        h("p", { class: "hint" }, "من «سبل» أو «أبشر» — يبقى على جهازك."),
+        h("p", { class: "hint" }, "من «سبل» أو «أبشر». ارفع الملف أو اكتبه بنفسك."),
+        h("div", { class: "row", style: "margin-bottom:8px" }, h("button", { type: "button", class: "btn", id: "addrUp", onclick: () => addrIn.click() }, "ارفع ملف العنوان الوطني"), addrIn), addrBox,
         h("div", { class: "grid g2" }, UI.field("رقم المبنى", inp("addrBuilding")), UI.field("الشارع", inp("addrStreet")), UI.field("الحي", inp("addrDistrict")), UI.field("الرمز البريدي", inp("addrPostal")), UI.field("الرقم الإضافي", inp("addrExtra")))),
       eduFields(true).el);
     if (profileSection === "account") {
@@ -2021,11 +2057,11 @@
       e ? h("div", { class: "row", style: "margin-top:10px;gap:6px" }, h("button", { class: "btn sm p", type: "button", onclick: () => openCvPreview(j.id) }, "👁 شوف السيرة المعدّلة"), h("button", { class: "btn sm", type: "button", onclick: () => dlTailored(j.id) }, "⬇ نزّل نسخة Word")) : null));
   }
   async function viewSim() {
-    const wrap = h("section", { class: "sim-page" }), ctl = h("div"), totals = h("div"), list = h("div", { id: "simList" });
+    const gaps = h("div"); const wrap = h("section", { class: "sim-page" }), ctl = h("div"), totals = h("div"), list = h("div", { id: "simList" });
     $main.replaceChildren(wrap);
     wrap.append(pageHead("المحاكاة", "تجربة كاملة مثل التقديم العادي (حتى إنشاء الحساب) — وتوقف قبل زر الإرسال الأخير."),
-      ctl, totals, list);
-    const per = h("select", { id: "simPer", style: "width:auto", "aria-label": "عدد الوظائف لكل موقع" }, [1, 2, 3, 5].map((n) => h("option", { value: String(n), selected: n === (S.simPer || 3) || undefined }, `${n} لكل موقع`)));
+      ctl, h("p", {class:"hint"}, "العدد لكل موقع، وفي LinkedIn لكل نوع على حدة: Easy Apply وExternal Apply، حسب المتاح."), totals, gaps, list);
+    const per = h("select", { id: "simPer", style: "width:auto", "aria-label": "عدد الوظائف لكل مسار أو موقع" }, [1, 2, 3, 5].map((n) => h("option", { value: String(n), selected: n === (S.simPer || 3) || undefined }, `${n} لكل مسار`)));
     per.addEventListener("change", () => { S.simPer = +per.value; });
     const url = h("input", { type: "url", dir: "ltr", id: "simUrl", placeholder: "أو الصق رابط وظيفة وحدة…", style: "flex:1;min-width:220px" });
     const go = h("button", { class: "btn p", id: "simGo", type: "button", onclick: () => {
@@ -2040,6 +2076,17 @@
     } }, "▶ ابدأ المحاكاة");
     const stop = h("button", { class: "btn danger", id: "simStop", type: "button", onclick: () => send({ type: "engine:stop" }).catch(() => {}) }, "■ إيقاف");
     const show = h("button", { class: "btn", type: "button", onclick: () => send({ type: "engine:show" }).catch(() => {}) }, "اعرض التبويب");
+    /* what the simulations met and nobody answered: answered once here, used in every real application */
+    const drawGaps = async () => {
+      const g = Object.entries(await HA.store.get("simGaps", {})).sort((a, b) => b[1].n - a[1].n).slice(0, 15);
+      if (!g.length) return gaps.replaceChildren();
+      const drop = (k) => HA.store.patch("simGaps", (m) => { delete m[k]; return m; }, {});
+      gaps.replaceChildren(h("div", { class: "card", id: "simGaps" }, h("h2", {}, `أسئلة تحتاج جوابك (${g.length})`), h("p", { class: "hint" }, "في المحاكاة عبّيناها بقيم تجريبية. جاوبها مرة وحدة وتُستخدم في التقديم الحقيقي."),
+        g.map(([k, x]) => { const i = x.options?.length ? h("select", {}, h("option", { value: "" }, "— اختر —"), x.options.map((o) => h("option", { value: o }, o))) : h("input", { type: "text", placeholder: "جوابك" });
+          i.setAttribute("aria-label", x.q);
+          i.addEventListener("change", async () => { const v = i.value.trim(); if (!v) return; await HA.store.patch("settings", (st) => { st.answers = { ...(st.answers || {}), custom: [...(st.answers?.custom || []).filter((c) => c.k !== x.q), { k: x.q, a: v }] }; return st; }, {}); await drop(k); UI.toast("حفظنا جوابك"); drawGaps(); });
+          return h("div", { class: "row", style: "margin:6px 0;gap:8px;flex-wrap:nowrap" }, h("span", { style: "flex:1;min-width:0" }, x.q), h("div", { style: "width:220px" }, i), h("button", { class: "btn sm", type: "button", title: "تجاهل", "aria-label": "تجاهل", onclick: async () => { await drop(k); drawGaps(); } }, "✕")); })));
+    };
     const draw = async () => {
       if (!wrap.isConnected) return;
       const [rs, jobs] = [await HA.store.get("runState", null), await HA.store.get("jobs", {})];
@@ -2047,17 +2094,19 @@
       ctl.replaceChildren(h("div", { class: "card row", style: "gap:8px;flex-wrap:wrap" }, on ? [stop, show, h("span", { class: "hint" }, rs.msg || "…")] : [go, per, url]));
       if (!sim) { totals.replaceChildren(); return list.replaceChildren(on ? h("p", { class: "hint" }, "فيه تقديم عادي شغّال — انتظره يخلص.") : UI.empty("🧪", "ما سوّينا محاكاة بعد", "اضغط «ابدأ المحاكاة»: ناخذ من وظائفك المحفوظة في كل موقع مفعّل.")); }
       const rows = sim.queue.map((id) => ({ id, j: jobs[id] || { id, title: "وظيفة" }, r: sim.results?.[id] || null }));
+      const group = (j,r) => HA.simGroup(j, r?.liPath) || r?.site || "?";
+      const label = k => ({liEasy:"LinkedIn · Easy Apply",liExternal:"LinkedIn · External Apply"})[k] || PNAME[k] || k;
       const bySite = {};
-      for (const x of rows) { const k = x.j.source || "?"; const b = (bySite[k] ||= { n: 0, ok: 0, done: 0 }); b.n++; if (x.r) { b.done++; if (x.r.k === "ok" || x.r.k === "sent") b.ok++; } }
+      for (const x of rows) { const k = group(x.j,x.r); const b = (bySite[k] ||= { n: 0, ok: 0, done: 0 }); b.n++; if (x.r) { b.done++; if (x.r.k === "ok" || x.r.k === "sent") b.ok++; } }
       const done = rows.filter((x) => x.r).length, ok = rows.filter((x) => x.r && (x.r.k === "ok" || x.r.k === "sent")).length;
       totals.replaceChildren(h("div", { class: "card" },
         h("div", { class: "row space" }, h("h2", { style: "margin:0" }, `وصل لآخر خطوة: ${ok} من ${done}`), h("span", { class: "hint" }, on ? `نشتغل… ${done} من ${rows.length}` : `خلصت ${sim.endedAt ? UI.ago(sim.endedAt) : ""}`)),
-        h("div", { class: "row", style: "gap:6px;margin-top:8px" }, Object.entries(bySite).map(([k, b]) => h("span", { class: "tag " + (b.done && b.ok === b.done ? "good" : b.ok ? "maybe" : b.done ? "weak" : "gray") }, logoEl(k), `${PNAME[k] || k}: ${b.ok}/${b.done}${b.done < b.n ? ` (باقي ${b.n - b.done})` : ""}`)))));
+        h("div", { class: "row", style: "gap:6px;margin-top:8px" }, Object.entries(bySite).map(([k, b]) => h("span", { class: "tag " + (b.done && b.ok === b.done ? "good" : b.ok ? "maybe" : b.done ? "weak" : "gray") }, logoEl(["liEasy","liExternal"].includes(k) ? "linkedin" : k), `${label(k)}: ${b.ok}/${b.done}${b.done < b.n ? ` (باقي ${b.n - b.done})` : ""}`)))));
       list.replaceChildren(...rows.map(({ id, j, r }) => {
         const cur = on && sim.cur === id, shot = h("div");
         return h("div", { class: "card sim-card", "data-k": r?.k || (cur ? "run" : "wait") },
           h("div", { class: "row space", style: "flex-wrap:nowrap;gap:8px" },
-            h("div", { style: "min-width:0" }, h("b", {}, j.title || "وظيفة"), h("div", { class: "hint" }, [j.company, PNAME[j.source] || j.source].filter(Boolean).join(" • "))),
+            h("div", { style: "min-width:0" }, h("b", {}, j.title || "وظيفة"), h("div", { class: "hint" }, [j.company, label(group(j,r))].filter(Boolean).join(" • "))),
             h("span", { class: "tag " + (r ? SIM_CLS[r.k] || "gray" : "gray") }, r ? `${SIM_ICON[r.k] || ""} ${r.k === "ok" ? "وصل لآخر خطوة" : r.k === "fail" ? "فشل" : r.k === "wait" ? "يحتاجك" : r.k === "sent" ? "قُدّم" : "تخطّي"}` : cur ? "⏳ شغّال الحين" : "في الانتظار")),
           r ? h("p", { style: "margin:6px 0 0" }, r.text || "", r.ms ? h("span", { class: "hint" }, ` • ${Math.round(r.ms / 1000)} ث`) : null, r.via ? h("span", { class: "hint" }, ` • ${r.via === "agent" ? "الوكيل" : "السكربت"}`) : null) : null,
           r?.steps?.length ? h("details", { class: "how" }, h("summary", {}, `الخطوات (${r.steps.length})`), h("ol", { style: "margin:6px 0 0;padding-inline-start:20px;font-size:13px" }, r.steps.slice(-40).map((t) => h("li", {}, String(t))))) : null,
@@ -2068,8 +2117,8 @@
           shot);
       }));
     };
-    await draw();
-    const onChange = (c, area) => { if (area !== "local" || S.view !== "sim" || !(c.runState || c.jobs)) return; clearTimeout(onChange._t); onChange._t = setTimeout(draw, 300); };
+    await draw(); await drawGaps();
+    const onChange = (c, area) => { if (area !== "local" || S.view !== "sim") return; if (c.simGaps && !gaps.contains(document.activeElement)) drawGaps(); if (!(c.runState || c.jobs)) return; clearTimeout(onChange._t); onChange._t = setTimeout(draw, 300); };
     if (viewSim._l) ext.storage.onChanged.removeListener(viewSim._l);
     viewSim._l = onChange; ext.storage.onChanged.addListener(onChange);
   }

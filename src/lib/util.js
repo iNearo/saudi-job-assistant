@@ -3,6 +3,54 @@
   const HA = (g.HA = g.HA || {});
   const ext = g.browser ?? g.chrome;
   HA.ext = ext;
+  // Simulation quotas are by path; workers and login checks remain per platform.
+  HA.liKind = (label, href = '') => {
+    const s = String(label || '').replace(/[\u200b-\u200f]/g,'').replace(/\s+/g,' ').trim();
+    if (/filter|فلتر|تصفية/i.test(s) || /[?&]f_AL=|\/jobs\/search/i.test(href)) return null;
+    if (/^easy apply\b|^(?:ال)?تقديم (?:ال)?(?:سهل|سريع)/i.test(s) || /[?&]openSDUIApplyFlow=true/i.test(href)) return 'easy';
+    if (/^apply(?:$| (?:now|on|at|to)\b)|^(?:ال)?تقديم(?:$| على موقع)|^التقدم على موقع/i.test(s)) return 'external';
+    return null;
+  };
+  HA.simGroup = (job, observed) => {
+    if (job.source !== 'linkedin') return job.source;
+    if (observed === 'easy') return 'liEasy';
+    if (observed === 'external') return 'liExternal';
+    if (job.liPath === 'external') return 'liExternal';
+    return job.liPath === 'easy' || job.easyApply === true ? 'liEasy' : 'linkedin';
+  };
+  /* search cards rarely say which kind a job is; the public posting page does: its apply control is «onsite» (Easy Apply) or «offsite» (the company's site) */
+  HA.liPathOf = (html) => {
+    const on = /apply-link-onsite/.test(html || ''), off = /apply-link-offsite/.test(html || '');
+    return on === off ? null : on ? 'easy' : 'external';
+  };
+  /* the title, company and place written on the public posting page */
+  HA.liInfo = (html) => {
+    const ent = { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'", '#x27': "'", nbsp: ' ' };
+    const get = (rx) => ((rx.exec(html || '') || [])[1] || '').replace(/<[^>]*>/g, ' ').replace(/&(#?\w+);/g, (m, k) => ent[k.toLowerCase()] ?? m).replace(/\s+/g, ' ').trim().slice(0, 160);
+    return { title: get(/topcard__title[^>]*>([^<]+)/), company: get(/topcard__org-name-link[^>]*>([^<]+)/), location: get(/topcard__flavor--bullet[^>]*>([^<]+)/) };
+  };
+  /* finds the type of saved LinkedIn jobs, in the pool's order, only until both quotas are full; at most `max` pages, and it stops after 4 failures in a row */
+  HA.liResolve = async (pool, limit, read, { external = true, max = 40 } = {}) => {
+    const have = { easy: 0, external: external ? 0 : limit }, found = {}, unknown = [];
+    for (const j of pool) { const k = HA.simGroup(j); if (k === 'liEasy') have.easy++; else if (k === 'liExternal') have.external++; else if (k === 'linkedin') unknown.push(j); }
+    let asked = 0, bad = 0;
+    for (const j of unknown) {
+      if ((have.easy >= limit && have.external >= limit) || asked >= max || bad >= 4) break;
+      const id = (/\/jobs\/view\/(?:[^/?#]*-)?(\d{8,})/.exec(j.url || '') || [])[1]; if (!id) continue;
+      asked++;
+      try { const p = HA.liPathOf(await read(id)); bad = 0; if (p) { found[j.id] = p; have[p]++; } } catch { bad++; }
+    }
+    return found;
+  };
+  HA.simPick = (pool, limit, external = true) => {
+    const counts = new Map();
+    return pool.filter(job => {
+      const key = HA.simGroup(job), n = counts.get(key) || 0;
+      if (key === 'linkedin' || (!external && key === 'liExternal') || n >= limit) return false;
+      counts.set(key, n + 1);
+      return true;
+    });
+  };
 
   /* «لمست الماوس أو الكيبورد»: whatever the automation is about to do on a page waits until the person has been still for a while —
      5 seconds when he asked for «بدون تدخل», 15 seconds with «مع تدخل وتعديل». Only real input counts (a script click is not trusted). */

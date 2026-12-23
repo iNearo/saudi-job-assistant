@@ -70,9 +70,9 @@
   let reloading = false;
   async function reloadIfNewer(v) {
     try {
-      const cur = ext.runtime.getManifest().version, cmp = HA.update?.compareVersions;
-      if (reloading || !v || !cmp || cmp(String(v), cur) <= 0 || typeof ext.runtime.reload !== "function") return;
-      for (const k of ["applyState", "searchState", "devTest"]) if ((await HA.store.get(k, null))?.running) return;
+      const cur = ext.runtime.getManifest().version, cmp = (a, b) => a.localeCompare(b, "en", { numeric: true });
+      if (reloading || !v || cmp(String(v), cur) <= 0 || typeof ext.runtime.reload !== "function") return;
+      for (const k of ["runState", "applyState", "searchState", "devTest"]) if ((await HA.store.get(k, null))?.running) return;
       reloading = true;
       push({ src: "AUTO", kind: "info", msg: `reloading: the files on disk are v${v}, running v${cur}` });
       await flush();
