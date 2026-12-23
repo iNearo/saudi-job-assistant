@@ -228,7 +228,7 @@
       const ci = o.cvInfo || {}; o.cvUsed = { name: ci.name || "", tailored: !!ci.tailored, at: ci.at || null, attached: !!ci.has, site: "" };
       step(`🔎 بدأ الفحص — الوظيفة على ${s || location.hostname}`);
       step(ci.has ? `📄 السيرة المرسلة: «${ci.name || "بدون اسم"}» (${ci.tailored ? "نسخة معدّلة لهذي الوظيفة" : "سيرتك الأصلية بدون تعديل"})` : "⚠ ما فيه ملف سيرة محفوظ — التقديم بدون سيرة مرفقة");
-      const wrap = async (pr) => { const r = await pr; if (r && typeof r === "object") { r.cvUsed = o.cvUsed; if (o.answerLog?.length) r.answers = o.answerLog.slice(0, 60); } return r; };
+      const wrap = async (pr) => { const r = await pr; if (r && typeof r === "object") { if (o.liPath) r.liPath = o.liPath; r.cvUsed = o.cvUsed; if (o.answerLog?.length) r.answers = o.answerLog.slice(0, 60); } return r; };
       if (s === "linkedin") return await wrap(linkedin(o, step, need, done));
       if (s === "bayt") return await wrap(bayt(o, step, need, done));
       if (s === "jadarat") return await wrap(jadarat(o, step, need, done));
@@ -428,7 +428,8 @@
     const modalPre = () => modalNow();
     const easy = modalPre() ? null : await waitFor(liEasy, 12000);          // the form may already be open (the page was reloaded into «…/apply/?openSDUIApplyFlow=true» by the previous try)
     if (LI_LIMIT.test(bodyText().slice(0, 6000))) { step("لنكدن: وصلت حد التقديم السهل اليومي — نوقف لنكدن لليوم ونكمّل باقي المواقع"); return need("daily_limit"); }
-    if (!easy && !modalPre()) {
+    if (easy || modalPre()) o.liPath = "easy";
+    if (!o.liPath) {
       if (ALREADY.test(bodyText()) || findBtn(document, /^applied$|^تم التقديم$/i)) { step("مقدّم مسبقاً"); return done("already"); }
       if (HA.currentPostingClosed?.() ?? CLOSED.test(bodyText().slice(0, 4000))) { step("الوظيفة مغلقة"); return done("closed"); }
       const EXT_RE = /^apply$|^apply (on|to|at|now)\b|^تقديم$|^التقديم/i;       // the visible text OR the aria-label on its own (a merged «Apply Apply on company website» would match neither anchor)

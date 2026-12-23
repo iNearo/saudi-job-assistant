@@ -298,6 +298,16 @@
     if (/^m/.test(ph)) return `${mo}/${d}/${y}`;
     return `${d}/${mo}/${y}`;
   }
+  /* a search box whose choice is already shown as a chip beside it (Workday «Saudi Arabia (+966)»): the box itself stays empty, the field is answered */
+  function chosen(el) {
+    if (el.value || el.tagName !== "INPUT") return "";
+    for (let n = el.parentElement, i = 0; n && i < 6 && !/^(FORM|BODY|MAIN)$/.test(n.tagName); n = n.parentElement, i++) {
+      if ([...n.querySelectorAll("input:not([type=hidden]),select,textarea")].some((x) => x !== el && vis(x))) break;
+      const c = [...n.querySelectorAll('[data-automation-id="selectedItem"],[aria-label*="delete to clear" i],[class*="multi-value__label" i],[class*="multiValue" i]')].find((x) => vis(x) && x.innerText.trim());
+      if (c) return clean(c.innerText).slice(0, 80);
+    }
+    return "";
+  }
   function answerFor(b, el, A) {
     const lbl = b; SRC = "cv";
     for (const c of A.custom || []) if (c.k && c.a && !c.ai && lbl.includes(HA.norm(c.k))) { SRC = "saved"; return String(c.a); }
@@ -314,10 +324,12 @@
     /* «Phone number (without country code)» is the NUMBER box, not the code box (training ground 2026-12-19: it got «+966») */
     if (el.tagName !== "SELECT" && CODE_RE.test(lbl) && !NOT_CODE.test(lbl)) { const pp = parsePhone(p.phone); return pp ? "+" + pp.cc : null; }   // a typed country-code box gets the code, never the number
     if (el.type === "tel" || /phone|mobile|cell|whatsapp|جوال|هاتف|موبايل|واتس|رقم التواصل/.test(lbl)) return phoneFor(p.phone, el);
-    const arField = /[\u0600-\u06ff]/.test(lbl) || (!/[a-z]/.test(lbl) && /^ar/i.test(document.documentElement.lang || ""));
+    /* father / middle / mother: never the person's own first or family name («legalName--…» in Workday's ids once read as «lname») */
+    if (/father|mother|\bmiddle.?name|second.?name|third.?name|اسم الاب|اسم الام|اسم الجد|الاسم الاوسط|الاسم الثاني|الاسم الثالث/.test(lbl)) return null;
+    const latin = /latin|\bin english\b|بالانجليزي/.test(lbl), arField = !latin && (/[\u0600-\u06ff]/.test(lbl) || /\barabic\b/.test(lbl)) || !latin && (!/[a-z]/.test(lbl) && /^ar/i.test(document.documentElement.lang || ""));
     const nm = (k) => (arField ? p[k] || p[k + "En"] : p[k + "En"] || p[k]) || "";      // Arabic field → Arabic name, English field → English name
-    if (/first.?name|given.?name|fname|forename|الاسم الاول/.test(lbl)) return nm("firstName");
-    if (/last.?name|family.?name|surname|lname|اسم العايله|الاسم الاخير|اللقب/.test(lbl)) return nm("lastName");
+    if (/first.?name|given.?name|(?<![a-z])fname(?![a-z])|forename|الاسم الاول/.test(lbl)) return nm("firstName");
+    if (/last.?name|family.?name|surname|(?<![a-z])lname(?![a-z])|اسم العايله|الاسم الاخير|اللقب/.test(lbl)) return nm("lastName");
     if (/full.?name|your name|^name\b|الاسم الكامل|اسمك|^الاسم$/.test(lbl)) return `${nm("firstName")} ${nm("lastName")}`.trim();
     if (/linkedin|لينكد/.test(lbl)) return A.linkedin || p.linkedin || "";
     /* the national address (optional, «ملفي»): each box gets its own part */
@@ -406,7 +418,8 @@
       if (!ids.length && new Set(nodes.map(o => o.closest('[role=listbox]') || o.parentElement)).size > 1) continue;
       const opts = nodes.map(o => ({o,text:clean(o.innerText || o.textContent || '')})).filter(x=>x.text);
       if (!opts.length) continue;
-      const hit = pickOption(opts, value);
+      const head = opts.filter((x) => HA.norm(x.text.split(/[,،]/)[0]) === HA.norm(value));          // «Jeddah, Makkah» is «Jeddah»
+      const hit = pickOption(opts, value) || (head.length === 1 ? head[0] : null);
       if (hit) { hit.o.click(); return true; }
       if (t >= 4) return false;                      // a list is there but nothing in it is our value: leave it (a wrong city is worse than an empty one)
     }
@@ -495,6 +508,7 @@
       /* a number already in the box (LinkedIn / the site prefilled «+966…») next to its own country-code box: the SAME number, re-typed without the code */
       if (el.value && isPhoneBox(el, b) && parsePhone(el.value)) { const ctx = phoneCtx(el); if (ctx.split) { const local = formatPhone(el.value, ctx); if (local !== el.value.trim()) { el.focus?.(); setVal(el, local); mark(el); note?.(`📞 رقم الجوال بدون مفتاح الدولة (${local.length} أرقام) — المفتاح في خانته`); } continue; } }
       if (el.value && el.value.trim() && !el.hasAttribute("data-ha-filled")) continue;
+      if (chosen(el)) continue;
       let ans = answerFor(b, el, A);
       if (ans != null && el.type === "number") { const n = String(ans).match(/\d+(?:\.\d+)?/); ans = n ? n[0] : null; }
       if (ans == null || String(ans).trim() === "") { if (isRequired(el) && !el.value) unknown.push({ q: q || el.name, why: "سؤال ما عندنا إجابة له" }); continue; }
@@ -680,7 +694,7 @@
   }
 
   HA.autofill = {
-    snapshot, applyFix, pickOption, pickSuggestion, honeypot, parsePhone, formatPhone, phoneCtx, phoneFor, isPhoneBox, isCodeCtl,
+    errNear, chosen, answerFor, snapshot, applyFix, pickOption, pickSuggestion, honeypot, parsePhone, formatPhone, phoneCtx, phoneFor, isPhoneBox, isCodeCtl,
     moreFacts, selfHeal, labelOf, vis, fileKind, fileFits, BLOCK, IDISH, birthFor, blobOf, isRequired, setVal, mark, clean,
     fillIn,
     /* the helper-panel "fill my details" button */

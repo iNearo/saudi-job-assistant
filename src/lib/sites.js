@@ -153,7 +153,7 @@
           const a = c.querySelector('a[href*="/jobs/view/"]'), m = /\/jobs\/view\/(?:[^/?#]*-)?(\d{6,})/.exec(a.getAttribute("href") || ""); if (!m) continue;
           const t = (sel) => clean(c.querySelector(sel)?.textContent || "");
           const title = t(".base-search-card__title") || clean(a.textContent);
-          if (title) out.push({ source: "linkedin", url: `https://www.linkedin.com/jobs/view/${m[1]}/`, title, company: t(".base-search-card__subtitle"), location: t(".job-search-card__location"), snippet: clean(c.textContent).slice(0, 400), easyApply: /easy apply/i.test(c.textContent), posted: c.querySelector("time")?.getAttribute("datetime") || "" });
+          if (title) out.push({ source: "linkedin", url: `https://www.linkedin.com/jobs/view/${m[1]}/`, title, company: t(".base-search-card__subtitle"), location: t(".job-search-card__location"), snippet: clean(c.textContent).slice(0, 400), ...liCard(c), posted: c.querySelector("time")?.getAttribute("datetime") || "" });
         }
         if (cards.length < 20) break;
         await HA.sleep(700);
@@ -163,6 +163,12 @@
   }
   const nonEmpty = (o) => Object.fromEntries(Object.entries(o || {}).filter(([, v]) => v));
 
+  function liCard(card) {
+    const labels = [...card.querySelectorAll('[aria-label], [title], button, a[href], [role=button]')];
+    const kinds = new Set(labels.flatMap(el => ['aria-label','title'].map(k=>el.getAttribute(k)).concat(clean(el.textContent)).map(s=>HA.liKind(s,el.getAttribute('href')))).filter(Boolean));
+    if (/easy\s+apply|التقديم السهل|تقديم سهل/i.test(text(card))) kinds.add('easy');
+    return kinds.size===1 ? {easyApply:kinds.has('easy'),liPath:[...kinds][0]} : {};
+  }
   const adapters = {
     linkedin: {
       scrapeList() {
@@ -177,7 +183,7 @@
           company: clean(q1(card, [".base-search-card__subtitle", ".job-card-container__primary-description", '[class*="subtitle"]', 'a[href*="/company/"]']) || ls[1]),
           location: clean(q1(card, [".job-search-card__location", ".job-card-container__metadata-item", '[class*="location"]']) || ls[2]),
           snippet: ls.slice(0, 8).join(" · ").slice(0, 400),
-          easyApply: /easy apply|التقديم السهل/i.test(text(card)),
+          ...liCard(card),
           posted: card.querySelector("time")?.getAttribute("datetime") || "",
         }));
         if (got.length) return got;
@@ -188,7 +194,7 @@
           const ls = lines(el).map((x) => clean(x.replace(/^(selected|محدد)[,،]\s*/i, "").replace(/\s*\(verified job\)$/i, ""))).filter((x) => x && !NOISE.test(x) && !/\bago$|^منذ|applicants?$|متقدم/i.test(x));
           if (!ls[0]) continue;
           seen.add(id);
-          out.push({ source: "linkedin", url: `https://www.linkedin.com/jobs/view/${id}/`, title: ls[0], company: ls.find((x) => x !== ls[0]) || "", location: ls[2] || "", snippet: ls.slice(0, 8).join(" · ").slice(0, 400), easyApply: /easy apply|التقديم السهل/i.test(text(el)), posted: "" });
+          out.push({ source: "linkedin", url: `https://www.linkedin.com/jobs/view/${id}/`, title: ls[0], company: ls.find((x) => x !== ls[0]) || "", location: ls[2] || "", snippet: ls.slice(0, 8).join(" · ").slice(0, 400), ...liCard(el), posted: "" });
         }
         return out;
       },

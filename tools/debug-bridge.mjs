@@ -37,6 +37,8 @@ const AI_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'tawzeef-ai-'));      // an
 let aiRunning = 0; const aiWait = [], AI_MAX = 2;
 const slot = () => (aiRunning < AI_MAX ? (aiRunning++, Promise.resolve()) : new Promise((r) => aiWait.push(r)));
 const free = () => { const nx = aiWait.shift(); if (nx) nx(); else aiRunning--; };
+/* the first complete JSON object among other words / tags (the same as lib/ai.js) */
+const firstJson = (s) => { for (let i = s.indexOf("{"); i >= 0; i = s.indexOf("{", i + 1)) { let d = 0, q = false; for (let k = i; k < s.length; k++) { const c = s[k]; if (q) { if (c === "\\") k++; else if (c === '"') q = false; continue; } if (c === '"') q = true; else if (c === "{") d++; else if (c === "}" && !--d) { try { const o = JSON.parse(s.slice(i, k + 1)); if (o && Object.keys(o).length) return o; } catch { /* not this one */ } break; } } } return null; };
 const jsonIn = (t) => { const x = String(t || '').replace(/^\s*```(?:json)?|```\s*$/g, '').trim(); try { return JSON.parse(x); } catch { const m = x.match(/\{[\s\S]*\}/); try { return m ? JSON.parse(m[0]) : null; } catch { return null; } } };
 const FILE_EXT = { 'application/pdf': 'pdf', 'image/png': 'png', 'image/jpeg': 'jpg' };
 function askClaude({ system, user, schema, model, file }) {
@@ -62,7 +64,7 @@ function askClaude({ system, user, schema, model, file }) {
       if (/not recognized|not found|ENOENT/i.test(err) && !r) return end({ status: 502, why: 'missing' });
       if (/log ?in|logged in|\/login|authenticat/i.test(text + err) && (code || r?.is_error)) return end({ status: 401, why: 'login' });
       if (/usage limit|rate limit|limit reached|resets? (at|in)/i.test(text + err) && (code || r?.is_error)) return end({ status: 429, why: 'limit' });
-      const ans = r && !r.is_error ? jsonIn(text) : null;
+      const ans = r && !r.is_error ? jsonIn(text) || firstJson(text) : null;
       end(ans ? { status: 200, out: ans } : { status: 502, why: 'bad', raw: (text || err).slice(0, 200) });
     });
     p.stdin.end(String(user || ''));

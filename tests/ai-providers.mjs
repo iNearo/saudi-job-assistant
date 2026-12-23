@@ -174,4 +174,26 @@ await t('🔔 a notice is seen when its page opens; 3-day-old ones stop counting
   assert.deepEqual([0, 1, 99, 100, 130].map(HA.notify.badge), ['', '1', '99', '99+', '99+']);
 });
 
+await t('LinkedIn type comes from the posting page, only until each quota is full', async () => {
+  const on = '<button data-tracking-control-name="public_jobs_apply-link-onsite">Apply</button>', off = '<code id="x"></code><a data-tracking-control-name="public_jobs_apply-link-offsite_contextual-sign-in-modal_join-link">Join</a>';
+  assert.deepEqual([on, off, '<p>No longer accepting applications</p>', on + off, ''].map(HA.liPathOf), ['easy', 'external', null, null, null]);
+  const job = (id, extra = {}) => ({ id, source: 'linkedin', easyApply: false, url: 'https://www.linkedin.com/jobs/view/' + id + '/', ...extra });
+  const pages = { 10000001: on, 10000002: off, 10000003: '', 10000004: off, 10000005: on, 10000006: on };
+  let asked = [];
+  const read = async (id) => { asked.push(id); return pages[id]; };
+  const pool = [job('10000001'), { id: 'b', source: 'bayt' }, ...['10000002', '10000003', '10000004', '10000005', '10000006'].map((x) => job(x))];
+  assert.deepEqual(await HA.liResolve(pool, 1, read), { 10000001: 'easy', 10000002: 'external' });
+  assert.deepEqual(asked, ['10000001', '10000002'], 'stops once both are full');
+  asked = [];
+  assert.deepEqual(await HA.liResolve(pool, 1, read, { external: false }), { 10000001: 'easy' });
+  asked = [];
+  await HA.liResolve([job('10000001', { liPath: 'easy' }), job('10000002', { liPath: 'external' }), job('10000005')], 1, read);
+  assert.deepEqual(asked, [], 'known types are not asked again');
+  let calls = 0;
+  assert.deepEqual(await HA.liResolve(pool, 3, async () => { calls++; throw Error('429'); }), {});
+  assert.equal(calls, 4, 'four failures in a row: stop asking');
+  calls = 0; await HA.liResolve(Array.from({ length: 80 }, (_, i) => job(String(20000000 + i))), 3, async () => { calls++; return ''; });
+  assert.equal(calls, 40, 'bounded');
+});
+
 console.log(`ai providers: ${n} passed`);

@@ -36,7 +36,7 @@
     /* pending: the password was made and typed into a sign-up form, but the site has not taken the account yet (confirm() once the form is gone).
        A pending password is never used to SIGN IN — it is only typed again into the same site's sign-up form. */
     async set(host, { email, password, pending = false }) {
-      if (!allowed(host)) throw new Error("موقع ما نحفظ له حساب");
+      if (!allowed(String(host).split("|")[0]) || String(host).endsWith("|?")) throw new Error("موقع ما نحفظ له حساب");
       const iv = crypto.getRandomValues(new Uint8Array(12));
       const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await cryptoKey(), new TextEncoder().encode(password)));
       await HA.store.patch(KEY, (m) => { m[host] = { host, email: email || "", iv: b64(iv), ct: b64(ct), at: Date.now(), ...(pending ? { pending: true } : {}) }; return m; }, {});

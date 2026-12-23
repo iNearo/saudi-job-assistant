@@ -23,10 +23,12 @@
   const V_WORD = /code|verification|verify|otp|passcode|one[- ]time|confirm|activat|رمز|كود|التحقق|تحقق|تفعيل|تأكيد|تاكيد/i;
   const V_PRIVATE = /\bbank\b|banking|بنك|مصرف|nafath|نفاذ|absher|أبشر|ابشر|tawakkalna|توكلنا|sadad|سداد|\bmada\b|مدى|stc ?pay|paypal|apple ?id|google account|microsoft account|transaction|payment|purchase|credit card|بطاقة|عملية شراء|الدفع|security alert|sign-?in attempt|new sign-?in|تسجيل دخول جديد/i;
   const vCode = (t) => { const m = t.match(/(?:code|رمز|كود|otp|passcode|pin)[^0-9]{0,60}?(?<!\d)(\d{4,8})(?!\d)/i) || t.match(/(?<!\d)(\d{4,8})(?!\d)[^0-9]{0,40}(?:is your|هو رمز|رمز التحقق)/i); return m ? m[1] : ""; };
-  const vLink = (hrefs, keys) => hrefs.find((u) => { try { const x = new URL(u); return x.protocol === "https:" && /verif|confirm|activat|validat|register|token=|تفعيل/i.test(x.pathname + x.search) && !/unsubscribe|optout|opt-out|privacy|preferences/i.test(u) && keys.some((k) => x.hostname.toLowerCase().includes(k)); } catch { return false; } }) || "";
+  const vLink = (hrefs, keys, host) => hrefs.find((u) => { try { const x = new URL(u); return x.protocol === "https:" && /verif|confirm|activat|validat|register|token=|تفعيل/i.test(x.pathname + x.search) && !/unsubscribe|optout|opt-out|privacy|preferences/i.test(u) && (x.hostname.toLowerCase() === host || keys.some((k) => x.hostname.toLowerCase().includes(k))); } catch { return false; } }) || "";
   /* one e-mail (sender + subject + body text, its links) → { code } / { link } / null */
-  function verifyIn(text, hrefs, keys) {
+  /* host: the very site the account was just made on — a link to exactly that address counts even when neither it nor the mail spells the company's name (Workday: cnx.wd1… = Concentrix) */
+  function verifyIn(text, hrefs, keys, host = "") {
     const t = String(text || ""), low = t.toLowerCase(), ks = (keys || []).map((k) => String(k).toLowerCase()).filter((k) => k.length >= 3);
+    host = String(host || "").toLowerCase(); if (host && V_WORD.test(t) && !V_PRIVATE.test(t)) { const own = vLink(hrefs || [], [], host); if (own) return { link: own }; }
     if (!ks.length || !V_WORD.test(t) || V_PRIVATE.test(t) || !ks.some((k) => low.includes(k))) return null;
     const code = vCode(t); if (code) return { code };
     const link = vLink(hrefs || [], ks); return link ? { link } : null;
@@ -69,7 +71,7 @@
     async jobSignals() { const f = await feed(); if (!f) throw new Error("سجّل دخولك في Gmail أول"); return signals(f.entries); },
     verifyIn,
     /* the newest matching e-mail since `since` (ms) → { code } / { link } (+ from: the sender domain) / null */
-    async findVerify({ keys, since }) {
+    async findVerify({ keys, since, host = "" }) {
       const f = await feed(); if (!f) throw new Error("مو مسجّل دخول في Gmail بهذا المتصفح");
       for (const e of f.entries.filter((x) => x.at >= since).sort((a, b) => b.at - a.at)) {
         const text = `${e.from}\n${e.title}\n${e.summary}`;
@@ -78,7 +80,7 @@
         if (r?.code) { const last = await lastCode(e).catch(() => ""); return { code: last || r.code, from, at: e.at }; }
         if (r) return { ...r, from, at: e.at };
         if (!V_WORD.test(text) || V_PRIVATE.test(text)) continue;          // only a code / activation mail is ever opened, never a bank / Nafath / payment one
-        const hrefs = await linksOf(e); const r2 = hrefs.length ? verifyIn(text, hrefs, keys) : null; if (r2) return { ...r2, from, at: e.at };
+        const hrefs = await linksOf(e); const r2 = hrefs.length ? verifyIn(text, hrefs, keys, host) : null; if (r2) return { ...r2, from, at: e.at };
       }
       return null;
     },

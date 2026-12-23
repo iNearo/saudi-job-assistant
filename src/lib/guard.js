@@ -84,10 +84,13 @@
   const esc = (w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const strip = (s, list) => (list || []).reduce((t, h) => t.replace(new RegExp(h.split(" ").map(esc).join("\\s+"), "g"), ""), String(s || ""));
   /* the page's visible text, cleaned for the AI: { text, hidden, flagged, suspicious } */
+  /* hidden text is always removed; it makes the page suspicious only when it speaks to an AI — sites keep ordinary text for screen readers («step 1 of 4») (Oracle / Hilton, 2026-12-22) */
+  const AI_ANY = new RegExp(AI_WORD, "iu");
+  const hiddenBad = (list) => (list || []).filter((h) => { const t = String(h).replace(INVISIBLE, ""); return INSTRUCTION.test(t) || AI_ANY.test(t); }).length;
   function pageText(root, max = 4000) {
     const hidden = hiddenTexts(root);
     const r = text(strip((root && root.innerText) || "", hidden).slice(0, max));
-    return { text: r.text, hidden: hidden.length, flagged: r.flagged, suspicious: isSuspicious(r, hidden.length) };
+    return { text: r.text, hidden: hidden.length, flagged: r.flagged, suspicious: isSuspicious(r, hiddenBad(hidden)) };
   }
 
   /* ---- «applications closed» — a closing-date label is an OPEN job with a deadline ---- */
@@ -133,8 +136,35 @@
       return sameId && !newer;                                                         // the very same old posting: never twice
     });
   }
-  HA.guard = { text, isSuspicious, isAiTrap, hiddenTexts, strip, pageText, roleKey, roleBlocked };
+  HA.guard = { hiddenBad, text, isSuspicious, isAiTrap, hiddenTexts, strip, pageText, roleKey, roleBlocked };
   HA.applyClosed = applyClosed;
+  /* agreements (the person's rule, 2026-12-22): an ordinary one is accepted, an optional one is skipped, a harmful one is never accepted.
+     risk(text) → a short reason in Arabic, or "" when nothing harmful was found. A «not / never / without» right before the words cancels that hit («we will never charge a fee»). */
+  const HARM = [
+    [/(current|present|existing) (employer|company)/gi, "تسمح لهم يتواصلون مع جهة عملك الحالية", /contact|approach|verif|inquir|enquir|investigat|reference|information/i],
+    [/جه[هة] (ال)?عمل(ك|ي)? الحالي[هة]?|صاحب العمل الحالي/g, "تسمح لهم يتواصلون مع جهة عملك الحالية", /تواصل|اتصال|تحقق|استفسار/],
+    [/(release|disclos\w*|access|obtain|share)[^.;\n]{0,50}(medical|health) (information|records?|history|data)|(الإفصاح|الاطلاع|الكشف)[^.\n]{0,40}(الطبي|الصحي)/gi, "إفصاح عن معلوماتك الطبية"],
+    [/\bcibil\b|credit (check|report|history|bureau|score)|consumer report|السجل الائتماني|سمة/gi, "فحص سجلك الائتماني"],
+    [/(background|criminal)[- ](check|investigation|screening|record)|السجل الجنائي/gi, "فحص خلفيتك أو سجلك الجنائي"],
+    [/\b(fees?|payments?|charges?|deposit)\b|رسوم|سداد مبلغ|دفع مبلغ/gi, "فيها رسوم أو دفع"],
+    [/\bsell\b[^.;\n]{0,40}(data|information)|(share|disclose|transfer)[^.;\n]{0,80}(marketing|advertis)|بيع بيانات/gi, "بيع أو مشاركة بياناتك للتسويق"],
+    [/marketing (e-?mails?|messages?|communications?|purposes)|newsletters?|promotional|subscription|رسائل تسويقي|لأغراض تسويقي|اشتراك/gi, "رسائل تسويق أو اشتراك"],
+    [/arbitration|waive[^.;\n]{0,40}(right|claim)|liquidated damages|non-?compete|penalty of|التحكيم|التنازل عن (حق|أي)|شرط جزائي|عدم المنافس/gi, "تنازل عن حقوقك أو التزام مالي"],
+    [/biometric|fingerprint|facial recognition|بصم[هة]|بيانات حيوي/gi, "بيانات حيوية مثل البصمة"],
+  ];
+  const NOT_BEFORE = /(\b(not|never|no|without|free of)\s+(\w+\s+){0,3}|(لا|لن|بدون|دون)\s+(\S+\s+){0,2})$/i;
+  const risk = (t) => {
+    const s = String(t || "").replace(/[ \t]+/g, " ");
+    for (const [rx, why, near] of HARM) for (const m of s.matchAll(rx)) {
+      if (NOT_BEFORE.test(s.slice(Math.max(0, m.index - 60), m.index))) continue;
+      if (near && !near.test(s.slice(Math.max(0, m.index - 250), m.index + 250))) continue;
+      return why;
+    }
+    return "";
+  };
+  /* pressing «Accept» here would also send the application */
+  const sends = (t) => /(submit|send)(ting)? (your|my|the|this) (job )?application|(إرسال|ارسال|تقديم) (ال)?طلب/i.test(String(t || ""));
+  HA.agreement = { risk, sends };
   HA.currentPostingClosed = () => {
     const scope = document.querySelector('.jobs-unified-top-card,.job-details-jobs-unified-top-card__container--two-pane') || document.querySelector('main') || document.body;
     const top = (scope?.innerText || '').split(/\n(?:Similar jobs|More jobs|Recommended jobs|وظائف مشابهة|وظائف مقترحة)\s*\n/i)[0];

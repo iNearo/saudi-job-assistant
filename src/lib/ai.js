@@ -34,7 +34,10 @@
   const LOCAL = "http://127.0.0.1:47321/ai";
   const LOCAL_WHY = "جسر التشخيص مو شغّال: شغّل npm run debug في مجلد المشروع وخلّه مفتوح.";
   const modelErr = (status, msg) => (status === 404 && /model/i.test(msg)) || (status === 400 && /\bmodel\b/i.test(msg) && !/tool_choice|max_tokens|thinking|reasoning|effort/i.test(msg));
-  const parseJsonText = (t) => { try { return JSON.parse(String(t || "").replace(/^\s*```(?:json)?|```\s*$/g, "").trim()); } catch { const m = String(t || "").match(/\{[\s\S]*\}/); try { return m ? JSON.parse(m[0]) : null; } catch { return null; } } };
+  /* the first complete JSON object in an answer that also has other words, tags or a second object around it */
+  const firstJson = (s) => { for (let i = s.indexOf("{"); i >= 0; i = s.indexOf("{", i + 1)) { let d = 0, q = false; for (let k = i; k < s.length; k++) { const c = s[k]; if (q) { if (c === "\\") k++; else if (c === '"') q = false; continue; } if (c === '"') q = true; else if (c === "{") d++; else if (c === "}" && !--d) { try { const o = JSON.parse(s.slice(i, k + 1)); if (o && Object.keys(o).length) return o; } catch { /* not this one */ } break; } } } return null; };
+  const parseJsonText = (t) => { try { return JSON.parse(String(t || "").replace(/^\s*```(?:json)?|```\s*$/g, "").trim()); } catch { return firstJson(String(t || "")); } };
+  if (HA.ai) HA.ai._parse = parseJsonText; else HA._aiParse = parseJsonText;
   const claudeOut = (body) => { const c = Array.isArray(body?.content) ? body.content : []; return c.find((x) => x.type === "tool_use")?.input || parseJsonText(c.filter((x) => x.type === "text").map((x) => x.text).join("")); };
   const outOf = (p, b) => p === "claude" ? claudeOut(b) : p === "local" ? b?.out || null : p === "openai" ? parseJsonText(b?.choices?.[0]?.message?.content) : parseJsonText(b?.candidates?.[0]?.content?.parts?.map((x) => x.text || "").join(""));
   const usageOf = (p, b) => p === "claude" ? [(b?.usage?.input_tokens || 0) + (b?.usage?.cache_read_input_tokens || 0) * 0.1, b?.usage?.output_tokens || 0]
@@ -100,6 +103,7 @@
        cfg._model = the model for this call (else the level's model); cfg._bare = without the optional effort/thinking settings (an older model refused them).
        file = { type, b64 }: a PDF or an image sent WITH the question (a scanned graduation document) — each service takes it its own way */
     buildReq(cfg, { system, user, schema, maxTokens = 1200, file = null, tier = "normal" }) {
+      if (cfg.provider === "local") system += "\n\nYou have no tools here. Your whole reply is one plain JSON object: it starts with { and ends with }. Never write XML-like tags such as invoke or parameter.";
       if (cfg.provider === "local") return [LOCAL, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ system, user, schema, maxTokens, model: cfg.localModel || "", file }) }];
       const pdf = file?.type === "application/pdf";
       const key = cleanKey(cfg[KEYOF[cfg.provider]]), model = cfg._model || pick(cfg, tier);
@@ -351,6 +355,15 @@
       return { eduLevel: ["secondary", "diploma", "bachelor", "master", "phd"].includes(lv) ? lv : "", eduMajor: t(out.major), eduUni: t(out.university),
         eduGradDate: /^(19|20)\d\d$/.test(gy) ? gy : "", eduGpa: /^\d(\.\d+)?\/(4|5|100)(\.0+)?$/.test(gpa) ? gpa : "",
         curTitle: t(out.currentTitle, 80), curEmployer: t(out.currentEmployer, 80), languages: t(out.languages, 160) };
+    },
+    /* the address part of a picture of the national address proof (the page cuts the ID number off first) */
+    async readAddress(file, cfg) {
+      if (!/^image\/(png|jpeg)$/.test(file?.type || "") || !file.b64) return null;
+      const keys = ["building", "street", "district", "postal", "extra", "city"];
+      const out = await HA.ai.json({ cfg, file, maxTokens: 400, schema: { type: "object", properties: Object.fromEntries(keys.map((k) => [k, { type: "string" }])), required: keys },
+        system: "You read the address part of a Saudi national address proof (SPL). Copy only what is printed; an empty string for anything missing or unclear, never a guess. building: Building No., 4 digits. street and district: the English text when printed, else the Arabic. postal: Postal Code, 5 digits. extra: Secondary No., 4 digits. city: in English. Never return a person's name or an ID number.",
+        user: "The address part of the document is attached." });
+      return out ? HA.eduparse.cleanAddress(out) : null;
     },
     async reviewCv({ cv, issues, missing, score }) {
       const S = { type: "object", properties: { summary: { type: "string" }, fixes: { type: "array", items: { type: "object", properties: { where: { type: "string" }, problem: { type: "string" }, suggestion: { type: "string" } }, required: ["where", "problem", "suggestion"] } } }, required: ["summary", "fixes"] };
