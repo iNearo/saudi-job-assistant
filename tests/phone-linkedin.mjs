@@ -117,6 +117,52 @@ try {
     ok('service worker: the tab LinkedIn opens is caught, its real address kept, the extra tab closed', got.url === 'https://careers.example.com/job/9' && got.childGone, got);
     await call('Target.closeTarget', { targetId: app }).catch(() => {});
   }
+  {
+    const Q = 'As part of our interview process, we may use an AI-powered assistant for note-taking purposes. Do you consent to the use of these tools during the interview?';
+    const opt = (id, name, t, type) => `<div><div><input type="${type}" id="${id}" ${name ? `name="${name}"` : ''} ${type === 'radio' ? 'required' : ''}></div><div><p>${t}</p></div></div>`;
+    const html = `<form><fieldset><legend>${Q}</legend>${opt('_r_1_', 'n1', 'Yes', 'radio')}${opt('_r_2_', 'n1', 'No', 'radio')}</fieldset><fieldset><legend>Do you agree to receive marketing offers?</legend>${opt('_r_3_', 'n2', 'Yes', 'radio')}${opt('_r_4_', 'n2', 'No', 'radio')}</fieldset><section><p>Languages</p>${opt('_r_48_', '', 'Arabic', 'checkbox')}${opt('_r_4a_', '', 'English', 'checkbox')}</section><button type="button">Next</button></form>`;
+    const g = await ev(`(async()=>{document.body.innerHTML=${JSON.stringify(html)};const send=(type,action)=>new Promise(r=>handler({type,action},{id:'fixture'},r));const s=(await send('agent:snapshot')).snap.elements,no=s.filter(e=>e.kind==='radio')[1];
+      const a=await send('agent:act',{type:'check',index:no.i,checked:true,expectedLabel:no.label,expectedKind:'radio'});const b=await send('agent:act',{type:'check',index:s.filter(e=>e.kind==='radio')[2].i,checked:true});
+      return {l:s.filter(e=>['radio','checkbox'].includes(e.kind)).map(e=>[e.label,!!e.notes,!!e.aiTrap,!!e.consentRisky,(e.question||'').slice(0,10)]),a,b,no:document.getElementById('_r_2_').checked,mk:document.getElementById('_r_3_').checked}})()`);
+    ok('unlabelled boxes: each option reads its own words, the question stays with it', JSON.stringify(g.l.map((x) => x[0])) === JSON.stringify(['Yes', 'No', 'Yes', 'No', 'Arabic', 'English']) && g.l[0][4] === 'As part of', g);
+    ok('interview-notes choice can be answered «No»; a marketing question stays with the person', g.no && g.l[1][1] && !g.l[1][2] && !g.l[1][3] && !g.mk && g.l[2][3], g);
+  }
+  {
+    const g = await ev(`(async()=>{const box=(l)=>'<div><input role="combobox" aria-label="'+l+'" aria-expanded="false" aria-controls="'+l+'_l"><button type="button" tabindex="-1" aria-label="'+l+'">x</button></div>';
+      document.body.innerHTML='<form>'+box('Country')+box('Gender')+'<label for="m">Mobile Number (with Country code)</label><input id="m"><button type="button">Next</button></form>';
+      const all={Country:['No Selection','Algeria'],Gender:['No Selection','Female','Male']};
+      for(const i of document.querySelectorAll('input[role=combobox]')){const n=i.getAttribute('aria-label'),show=(a)=>{document.getElementById(n+'_l')?.remove();const u=document.createElement('ul');u.id=n+'_l';u.setAttribute('role','listbox');u.innerHTML=a.map(x=>'<li role="option"><a title="'+x+'">'+x+'</a></li>').join('');document.body.append(u);i.setAttribute('aria-expanded','true');for(const o of u.children)o.onclick=()=>{i.value=o.innerText;i.dataset.ok='1';u.remove();i.setAttribute('aria-expanded','false')}};
+        i.onclick=()=>show(all[n]);i.onkeyup=()=>show(n==='Country'&&/saudi/i.test(i.value)?['Saudi Arabia']:all[n])}
+      const send=(type,action)=>new Promise(r=>handler({type,action},{id:'fixture'},r));const s=async()=>(await send('agent:snapshot')).snap.elements,l0=await s();
+      for(const [q,v] of [['Country','Saudi Arabia'],['Gender','Male']]){const e=(await s()).find(x=>x.label===q);await send('agent:act',{type:'select',index:e.i,value:v,expectedLabel:q,expectedKind:'input'})}
+      const m=document.getElementById('m'),A=HA.autofill;
+      return {n:l0.filter(e=>e.kind==='button').length,v:[...document.querySelectorAll('input[role=combobox]')].map(i=>i.value+(i.dataset.ok||'')).join(),m:A.answerFor(A.blobOf(m),m,{profile:{phone:'0551234567'},custom:[]})}})()`);
+    ok('SAP lists: opened by a press, narrowed by a key, option with an inner <a> picked; its arrow is not listed', g.v === 'Saudi Arabia1,Male1' && g.n === 1, g);
+    ok('«Mobile Number (with Country code)» gets the whole number', g.m === '+966' + '551234567', g);
+  }
+  {
+    const g = await ev(`(async()=>{let sent=0;document.body.innerHTML='<form><label for="bd">Start Date</label><input id="bd" placeholder="MM/DD/YYYY"><label for="c1">Country</label><input id="c1" role="combobox" aria-expanded="false"><label for="n1">City</label><input id="n1"><button type="button">Next</button></form>';
+      const f=document.querySelector('form');f.addEventListener('keydown',e=>{if(e.key==='Enter'||e.keyCode===13)sent++});f.addEventListener('submit',e=>{e.preventDefault();sent++});
+      const send=(type,action)=>new Promise(r=>handler({type,action},{id:'fixture'},r)),out=[];
+      for(const [q,type,value] of [['Start Date','fill','01/02/2027'],['City','fill','Jeddah'],['Country','select','Saudi Arabia']]){const e=(await send('agent:snapshot')).snap.elements.find(x=>x.label===q);out.push(!!(await send('agent:act',{type,index:e.i,value,expectedLabel:q,expectedKind:'input'}))?.ok)}
+      return {sent,out,v:document.getElementById('bd').value}})()`);
+    ok('filling never presses Enter in a form (SAP sends the application on it)', g.sent === 0 && g.out[0] && /2027/.test(g.v), g);
+  }
+  {
+    const g = await ev(`(async()=>{const send=(type,action)=>new Promise(r=>handler({type,action},{id:'fixture'},r)),act=async(h)=>{document.body.innerHTML='<form>'+h+'<button type="submit">Submit</button></form>';return (await send('agent:snapshot')).snap.elements.find(e=>e.label==='Submit')?.act||''};
+      const mail='<label for="e">Email Address</label><input id="e">',pw='<label for="p">Password</label><input id="p" type="password">';
+      const two=async()=>{document.body.innerHTML='<form><input type="password" aria-label="Password"><input aria-label="Email"></form><div role="dialog" aria-modal="true">'+mail+pw+'<button>Submit</button></div>';return (await send('agent:snapshot')).snap.elements.find(e=>e.label==='Submit')?.act||''};if(await two()!=='login')return ['dialog'];
+      return [await act(mail+pw),await act(mail+pw+'<label for="c">Cover letter</label><textarea id="c"></textarea>'),await act(mail+'<label for="q">City</label><input id="q">'),await act(mail+pw+'<label for="q">First name</label><input id="q">')]})()`);
+    ok('«Submit» on a page with only e-mail + password signs in; on any other form it stays the final button', g.join() === 'login,final,final,final', g);
+  }
+  {
+    const g = await ev(`(async()=>{const send=(type,action)=>new Promise(r=>handler({type,action},{id:'fixture'},r));document.body.innerHTML='<form><label>First year<input id="y1" value="2020"></label><label>Second year<input id="y2"></label><input type="checkbox" id="k"><label for="k">I use Excel</label><input type="checkbox" id="z"><label for="z">I use Word</label><button type="button">Next</button></form>';
+      const k=document.getElementById('k');let n=0;k.addEventListener('click',()=>{if(++n===1)setTimeout(()=>{k.checked=false},30)});let zc=0;document.getElementById('z').addEventListener('click',()=>zc++);
+      const el=async(q)=>(await send('agent:snapshot')).snap.elements.find(e=>e.label===q);
+      const p=[(await el('First year')).pos,(await el('Second year')).pos],r=[];for(const q of ['I use Excel','I use Word']){const e=await el(q);r.push(!!(await send('agent:act',{type:'check',index:e.i,checked:true,expectedLabel:q,expectedKind:'checkbox'}))?.ok)}
+      return {p:p[0]<p[1],r,k:k.checked,z:document.getElementById('z').checked,zc}})()`);
+    ok('page order is kept; a box that took the tick back is ticked again, a normal one once', g.p && g.r.every(Boolean) && g.k && g.z && g.zc === 1, g);
+  }
   console.log(failed ? `${failed} FAILED` : 'phone + LinkedIn: all passed');
   if (failed) process.exitCode = 1;
 } finally { await call('Browser.close').catch(() => {}); await done; clearTimeout(timer); rmSync(profile, { recursive: true, force: true, maxRetries: 5 }); }

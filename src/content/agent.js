@@ -48,9 +48,29 @@
   /* the question a «Yes / No» choice answers: without it every choice on the page reads the same */
   const questionOf = (el) => {
     const g = el.closest("[role=radiogroup],fieldset,[role=group]"); if (!g) return "";
-    return clip(byIds(g, "aria-labelledby") || g.querySelector(":scope > legend")?.innerText || g.getAttribute("aria-label") || "", 200);
+    return clip(byIds(g, "aria-labelledby") || g.querySelector(":scope > legend")?.innerText || g.getAttribute("aria-label") || "", 420);
   };
+  /* the words beside a box the site never tied to it (LinkedIn's new form: a list of boxes named «_r_48_», two radios both named after the question):
+     the text of the largest block around it that holds no other field */
+  const besideBox = (el) => { let t = ""; for (let a = el.parentElement, k = 0; a && k < 6; a = a.parentElement, k++) { if (a.querySelectorAll("input:not([type=hidden]),select,textarea").length > 1) break; const x = String(a.innerText || "").replace(/\s+/g, " ").trim(); if (x) { t = x; break; } } return t.length <= 110 ? t : ""; };
+  const mates = (el) => { const root = el.getRootNode?.() || document; return el.name ? [...root.querySelectorAll("input[type=radio]")].filter((r) => r.name === el.name && r.form === el.form) : []; };
+  /* the full question over a native radio */
+  const radioQ = (el) => questionOf(el) || clip(el.closest("fieldset")?.querySelector("legend")?.innerText || "", 420);
+  const boxLabel = (el, kind) => {
+    const base = A.labelOf(el);
+    if (kind === "checkbox") return base || besideBox(el);
+    const g = mates(el), same = g.length > 1 && !!base && g.every((r) => A.labelOf(r) === base);
+    if (base && !same) return base;
+    const q = radioQ(el) || base, texts = g.map((r) => A.optText?.(r, q) || ""), i = g.indexOf(el), own = i < 0 ? A.optText?.(el, q) || "" : texts[i];
+    if (own && texts.filter((x) => x === own).length < 2) return own;
+    return g.length === 2 && /^(are|is|do|does|did|have|has|can|will|would|were|was|هل)\b|\b(do|are|would|will) you\b/i.test(q) && !texts.some(Boolean) ? (i ? "No" : "Yes") : base;      // captions nobody can read: a yes / no pair lists Yes first
+  };
+  /* the options a list box shows right now */
+  const listNow = (el) => (el.getAttribute("aria-controls") || el.getAttribute("aria-owns") || "").split(/\s+/).filter(Boolean).flatMap((id) => [...(document.getElementById(id)?.querySelectorAll("[role=option]") || [])]).filter(vis).map((o) => o.innerText.replace(/\s+/g, " ").trim()).filter((t) => t && !/^(no selection|select|--|اختر)/i.test(t));
+  const boxQ = (el, label) => { const q = radioQ(el); if (q && q !== label) return q; const b = el.tagName === "INPUT" && el.type === "radio" ? clip(A.labelOf(el), 400) : ""; return b && b !== label && !b.startsWith(label) ? b : ""; };
+  const riskyQ = (el, label) => { if (el.type !== "radio") return false; const q = N(boxQ(el, label)); return MARKETING.test(q) || (CONSENT.test(q) && CONSENT_RISKY.test(q)); };
   const labelOf = (el, kind) => {
+    if (el.tagName === "INPUT" && ["checkbox", "radio"].includes(kind)) return clip(boxLabel(el, kind) || el.name || el.id, 110);
     /* <button role=radio>No</button> (Oracle): its own text is its name — the container's first label made «No» read as «Yes» */
     if (["checkbox", "radio"].includes(kind) && el.tagName !== "INPUT") { const own = byIds(el, "aria-labelledby") || el.innerText?.trim() || el.getAttribute("aria-label"); if (own) return clip(own, 110); }
     if (["input", "textarea", "select", "checkbox", "radio", "file", "password"].includes(kind) && el.tagName !== "DIV" && el.tagName !== "SPAN") return clip(A.labelOf(el) || el.name || el.id, 110);
@@ -171,7 +191,8 @@
     const d = p.d || new Date(p.y, p.mo, 0).getDate(), z = (n) => String(n).padStart(2, "0"), mon = MON[p.mo - 1];          // no day known: the month's last day, which also cannot be read as a month
     const make = (f) => f.replace(/y{4}/i, p.y).replace(/y{2}/i, String(p.y).slice(2)).replace(/m{3,}/i, "\u0001").replace(/m{1,2}/i, z(p.mo)).replace(/d{1,2}/i, z(d)).replace("\u0001", mon);
     const said = (el.placeholder || "") + " " + (A.errNear?.(el) || "") + " " + byIds(el, "aria-describedby"), want = /\b(?:d{1,2}|m{1,4}|y{4})(?:[\/. ,-]+(?:d{1,2}|m{1,4}|y{2,4})){1,2}\b/i.exec(said)?.[0];
-    const put = async (v) => { el.focus?.(); setVal(el, v); el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, bubbles: true, cancelable: true })); el.dispatchEvent(new FocusEvent("focusout", { bubbles: true })); await sleep(450); return el.isConnected && !!el.value && !badDate(el); };
+    /* never «Enter» in a form: SAP SuccessFactors sends the whole application on it (MBRF 2026-12-24) */
+    const put = async (v) => { el.focus?.(); setVal(el, v); el.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", code: "Tab", keyCode: 9, bubbles: true, cancelable: true })); el.dispatchEvent(new FocusEvent("focusout", { bubbles: true })); await sleep(450); return el.isConnected && !!el.value && !badDate(el); };
     for (const f of [...new Set([want, "MM/DD/YYYY", "DD/MM/YYYY", "YYYY-MM-DD", "MMM DD, YYYY", "DD MMM YYYY", "MM/YYYY"].filter(Boolean))]) if (await put(make(f))) { A.mark(el); return { ok: true, note: "typed as " + f.toUpperCase() + ", the page took it" }; }
     const err = clip(A.errNear?.(el) || byIds(el, "aria-describedby") || "", 160);
     HA.devlog?.agent("warn", "a date box turned every format down", { url: location.href, did: { asks: clip(said, 200), says: err } });
@@ -248,7 +269,9 @@
   const AGREE_TXT = /privacy|terms|consent|agreement|personal data|الخصوصي|الشروط|موافق|اتفاقي|البيانات الشخصي/i;
   const openBox = (el) => { for (let n = el; n; n = n.getRootNode?.()?.host) { const d = n.closest?.('[role="dialog"],[role="alertdialog"],[aria-modal="true"],dialog[open]'); if (d) return d; } return null; };
   function agreement(el, label) {
-    const l = String(label || "").replace(/\s+/g, " ").trim(), yes = AGREE_YES.test(l), no = !yes && AGREE_NO.test(l);
+    const l = String(label || "").replace(/\s+/g, " ").trim(), win = /^(continue|متابعة)$/i.test(l) && openBox(el);
+    /* a small window that IS the consent statement and says «click on Continue» (SAP / Hikma): Continue is its «Accept» */
+    const yes = AGREE_YES.test(l) || (!!win && /(consent|privacy) statement|بيان (الخصوصية|الموافقة)/i.test(String(win.innerText || ""))), no = !yes && AGREE_NO.test(l);
     if ((!yes && !no) || !HA.agreement) return null;
     const box = openBox(el) || document.body;
     if ([...box.querySelectorAll("input:not([type=hidden]),select,textarea")].some(vis)) return null;
@@ -270,7 +293,13 @@
     return MAILS.test(n + " " + N(el.labels?.[0]?.textContent || "") + " " + near);
   };
   /* what would clicking this do? login | account | final (submits an application) | null */
+  /* a page whose only fields are an e-mail / user name and one password: its «Submit» signs in, it sends no application (JD on Workday was reported as «reached the last step») */
+  const signInOnly = (el, n) => { if (!/^(submit|ارسال|إرسال)$/i.test(n) || el.closest("a[href]")) return false;
+    const box = el.closest("[role=dialog],[aria-modal=true],dialog");          // a sign-in window over a page that has its own sign-in form: only the window counts
+    const f = deepAll("input:not([type=hidden]),select,textarea").filter((x) => (!box || box.contains(x)) && vis(x) && !x.disabled && !/^(submit|button|image|reset)$/i.test(x.type || "")), pw = f.filter((x) => x.type === "password"), rest = f.filter((x) => x.type !== "password" && x.type !== "checkbox");
+    return pw.length === 1 && rest.length <= 1 && rest.every((x) => x.tagName === "INPUT" && /e-?mail|user|login|بريد|مستخدم/i.test(A.labelOf(x) + " " + x.type + " " + x.name + " " + x.id)); };
   const classify = (el, n) => {
+    if (signInOnly(el, n)) return "login";
     if (LOGIN.test(n) && !SUBMIT.test(n)) return "login";
     if (ACCOUNT.test(n) && !SUBMIT.test(n)) return "account";
     /* «Apply» is the final button only inside a form that holds the application's own fields. A <button> is type=submit by default, and many
@@ -289,6 +318,7 @@
         continue;
       }
       const kind = kindOf(el), label = labelOf(el, kind);
+      if (kind === "button" && el.tabIndex < 0 && el.parentElement?.querySelector("input[role=combobox]")) continue;          // the arrow drawn beside a list box: the box itself is listed
       if (!label && !["input", "textarea", "select", "file", "password", "checkbox", "radio"].includes(kind)) continue;
       const i = els.push(el) - 1, sens = sensitiveEl(el, kind), n = N(label);
       const d = { i, kind, label: HA.guard ? HA.guard.text(label).text : label }; if (el.closest("form, [role=dialog], [aria-modal=true], dialog")) d.inForm = true;
@@ -299,7 +329,8 @@
         if (title && vis(title)) d.section=clip(title.innerText,80);
         else if (group?.getAttribute('aria-label')) d.section=clip(group.getAttribute('aria-label'),80);
       }
-      if (kind==='radio' || kind==='checkbox') { const q = questionOf(el); if (q && q !== label) d.question = HA.guard ? HA.guard.text(q).text : q; }
+      if (kind==='radio' || kind==='checkbox') { const q = kind === 'radio' ? boxQ(el, label) : questionOf(el); if (q && q !== label) d.question = HA.guard ? HA.guard.text(q).text : q;
+        if (kind === 'radio' && HA.guard?.isAiTrap(q || label)) { if (HA.guard.isAiNotes(q || label)) { d.notes = true; delete d.aiTrap; } else d.aiTrap = true; } }
       if (kind==='radio' && el.tagName!=='INPUT' && el.closest('[role=radiogroup],fieldset,[role=group]')?.querySelector('[role=radio][aria-checked=true]')) d.groupAnswered=true;
       if (kind==='button' && el.closest('[role=option],[role=listbox]') && !el.closest('a[href]')) d.option = true;
       if (kind==='radio' && el.tagName==='INPUT' && el.name && selected.some(r=>r.name===el.name && r.form===el.form && r.getRootNode()===el.getRootNode())) d.groupAnswered=true;
@@ -315,7 +346,7 @@
         /* the placeholder («--», «Select One»: empty value) is not a choice — picking it changes nothing (Taleo-like page in the training ground looped on «--») */
         if (el.tagName === "SELECT") { const real = [...el.options].filter((o) => o.value !== "" && !o.disabled); d.options = (real.length ? real : [...el.options].filter((o) => o.textContent.trim())).slice(0, 40).map((o) => clip(o.textContent, 50)); }
       }
-      if (kind === "checkbox" || kind === "radio") { d.checked = el.checked ?? el.getAttribute("aria-checked") === "true"; if (isConsent(el, n)) { d.consent = true; if (!harmlessConsent(el, n) || HA.agreement?.risk(consentText(el, n))) d.consentRisky = true; } if (kind === "checkbox" && d.checked && optOut(el, n)) d.optOut = true; if (A.isRequired(el)) d.required = true; }
+      if (kind === "checkbox" || kind === "radio") { d.checked = el.checked ?? el.getAttribute("aria-checked") === "true"; if (!d.notes && riskyQ(el, label)) { d.consent = true; d.consentRisky = true; } else if (!d.notes && isConsent(el, n)) { d.consent = true; if (!harmlessConsent(el, n) || HA.agreement?.risk(consentText(el, n))) d.consentRisky = true; } if (kind === "checkbox" && d.checked && optOut(el, n)) d.optOut = true; if (A.isRequired(el)) d.required = true; }
       if (sens) d.sensitive = true;
       const dp = kind === "input" ? datePart(el) : null; if (dp) { d.question = HA.guard ? HA.guard.text(dp.q).text : dp.q; d.datePart = dp.part; d.value = dp.secret ? (dp.value ? "[hidden]" : "") : dp.value; if (dp.required) d.required = true; if (dp.secret) d.sensitive = true; }
       if (kind === "button" && !d.option && isPicker(el, label)) { d.picker = true; const p = pickerInfo(el); if (p.q && N(p.q) !== N(label)) d.question = HA.guard ? HA.guard.text(p.q).text : p.q; if (p.required) d.required = true; d.value = picked.get(el) || p.value; if (A.BLOCK.test(N(p.q)) || A.IDISH.test(N(p.q))) d.sensitive = true; if (HA.guard?.isAiTrap(p.q)) d.aiTrap = true; }
@@ -331,6 +362,8 @@
       }
       items.push(d);
     }
+    /* the list puts empty fields first; `pos` keeps the page's own order (which «Year» is From, which is To) */
+    els.map((el, i) => [el, i]).sort((a, b) => a[0] === b[0] ? 0 : a[0].compareDocumentPosition(b[0]) & 4 ? -1 : 1).forEach(([, i], p) => { if (items[i]) items[i].pos = p; });
     const step = [...document.querySelectorAll('[aria-current="step"],form h1,form h2,[role=dialog] h2')].find(vis);
     const busy = list.some(el=>el.closest('[aria-busy=true]')) || [...document.querySelectorAll('form[aria-busy=true],[role=dialog][aria-busy=true],main[aria-busy=true]')].some(vis);
     const invalid = list.some(el=>el.getAttribute('aria-invalid')==='true' || (el.willValidate && el.value && !el.validity.valid && !el.validity.valueMissing));
@@ -452,7 +485,7 @@
       el.focus?.();
       if (el.isContentEditable) { el.textContent = v; el.dispatchEvent(new InputEvent("input", { bubbles: true, data: v })); } else setVal(el, v);
       A.mark(el);
-      if (el.getAttribute("role") === "combobox" || el.getAttribute("aria-autocomplete")) { const hit = await A.pickSuggestion(el, v).catch(() => false); return { ok: true, note: hit ? "typed and picked the matching option" : "typed, but NO matching option was picked from its list — use select, or open the list and click the option" }; }
+      if (el.getAttribute("role") === "combobox" || el.getAttribute("aria-autocomplete")) { if (!v.trim()) return { ok: true, note: "cleared" }; const hit = await A.pickSuggestion(el, v).catch(() => false); return { ok: true, note: hit ? "typed and picked the matching option" : "typed, but NO matching option was picked from its list — use select, or open the list and click the option" }; }
       return { ok: true, note: "typed" };
     }
     if (type === "select") {
@@ -464,18 +497,19 @@
         if (a.any) {          // simulation: any real option of this list
           el.focus(); if (el.getAttribute('aria-expanded') !== 'true') { el.click(); await sleep(900); }
           const ids = (el.getAttribute('aria-controls') || el.getAttribute('aria-owns') || '').split(/\s+/).filter(Boolean), roots = ids.map((id) => document.getElementById(id)).filter(Boolean);
-          const o = (roots.length ? roots : [document]).flatMap((r) => [...r.querySelectorAll('[role=option]')]).find((x) => vis(x) && x.innerText.trim() && !/^(select|choose|--|اختر)/i.test(x.innerText.trim()) && !x.querySelector('a'));
+          const o = (roots.length ? roots : [document]).flatMap((r) => [...r.querySelectorAll('[role=option]')]).find((x) => vis(x) && x.innerText.trim() && !/^(select|choose|--|اختر|no selection)/i.test(x.innerText.trim()) && !x.querySelector('a[href]'));
           if (!o) return fail('ما ظهرت خيارات في القائمة');
           o.click(); await sleep(300); return { ok: true, note: 'simulation: picked an option' };
         }
-        if (!value || value.length>120 || el.value) return fail('راجع اختيار القائمة');
-        el.focus();
+        if (!value || value.length>120) return fail('راجع اختيار القائمة');
+        const had = !!el.value; el.focus();          // the choice made earlier is never wiped by a second try
         if (el.tagName==='INPUT' && !el.readOnly) setVal(el,value);
         else if (el.getAttribute('aria-expanded')!=='true' && !el.closest('a,button')) el.click();
         const hit=await A.pickSuggestion(el,value);
         if (!hit) {
-          if (el.isConnected && el.tagName==='INPUT' && !el.readOnly && el.value===value) setVal(el,'');
-          return fail('ما لقينا خيار مطابق في قائمة الحقل');
+          if (!had && el.isConnected && el.tagName==='INPUT' && !el.readOnly && el.value===value) setVal(el,'');
+          const L = listNow(el), few = [...L.slice(0, 12), ...L.slice(12).filter((t) => /\bother\b|أخرى|اخرى/i.test(t)).slice(0, 2)];
+          return fail('ما لقينا خيار مطابق في قائمة الحقل' + (few.length ? '. الخيارات: ' + few.map((t) => clip(t, 30)).join(' | ') + (L.length > few.length ? ' … (' + L.length + ')' : '') + ' — choose the closest one or «Other»' : ''));
         }
         return {ok:true,note:'selected matching suggestion'};
       }
@@ -491,8 +525,14 @@
         if (a.checked !== false && risky) return fail("خانة موافقة فيها رسوم/اشتراك/تسويق — المستخدم يقرر بنفسه");
         if (a.checked === false && !risky) return fail("ما نشيل موافقة الشروط");          // un-ticking a marketing / fees box is always allowed: it only keeps the person out of it
       }
+      if (a.checked !== false && riskyQ(el, label) && !HA.guard?.isAiNotes(boxQ(el, label))) return fail("سؤال موافقة فيه رسوم/اشتراك/تسويق — المستخدم يقرر بنفسه");
       const cur = el.checked ?? el.getAttribute("aria-checked") === "true", want = a.checked !== false;
-      if (cur !== want && !(kind === "radio" && !want)) { FX?.ripple(el); el.click(); }
+      if (cur !== want && !(kind === "radio" && !want)) {
+        const on = () => el.checked ?? el.getAttribute("aria-checked") === "true", settle = async () => { for (let i = 0; i < 8; i++) { await sleep(100); if (el.isConnected && on() !== want) continue; await sleep(150); if (!el.isConnected || on() === want) return true; } return false; };
+        FX?.ripple(el); el.click();
+        /* some boxes ignore a click on the hidden input or take it back when the page redraws (Workday terms box): look again, then press its label once */
+        if (kind === "checkbox" && !(await settle())) { const lb = el.labels?.[0] || el.closest("label"); if (lb && !lb.querySelector("a[href]")) lb.click(); else el.click(); if (!(await settle())) return fail("الخانة ما قبلت العلامة"); }
+      }
       return { ok: true, note: want ? "checked" : "unchecked" };
     }
     if (type === "upload") {

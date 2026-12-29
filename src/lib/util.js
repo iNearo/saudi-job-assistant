@@ -117,10 +117,17 @@
   /* a saved answer fits a question when its words are in it — the same question worded a little differently (other job, other site, a number that changed) still matches */
   const QSTOP = new Set(["the", "and", "you", "your", "are", "for", "with", "have", "has", "that", "this", "what", "please", "will", "can", "any", "how", "many", "does", "did", "was", "were", "from", "into", "our", "هل", "ما", "هو", "هي", "في", "من", "على", "الي", "التي", "الذي", "انت", "لديك", "لدي", "عن"]);
   HA.qWords = (s) => [...new Set(HA.norm(String(s || "")).replace(/\d[\d,.]*/g, " ").replace(/[^a-z\u0621-\u064a\s]/g, " ").split(/\s+/).filter((w) => w.length >= 3 && !QSTOP.has(w)))];
-  HA.matchAnswer = (q, list) => {
+  /* an answer saved for a one-to-three-word question («Country», «Degree») belongs to a question about as short: «… within the 4th civil degree …» got «Bachelor's Degree»
+     and «Mobile Number (with Country code)» got «Saudi Arabia». `label` = the visible question only, without the field's technical names */
+  HA.keyFits = (k, label) => {
+    const kw = [...new Set(HA.qWords(k))], lw = [...new Set(HA.qWords(label))]; if (!kw.length || kw.length > 3) return true;
+    const PH = /phone|mobile|جوال|هاتف|موبايل/; if (PH.test(HA.norm(label)) && !PH.test(HA.norm(k))) return false;
+    return lw.length <= kw.length + 3;
+  };
+  HA.matchAnswer = (q, list, label = q) => {
     const lw = HA.qWords(q); if (!lw.length) return null; let best = null, bs = 0;
     for (const c of list || []) {
-      if (!c || !c.k || !c.a) continue; const kw = HA.qWords(c.k); if (!kw.length) continue;
+      if (!c || !c.k || !c.a || !HA.keyFits(c.k, label)) continue; const kw = HA.qWords(c.k); if (!kw.length) continue;
       const inter = kw.filter((w) => lw.includes(w)).length, cont = inter / kw.length, jac = inter / (kw.length + lw.length - inter);
       const sc = kw.length <= 3 ? (cont === 1 ? 1 : 0) : (jac >= 0.7 ? jac : cont >= 0.9 && kw.length >= 4 ? cont * 0.8 : 0);
       const w = sc + (c.ai ? 0 : 0.001);                          // the person's own answer wins a tie
