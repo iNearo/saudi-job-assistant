@@ -84,18 +84,20 @@
       snippet: ls.filter((x) => !/^(التفاصيل|سجل الدخول للتقديم|تقديم)$/.test(x)).slice(0, 8).join(" · ").slice(0, 400), canApply: ls.some((x) => /^(تقديم|قدّم|التقديم)$/.test(x)) }];
   }
   const gjFirst = () => { const c = document.querySelector(".job-card"); return c ? lines(c).slice(0, 2).join("|") : ""; };
+  /* waits by the CLOCK, not by a count of sleeps: in a background tab the browser stretches every short sleep to 1 s or more, so «40 × 500 ms» became minutes */
+  const until = async (fn, ms, step = 400) => { const t0 = Date.now(); for (;;) { let v; try { v = fn(); } catch { v = null; } if (v) return v; if (Date.now() - t0 > ms) return null; await HA.sleep(step); } };
+  const bg = () => document.visibilityState === "hidden";
   async function gjSearch(q) {
     HA.sites._gjq = q;
-    let inp = null;
-    for (let i = 0; i < 40 && !inp; i++) { inp = [...document.querySelectorAll('input[type="search"]')].find((x) => /ابحث برقم|المسمى الوظيفي في العقد|اسم صاحب العمل/.test(x.placeholder || "") && x.getClientRects().length); if (!inp || !document.querySelector(".job-card")) { inp = null; await HA.sleep(500); } }
+    const inp = await until(() => document.querySelector(".job-card") && [...document.querySelectorAll('input[type="search"]')].find((x) => /ابحث برقم|المسمى الوظيفي في العقد|اسم صاحب العمل/.test(x.placeholder || "") && x.getClientRects().length), bg() ? 75000 : 20000, 500);          // a background tab draws the list too, only slower: 28–47 s (checked 2026-12-19)
     if (!inp) return { ok: false, why: "ما ظهرت خانة البحث في «الإعلانات الوظيفية» بجدارات" };
     const before = gjFirst();
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(inp, q);
     inp.dispatchEvent(new Event("input", { bubbles: true })); inp.dispatchEvent(new Event("change", { bubbles: true }));
-    const btn = inp.closest("form")?.querySelector('button[type="submit"]');
+    const btn = inp.closest("form")?.querySelector('button[type="submit"]');          // checked on the live page 2026-12-17: Enter alone does not search, the form's button does
     if (btn) btn.click(); else inp.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, bubbles: true }));
-    for (let i = 0; i < 30 && gjFirst() === before; i++) await HA.sleep(400);            // the list empties, then reloads
-    for (let i = 0; i < 30 && !document.querySelector(".job-card"); i++) await HA.sleep(400);
+    await until(() => gjFirst() !== before, bg() ? 30000 : 12000);            // the list empties, then reloads
+    await until(() => document.querySelector(".job-card"), bg() ? 30000 : 12000);
     await HA.sleep(700);
     return { ok: true, chosen: q };
   }
@@ -104,23 +106,35 @@
     const b = [...document.querySelectorAll(".jobs-pagination button, .jobs-pagination a")].find((x) => /next page/i.test(x.getAttribute("aria-label") || "") && !x.disabled && x.getClientRects().length);
     if (!b) return false;
     b.click();
-    for (let i = 0; i < 30; i++) { await HA.sleep(400); const now = gjFirst(); if (now && now !== before) { await HA.sleep(500); return true; } }
-    return false;
+    const ok = await until(() => { const now = gjFirst(); return now && now !== before; }, 12000);
+    if (ok) await HA.sleep(500);
+    return !!ok;
   }
-  /* an ad kept as «#ha-j=»: search its words, find its card (same title + company) and press «التفاصيل» → the real /JobDetails page */
+  /* an ad kept as «#ha-j=»: search its TITLE (one or two cards, no paging — checked on the live page 2026-12-17), else the words it was found with,
+     find its card (same title + company) and press «التفاصيل» → the real /JobDetails page. The engine keeps that address for the next time. */
   async function gjOpen() {
     const m = /#ha-j=([^&]*)/.exec(location.href); if (!m || !/GlobalJobadvertisements/i.test(location.pathname)) return { ok: true, skip: true };
     const [q, t, c] = m[1].split("|").map((x) => { try { return decodeURIComponent(x); } catch { return x; } });
     const n = (x) => HA.norm(String(x || ""));
     const find = () => [...document.querySelectorAll(".job-card")].find((card) => { const ls = lines(card); return n(ls[0]) === n(t) && (!c || n(ls[1]) === n(c)); });
-    if (q) { const r = await gjSearch(q); if (!r.ok) return r; } else for (let i = 0; i < 40 && !document.querySelector(".job-card"); i++) await HA.sleep(500);
-    let card = find();
-    for (let pg = 1; !card && pg < 5 && (await gjNext()); pg++) card = find();
-    if (!card) return { ok: false, why: "ما لقينا الإعلان في قائمة جدارات (يمكن انتهى أو انحذف)" };
+    const say = (m) => { try { HA.devlog?.apply("info", "جدارات: " + m, { url: location.href }); } catch { /* */ } };      // where the list step got to (Live Debug)
+    const t0 = Date.now();
+    say(`نبحث في القائمة عن «${t}» (${document.visibilityState === "hidden" ? "التبويب في الخلفية" : "التبويب ظاهر"})`);
+    let card = null;
+    const tq = String(t || "").slice(0, 50);                                                    // the search box takes 50 letters
+    for (const [word, pages] of [[tq, 2], [q && q !== tq ? q : "", 5]]) {
+      if (card || !word) continue;
+      const r = await gjSearch(word); if (!r.ok) { say("البحث: " + r.why); return r; }
+      say(`بحثنا «${word.slice(0, 40)}» — القائمة فيها ${document.querySelectorAll(".job-card").length} بطاقة (${Math.round((Date.now() - t0) / 1000)} ث)`);
+      card = find();
+      for (let pg = 1; !card && pg < pages && Date.now() - t0 < 120e3 && (await gjNext()); pg++) card = find();
+    }
+    if (!card) { say(`ما لقينا البطاقة (${Math.round((Date.now() - t0) / 1000)} ث)`); return { ok: false, why: "ما لقينا الإعلان في قائمة جدارات (يمكن انتهى أو انحذف)" }; }
     const det = [...card.querySelectorAll("button, a")].find((b) => text(b) === "التفاصيل");
     if (!det) return { ok: false, why: "ما لقينا زر «التفاصيل» في بطاقة الإعلان" };
     det.click();
-    for (let i = 0; i < 40; i++) { await HA.sleep(500); if (/JobDetails/i.test(location.pathname) && /الوصف الوظيفي|تفاصيل الوظيفة/.test(document.body.innerText)) { await HA.sleep(800); return { ok: true }; } }
+    const ok = await until(() => /JobDetails/i.test(location.pathname) && /الوصف الوظيفي|تفاصيل الوظيفة/.test(document.body.innerText), bg() ? 50000 : 25000, 500);
+    if (ok) { await HA.sleep(800); say(`انفتحت صفحة الإعلان (${Math.round((Date.now() - t0) / 1000)} ث)`); return { ok: true }; }
     return { ok: false, why: "ما انفتحت صفحة تفاصيل الإعلان" };
   }
   /* LinkedIn: the same search through its public «jobs-guest» list (plain HTML cards, same origin, read-only GET, 2 pages).
@@ -139,7 +153,7 @@
           const a = c.querySelector('a[href*="/jobs/view/"]'), m = /\/jobs\/view\/(?:[^/?#]*-)?(\d{6,})/.exec(a.getAttribute("href") || ""); if (!m) continue;
           const t = (sel) => clean(c.querySelector(sel)?.textContent || "");
           const title = t(".base-search-card__title") || clean(a.textContent);
-          if (title) out.push({ source: "linkedin", url: `https://www.linkedin.com/jobs/view/${m[1]}/`, title, company: t(".base-search-card__subtitle"), location: t(".job-search-card__location"), snippet: clean(c.textContent).slice(0, 400), easyApply: /easy apply/i.test(c.textContent), posted: c.querySelector("time")?.getAttribute("datetime") || "" });
+          if (title) out.push({ source: "linkedin", url: `https://www.linkedin.com/jobs/view/${m[1]}/`, title, company: t(".base-search-card__subtitle"), location: t(".job-search-card__location"), snippet: clean(c.textContent).slice(0, 400), ...liCard(c), posted: c.querySelector("time")?.getAttribute("datetime") || "" });
         }
         if (cards.length < 20) break;
         await HA.sleep(700);
@@ -149,20 +163,27 @@
   }
   const nonEmpty = (o) => Object.fromEntries(Object.entries(o || {}).filter(([, v]) => v));
 
+  function liCard(card) {
+    const labels = [...card.querySelectorAll('[aria-label], [title], button, a[href], [role=button]')];
+    const kinds = new Set(labels.flatMap(el => ['aria-label','title'].map(k=>el.getAttribute(k)).concat(clean(el.textContent)).map(s=>HA.liKind(s,el.getAttribute('href')))).filter(Boolean));
+    if (/easy\s+apply|التقديم السهل|تقديم سهل/i.test(text(card))) kinds.add('easy');
+    return kinds.size===1 ? {easyApply:kinds.has('easy'),liPath:[...kinds][0]} : {};
+  }
   const adapters = {
     linkedin: {
       scrapeList() {
         /* both link shapes: /jobs/view/<id> (classic + guest pages) and ?currentJobId=<id> (the newer search page), then — when LinkedIn's newest
            layout has neither — the job id kept in a card's componentkey (idea seen in another extension's reader; written anew here) */
-        const NOISE = /^(promoted|viewed|easy apply|actively reviewing|be an early applicant|dismiss.*|التقديم السهل|تمت المشاهدة|مُروَّج|مروج)$/i;
+        const NOISE = /^(promoted( by hirer)?|how promoted jobs are ranked|viewed|easy apply|actively reviewing|be an early applicant|dismiss.*|التقديم السهل|تمت المشاهدة|مُروَّج|مروج|كيف يتم ترتيب الوظائف المروّ?جة)$/i;
+        const firstReal = (...xs) => xs.map((x) => clean(x || "")).find((x) => x && !NOISE.test(x)) || "";          // a «How promoted jobs are ranked» help link is never the title
         const got = scrapeAnchors(/linkedin\.com\/jobs\/(?:view\/(?:[^/?#]*-)?(\d{6,})|[^#]*[?&]currentJobId=(\d{6,}))/, (m) => m[1] || m[2], (a, card, ls, m) => /feedback|dismiss|hide|save|report|ملاحظات|إخفاء|حفظ|إبلاغ/i.test(a.getAttribute("aria-label") || "") ? null : ({
           source: "linkedin",
           url: `https://www.linkedin.com/jobs/view/${m[1] || m[2]}/`,
-          title: clean(q1(card, [".base-search-card__title", ".job-card-list__title", ".job-card-container__link", "strong"]) || a.getAttribute("aria-label") || text(a) || ls[0]),
+          title: firstReal(q1(card, [".base-search-card__title", ".job-card-list__title", ".job-card-container__link"]), q1(card, ["strong"]), a.getAttribute("aria-label"), text(a), ...ls),
           company: clean(q1(card, [".base-search-card__subtitle", ".job-card-container__primary-description", '[class*="subtitle"]', 'a[href*="/company/"]']) || ls[1]),
           location: clean(q1(card, [".job-search-card__location", ".job-card-container__metadata-item", '[class*="location"]']) || ls[2]),
           snippet: ls.slice(0, 8).join(" · ").slice(0, 400),
-          easyApply: /easy apply|التقديم السهل/i.test(text(card)),
+          ...liCard(card),
           posted: card.querySelector("time")?.getAttribute("datetime") || "",
         }));
         if (got.length) return got;
@@ -173,7 +194,7 @@
           const ls = lines(el).map((x) => clean(x.replace(/^(selected|محدد)[,،]\s*/i, "").replace(/\s*\(verified job\)$/i, ""))).filter((x) => x && !NOISE.test(x) && !/\bago$|^منذ|applicants?$|متقدم/i.test(x));
           if (!ls[0]) continue;
           seen.add(id);
-          out.push({ source: "linkedin", url: `https://www.linkedin.com/jobs/view/${id}/`, title: ls[0], company: ls.find((x) => x !== ls[0]) || "", location: ls[2] || "", snippet: ls.slice(0, 8).join(" · ").slice(0, 400), easyApply: /easy apply|التقديم السهل/i.test(text(el)), posted: "" });
+          out.push({ source: "linkedin", url: `https://www.linkedin.com/jobs/view/${id}/`, title: ls[0], company: ls.find((x) => x !== ls[0]) || "", location: ls[2] || "", snippet: ls.slice(0, 8).join(" · ").slice(0, 400), ...liCard(el), posted: "" });
         }
         return out;
       },
@@ -194,7 +215,7 @@
           url: a.href.split("#")[0],
           title: clean(text(a) || q1(card, ["h2", "h3"]) || ls[0]),
           company: clean(q1(card, ["b.jb-company", ".jb-company", '[class*="company"]']) || ls.find((x, i) => i > 0 && x !== text(a) && x.length < 60) || ""),
-          location: clean(q1(card, [".jb-loc", '[class*="location"]']) || ls.find((x) => /saudi|riyadh|jeddah|dammam|khobar|makkah|madinah|السعودية|الرياض|جدة|الدمام|الخبر/i.test(x)) || ""),
+          location: (() => { const co = clean(q1(card, ["b.jb-company", ".jb-company", '[class*="company"]'])), l = clean(q1(card, [".jb-loc", '[class*="location"]'])); return (l && l !== co ? l : "") || clean(ls.find((x) => /saudi|riyadh|jeddah|dammam|khobar|makkah|madinah|السعودية|الرياض|جدة|الدمام|الخبر/i.test(x)) || ""); })(),          // a card whose «location» box held the company name («Halliburton») has no location
           snippet: ls.slice(0, 8).join(" · ").slice(0, 400),
         }));
       },
@@ -290,7 +311,7 @@
   /* Cloudflare / captcha style human checks (we never solve them — the person does) */
   const challenge = () => {
     const t = `${document.title} ${(document.body?.innerText || "").slice(0, 600)}`;
-    return /just a moment|security check|attention required|verify you are human|verifying you are human|checking your browser|are you a robot|لست روبوت|التحقق من أنك|تحقق من أنك إنسان/i.test(t) || !!document.querySelector("#challenge-form, .cf-turnstile, iframe[src*='challenges.cloudflare'], #cf-challenge-running");
+    return /request blocked|access denied|just a moment|security check|attention required|verify you are human|verifying you are human|checking your browser|are you a robot|لست روبوت|التحقق من أنك|تحقق من أنك إنسان/i.test(t) || !!document.querySelector("#challenge-form, .cf-turnstile, iframe[src*='challenges.cloudflare'], #cf-challenge-running");
   };
 
   const gtRows = (doc, base) => {
@@ -399,12 +420,18 @@
       const s = site(), body = document.body?.innerText || "", vis = (e) => e.offsetWidth || e.offsetHeight;
       const links = [...document.querySelectorAll("a, button, [role=button]")].filter(vis);
       const shown = links.map(text);
+      /* look like a person does: many sites first draw the guest header and only then, after they ask the server, the member's one —
+         so a «guest» look counts only once the page has settled; any member sign counts at once */
+      const settledAt = s === "jadarat" ? 8000 : 4000, settled = document.readyState === "complete" && performance.now() > settledAt;
       if (s === "jadarat") {
-        const guest = /أنت تتصفح كزائر/.test(body) || shown.some((t) => /^(تسجيل دخول|سجل الدخول للتقديم|تسجيل الدخول)$/.test(t));
+        /* look like a person does: Jadarat first draws its guest header and only then, after it asks the server, the member's one —
+           so a «guest» look counts only once the page has settled (8 s after it loaded); any member sign counts at once */
+        const guestLook = /أنت تتصفح كزائر/.test(body) || shown.some((t) => /^(تسجيل دخول|سجل الدخول للتقديم|تسجيل الدخول)$/.test(t));
+        const guest = guestLook && settled;
         /* any page, not only a job page: a member's menu has «تسجيل الخروج» / «ملفي» / «طلباتي» (the check runs on the jobs list too, and right after the Nafath sign-in) */
         const member = !guest && (!!document.querySelector('a[href*="logout" i], a[href*="signout" i]') || shown.some((t) => /^(تسجيل الخروج|خروج|ملفي|الملف الشخصي|طلباتي|حسابي)$/.test(t)));
-        const rendered = guest || member || !!document.querySelector(".card-job-details-jobseeker") || /تفاصيل الوظيفة|الوصف الوظيفي|الإعلانات الوظيفية|عن جدارات/.test(body);          /* a signed-in page keeps «خروج / ملفي» inside a closed menu: a fully drawn page with no sign-in button is a member */
-        return { site: s, ready: rendered, loggedIn: rendered && !guest, canApply: shown.some((t) => /^(تقديم|قدّم|التقديم|تقديم الطلب)$/.test(t)) };
+        // Public headings render before the login buttons. An inconclusive check stays unknown.
+        return { site: s, ready: guest || member, loggedIn: member, canApply: shown.some((t) => /^(تقديم|قدّم|التقديم|تقديم الطلب)$/.test(t)) };
       }
       if (s === "linkedin") {
         const loginPage = /\/(login|authwall|checkpoint|uas\/)/.test(location.pathname) || !!document.querySelector("input[name=session_key], form.login__form");
@@ -412,27 +439,28 @@
         const memberPath = HA.signin?.urlSaysIn ? HA.signin.urlSaysIn("linkedin", location.href) : /^\/(feed|mynetwork|messaging|notifications)(\/|$)/.test(location.pathname);
         const memberNav = ["/mynetwork", "/messaging", "/notifications"].every((p) => !!document.querySelector(`a[href*="${p}"]`));
         const nav = !loginPage && (!!document.querySelector("#global-nav, .global-nav, header.global-nav") || memberPath || memberNav);
-        const guestHome = !nav && !!document.querySelector('a[href*="/login"], a[href*="signup"]');
+        const guestHome = !nav && settled && !!document.querySelector('a[href*="/login"], a[href*="signup"]');
         return { site: s, ready: nav || loginPage || guestHome, loggedIn: nav && !loginPage, canApply: shown.some((t) => /easy apply|التقديم السهل/i.test(t)) };
       }
       if (s === "bayt") {
-        const guest = links.some((a) => a.tagName === "A" && /^(log ?in|sign ?in|تسجيل الدخول|تسجيل دخول|دخول)$/i.test(text(a)));
         const member = !!document.querySelector('a[href*="logout"], a[href*="/logout"]') || shown.some((t) => /^(log ?out|sign ?out|تسجيل الخروج)$/i.test(t));
-        return { site: s, ready: guest || member || (document.readyState === "complete" && body.length > 1500), loggedIn: !guest, canApply: shown.some((t) => /apply|تقديم/i.test(t)) };
+        const guest = !member && settled && links.some((a) => a.tagName === "A" && /^(log ?in|sign ?in|تسجيل الدخول|تسجيل دخول|دخول)$/i.test(text(a)));
+        return { site: s, ready: member || guest || (settled && body.length > 1500), loggedIn: member || !guest, canApply: shown.some((t) => /apply|تقديم/i.test(t)) };
       }
       if (s === "gulftalent") {
-        const guest = shown.some((t) => /^(login|log in|sign in)$/i.test(t)), member = shown.some((t) => /^(log ?out|sign ?out|my account|my profile)$/i.test(t)) || !!document.querySelector('a[href*="logout" i]');
-        return { site: s, ready: guest || member || (document.readyState === "complete" && body.length > 1500), loggedIn: !guest, canApply: shown.some((t) => /apply now|easy apply/i.test(t)) };
+        const member = shown.some((t) => /^(log ?out|sign ?out|my account|my profile)$/i.test(t)) || !!document.querySelector('a[href*="logout" i]'), guest = !member && settled && shown.some((t) => /^(login|log in|sign in)$/i.test(t));
+        return { site: s, ready: member || guest || (settled && body.length > 1500), loggedIn: member || !guest, canApply: shown.some((t) => /apply now|easy apply/i.test(t)) };
       }
       if (s === "naukrigulf") {
-        const guest = shown.some((t) => /^(تسجيل الدخول|تسجيل دخول|login|log in|sign in)$/i.test(t)), member = !!document.querySelector('a[href*="logout" i], [class*="nI-gNb-drawer" i]') || shown.some((t) => /^(تسجيل الخروج|logout|log out)$/i.test(t));
-        return { site: s, ready: guest || member || (document.readyState === "complete" && body.length > 1500), loggedIn: !guest, canApply: shown.some((t) => /التقديم السهل|apply/i.test(t)) };
+        const member = !!document.querySelector('a[href*="logout" i], [class*="nI-gNb-drawer" i]') || shown.some((t) => /^(تسجيل الخروج|logout|log out)$/i.test(t)), guest = !member && settled && shown.some((t) => /^(تسجيل الدخول|تسجيل دخول|login|log in|sign in)$/i.test(t));
+        return { site: s, ready: member || guest || (settled && body.length > 1500), loggedIn: member || !guest, canApply: shown.some((t) => /التقديم السهل|apply/i.test(t)) };
       }
       if (s === "indeed") {
         const wall = challenge();
-        const guest = /secure\.indeed\.com\/(auth|account\/login)/.test(location.href) || shown.some((t) => /^(sign in|log in|تسجيل الدخول)$/i.test(t));
-        const member = !!document.querySelector('[data-gnav-element-name="AccountMenu"], a[href*="/account" i], [data-testid*="account" i]') && !guest;
-        return { site: s, ready: !wall && (guest || member || (document.readyState === "complete" && body.length > 1500)), loggedIn: member, wall, canApply: shown.some((t) => /apply now|easily apply|قدّم|تقديم/i.test(t)) };
+        const onLogin = /secure\.indeed\.com\/(auth|account\/login)/.test(location.href);
+        const member = !onLogin && !!document.querySelector('[data-gnav-element-name="AccountMenu"], a[href*="/account" i], [data-testid*="account" i]');
+        const guest = onLogin || (!member && settled && shown.some((t) => /^(sign in|log in|تسجيل الدخول)$/i.test(t)));
+        return { site: s, ready: !wall && (guest || member || (settled && body.length > 1500)), loggedIn: member, wall, canApply: shown.some((t) => /apply now|easily apply|قدّم|تقديم/i.test(t)) };
       }
       if (s === "awamir" || s === "ejob3") return { site: s, ready: document.readyState === "complete", loggedIn: true, canApply: !!officialLink() };
       return { site: s, ready: true, loggedIn: false, canApply: false };

@@ -12,3 +12,7 @@ release/
 
 # debug bridge log (personal: what the extension did in your runs)
 /debug/
+
+# the 118 MB MiniLM model: over GitHub's 100 MB limit — restore with: node tools/fetch-models.mjs
+src/models/mini/onnx/model_quantized.onnx
+*.part

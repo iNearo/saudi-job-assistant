@@ -3,6 +3,54 @@
   const HA = (g.HA = g.HA || {});
   const ext = g.browser ?? g.chrome;
   HA.ext = ext;
+  // Simulation quotas are by path; workers and login checks remain per platform.
+  HA.liKind = (label, href = '') => {
+    const s = String(label || '').replace(/[\u200b-\u200f]/g,'').replace(/\s+/g,' ').trim();
+    if (/filter|فلتر|تصفية/i.test(s) || /[?&]f_AL=|\/jobs\/search/i.test(href)) return null;
+    if (/^easy apply\b|^(?:ال)?تقديم (?:ال)?(?:سهل|سريع)/i.test(s) || /[?&]openSDUIApplyFlow=true/i.test(href)) return 'easy';
+    if (/^apply(?:$| (?:now|on|at|to)\b)|^(?:ال)?تقديم(?:$| على موقع)|^التقدم على موقع/i.test(s)) return 'external';
+    return null;
+  };
+  HA.simGroup = (job, observed) => {
+    if (job.source !== 'linkedin') return job.source;
+    if (observed === 'easy') return 'liEasy';
+    if (observed === 'external') return 'liExternal';
+    if (job.liPath === 'external') return 'liExternal';
+    return job.liPath === 'easy' || job.easyApply === true ? 'liEasy' : 'linkedin';
+  };
+  /* search cards rarely say which kind a job is; the public posting page does: its apply control is «onsite» (Easy Apply) or «offsite» (the company's site) */
+  HA.liPathOf = (html) => {
+    const on = /apply-link-onsite/.test(html || ''), off = /apply-link-offsite/.test(html || '');
+    return on === off ? null : on ? 'easy' : 'external';
+  };
+  /* the title, company and place written on the public posting page */
+  HA.liInfo = (html) => {
+    const ent = { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'", '#x27': "'", nbsp: ' ' };
+    const get = (rx) => ((rx.exec(html || '') || [])[1] || '').replace(/<[^>]*>/g, ' ').replace(/&(#?\w+);/g, (m, k) => ent[k.toLowerCase()] ?? m).replace(/\s+/g, ' ').trim().slice(0, 160);
+    return { title: get(/topcard__title[^>]*>([^<]+)/), company: get(/topcard__org-name-link[^>]*>([^<]+)/), location: get(/topcard__flavor--bullet[^>]*>([^<]+)/) };
+  };
+  /* finds the type of saved LinkedIn jobs, in the pool's order, only until both quotas are full; at most `max` pages, and it stops after 4 failures in a row */
+  HA.liResolve = async (pool, limit, read, { external = true, max = 40 } = {}) => {
+    const have = { easy: 0, external: external ? 0 : limit }, found = {}, unknown = [];
+    for (const j of pool) { const k = HA.simGroup(j); if (k === 'liEasy') have.easy++; else if (k === 'liExternal') have.external++; else if (k === 'linkedin') unknown.push(j); }
+    let asked = 0, bad = 0;
+    for (const j of unknown) {
+      if ((have.easy >= limit && have.external >= limit) || asked >= max || bad >= 4) break;
+      const id = (/\/jobs\/view\/(?:[^/?#]*-)?(\d{8,})/.exec(j.url || '') || [])[1]; if (!id) continue;
+      asked++;
+      try { const p = HA.liPathOf(await read(id)); bad = 0; if (p) { found[j.id] = p; have[p]++; } } catch { bad++; }
+    }
+    return found;
+  };
+  HA.simPick = (pool, limit, external = true) => {
+    const counts = new Map();
+    return pool.filter(job => {
+      const key = HA.simGroup(job), n = counts.get(key) || 0;
+      if (key === 'linkedin' || (!external && key === 'liExternal') || n >= limit) return false;
+      counts.set(key, n + 1);
+      return true;
+    });
+  };
 
   /* «لمست الماوس أو الكيبورد»: whatever the automation is about to do on a page waits until the person has been still for a while —
      5 seconds when he asked for «بدون تدخل», 15 seconds with «مع تدخل وتعديل». Only real input counts (a script click is not trusted). */
@@ -69,10 +117,17 @@
   /* a saved answer fits a question when its words are in it — the same question worded a little differently (other job, other site, a number that changed) still matches */
   const QSTOP = new Set(["the", "and", "you", "your", "are", "for", "with", "have", "has", "that", "this", "what", "please", "will", "can", "any", "how", "many", "does", "did", "was", "were", "from", "into", "our", "هل", "ما", "هو", "هي", "في", "من", "على", "الي", "التي", "الذي", "انت", "لديك", "لدي", "عن"]);
   HA.qWords = (s) => [...new Set(HA.norm(String(s || "")).replace(/\d[\d,.]*/g, " ").replace(/[^a-z\u0621-\u064a\s]/g, " ").split(/\s+/).filter((w) => w.length >= 3 && !QSTOP.has(w)))];
-  HA.matchAnswer = (q, list) => {
+  /* an answer saved for a one-to-three-word question («Country», «Degree») belongs to a question about as short: «… within the 4th civil degree …» got «Bachelor's Degree»
+     and «Mobile Number (with Country code)» got «Saudi Arabia». `label` = the visible question only, without the field's technical names */
+  HA.keyFits = (k, label) => {
+    const kw = [...new Set(HA.qWords(k))], lw = [...new Set(HA.qWords(label))]; if (!kw.length || kw.length > 3) return true;
+    const PH = /phone|mobile|جوال|هاتف|موبايل/; if (PH.test(HA.norm(label)) && !PH.test(HA.norm(k))) return false;
+    return lw.length <= kw.length + 3;
+  };
+  HA.matchAnswer = (q, list, label = q) => {
     const lw = HA.qWords(q); if (!lw.length) return null; let best = null, bs = 0;
     for (const c of list || []) {
-      if (!c || !c.k || !c.a) continue; const kw = HA.qWords(c.k); if (!kw.length) continue;
+      if (!c || !c.k || !c.a || !HA.keyFits(c.k, label)) continue; const kw = HA.qWords(c.k); if (!kw.length) continue;
       const inter = kw.filter((w) => lw.includes(w)).length, cont = inter / kw.length, jac = inter / (kw.length + lw.length - inter);
       const sc = kw.length <= 3 ? (cont === 1 ? 1 : 0) : (jac >= 0.7 ? jac : cont >= 0.9 && kw.length >= 4 ? cont * 0.8 : 0);
       const w = sc + (c.ai ? 0 : 0.001);                          // the person's own answer wins a tie

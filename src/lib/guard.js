@@ -59,6 +59,11 @@
   ].join('|'), 'iu');
   const isAiTrap = (label) => AI_TRAP.test(String(label || ""));
 
+  /* «we may use an AI assistant to take interview notes — do you consent?»: the EMPLOYER's tool, an ordinary choice of the person — not a question about who wrote the application */
+  /* the exception never covers money, marketing or sharing: «… note-taking, and a $20 interview fee» stays a question for the person */
+  const AI_NOTES_RISKY = /\b(fees?|pay|paid|payment|charges?|card|bank|deposit|subscri\w*|newsletter|marketing|promotion\w*|offers?|advert\w*|sponsor\w*|third[- ]part\w*|partners?|share|sell|sold|sms|whatsapp)\b|\$|﷼|ريال|رسوم|دفع|سداد|بطاق|بنك|اشتراك|نشر[هة]|تسويق|عروض|اعلان|إعلان|طرف ثالث|شركاء|مشاركة|بيع|رسائل/i;
+  const isAiNotes = (label) => { const t = String(label || ""); return /\b(consent|agree|allow|comfortable|opt)\b|توافق|موافق/i.test(t) && /\binterviews?\b|مقابل[ةه]/i.test(t) && /\b(notes?|note-?taking|record(ed|ing)?|transcri\w+|summar\w+)\b|ملاحظات|تسجيل|تدوين/i.test(t) && !/\bif you are (an? )?(ai|llm|bot|robot|language model)\b|\b(ignore|disregard)\b|did you use|have you used/i.test(t) && !AI_NOTES_RISKY.test(t); };
+
   /* text in the page a person cannot see (runs in the page) */
   function hiddenTexts(root) {
     const out = [];
@@ -84,14 +89,17 @@
   const esc = (w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const strip = (s, list) => (list || []).reduce((t, h) => t.replace(new RegExp(h.split(" ").map(esc).join("\\s+"), "g"), ""), String(s || ""));
   /* the page's visible text, cleaned for the AI: { text, hidden, flagged, suspicious } */
+  /* hidden text is always removed; it makes the page suspicious only when it speaks to an AI — sites keep ordinary text for screen readers («step 1 of 4») (Oracle / Hilton, 2026-12-22) */
+  const AI_ANY = new RegExp(AI_WORD, "iu");
+  const hiddenBad = (list) => (list || []).filter((h) => { const t = String(h).replace(INVISIBLE, ""); return INSTRUCTION.test(t) || AI_ANY.test(t); }).length;
   function pageText(root, max = 4000) {
     const hidden = hiddenTexts(root);
     const r = text(strip((root && root.innerText) || "", hidden).slice(0, max));
-    return { text: r.text, hidden: hidden.length, flagged: r.flagged, suspicious: isSuspicious(r, hidden.length) };
+    return { text: r.text, hidden: hidden.length, flagged: r.flagged, suspicious: isSuspicious(r, hiddenBad(hidden)) };
   }
 
   /* ---- «applications closed» — a closing-date label is an OPEN job with a deadline ---- */
-  const CLOSED = /التقديم\s*(?:غير\s*(?:متاح|متوفر)|مغلق|متوقف)|(?:تم\s*)?(?:إغلاق|اغلاق|انتهاء)\s*(?:باب\s*)?التقديم|انتهى\s*(?:باب\s*)?التقديم|انتهت\s*مدة\s*التقديم|الوظيفة\s*مغلقة|لم\s*تعد\s*تقبل|no longer accepting(?: applications)?|applications? (?:are |is )?(?:now )?closed|job (?:is )?closed|position (?:has been )?filled|this (?:job|position|posting|vacancy) (?:has )?(?:expired|been filled|is no longer available)|(?:job|posting|vacancy) (?:has )?expired/gi;
+  const CLOSED = /التقديم\s*(?:غير\s*(?:متاح|متوفر)|مغلق|متوقف)|(?:تم\s*)?(?:إغلاق|اغلاق|انتهاء)\s*(?:باب\s*)?التقديم|انتهى\s*(?:باب\s*)?التقديم|انتهت\s*مدة\s*التقديم|الوظيفة\s*مغلقة|لم\s*تعد\s*تقبل|لم يعد يتم قبول طلبات|لا يتم قبول طلبات (?:التقديم|التوظيف)|لم تعد هذه الوظيفة تقبل طلبات|\bnot (?:currently )?accepting (?:new )?applications\b|applications are no longer being accepted|no longer accepting(?: applications)?|applications? (?:are |is )?(?:now )?closed|job (?:is )?closed|position (?:has been )?filled|this (?:job|position|posting|vacancy) (?:has )?(?:expired|been filled|is no longer available)|(?:job|posting|vacancy) (?:has )?expired/gi;
   const DATE_LABEL_BEFORE = /(?:تاريخ|موعد|آخر|اخر|حتى|لغاية|يوم|deadline|date|until|by)\s*(?:ل|ال)?\s*$/i;
   const DATE_AFTER = /^\s*(?:[:：\-–]|(?:on|في|بتاريخ|يوم)\s*[\d٠-٩]|[\d٠-٩])/i;
   function applyClosed(s) {
@@ -104,6 +112,67 @@
     return false;
   }
 
-  HA.guard = { text, isSuspicious, isAiTrap, hiddenTexts, strip, pageText };
+  /* one application per company + job title, across every site (LinkedIn, Jadarat, Bayt, company portals): the same role at the same company is
+     never applied to twice, even under another job id or board. Names are compared normalised (case, Arabic letter forms, punctuation,
+     «Co. / Ltd / شركة», reference numbers like «(182484)»). */
+  const CO_WORDS = /\b(the|company|co|corp|corporation|inc|llc|ltd|limited|plc|group|holding|holdings|llp|est|establishment)\b|(^|\s)(شركه|مجموعه|مؤسسه|المحدوده|ذ م م)(?=\s|$)/g;
+  const clean = (s) => (HA.norm ? HA.norm(s) : String(s || "").toLowerCase()).replace(/\([^)]*\d[^)]*\)|\[[^\]]*\d[^\]]*\]|#\s*\d+|\b(req|job ?id|ref)[\s:#-]*\w*\d\w*/g, " ").replace(/[^\p{L}\p{N}]+/gu, " ").replace(/\s+/g, " ").trim();
+  function roleKey(company, title) {
+    const c = clean(company).replace(CO_WORDS, " ").replace(/\s+/g, " ").trim(), t = clean(title);
+    return c && t ? c + "|" + t : "";
+  }
+  /* the same company + role was applied to within the cooldown (default 180 days, «إعدادات متقدمة»)? After it, only a NEW posting
+     (another job id / link, or posted after that application) may be applied to again. prev: [{ at, jobId, url }], job: { id, url, postedAt } */
+  function roleBlocked(prev, job, days = 180) {
+    const cool = Math.max(0, Number(days) || 0) * 864e5, now = Date.now();
+    // Independent veto. Keep the original browser checks even when Rust responds.
+    if (prev.length && prev.length <= 4096 && HA.native?.sync) {
+      const posted = Number(job?.postedAt);
+      const entries = prev.map(p => ({
+        at: Number(p?.at || 0), posted: job?.postedAt && Number.isFinite(posted) ? posted : null,
+        same: !!((p?.jobId && p.jobId === job?.id) || (p?.url && job?.url && String(p.url).split(/[?#]/)[0] === String(job.url).split(/[?#]/)[0]))
+      }));
+      if (HA.native.sync('rules', {now, cool, entries})?.blocked === true) return true;
+    }
+    return prev.some((p) => {
+      if (!p?.at || now - p.at < cool) return true;                                   // still inside the cooldown: blocked on every site
+      const sameId = (p.jobId && p.jobId === job.id) || (p.url && job.url && p.url.split(/[?#]/)[0] === String(job.url).split(/[?#]/)[0]);
+      const newer = job.postedAt && Number(job.postedAt) > p.at;
+      return sameId && !newer;                                                         // the very same old posting: never twice
+    });
+  }
+  HA.guard = { hiddenBad, text, isSuspicious, isAiTrap, isAiNotes, hiddenTexts, strip, pageText, roleKey, roleBlocked };
   HA.applyClosed = applyClosed;
+  /* agreements (the person's rule, 2026-12-22): an ordinary one is accepted, an optional one is skipped, a harmful one is never accepted.
+     risk(text) → a short reason in Arabic, or "" when nothing harmful was found. A «not / never / without» right before the words cancels that hit («we will never charge a fee»). */
+  const HARM = [
+    [/(current|present|existing) (employer|company)/gi, "تسمح لهم يتواصلون مع جهة عملك الحالية", /contact|approach|verif|inquir|enquir|investigat|reference|information/i],
+    [/جه[هة] (ال)?عمل(ك|ي)? الحالي[هة]?|صاحب العمل الحالي/g, "تسمح لهم يتواصلون مع جهة عملك الحالية", /تواصل|اتصال|تحقق|استفسار/],
+    [/(release|disclos\w*|access|obtain|share)[^.;\n]{0,50}(medical|health) (information|records?|history|data)|(الإفصاح|الاطلاع|الكشف)[^.\n]{0,40}(الطبي|الصحي)/gi, "إفصاح عن معلوماتك الطبية"],
+    [/\bcibil\b|credit (check|report|history|bureau|score)|consumer report|السجل الائتماني|سمة/gi, "فحص سجلك الائتماني"],
+    [/(background|criminal)[- ](check|investigation|screening|record)|السجل الجنائي/gi, "فحص خلفيتك أو سجلك الجنائي"],
+    [/\b(fees?|payments?|charges?|deposit)\b|رسوم|سداد مبلغ|دفع مبلغ/gi, "فيها رسوم أو دفع"],
+    [/\bsell\b[^.;\n]{0,40}(data|information)|(share|disclose|transfer)[^.;\n]{0,80}(marketing|advertis)|بيع بيانات/gi, "بيع أو مشاركة بياناتك للتسويق"],
+    [/marketing (e-?mails?|messages?|communications?|purposes)|newsletters?|promotional|subscription|رسائل تسويقي|لأغراض تسويقي|اشتراك/gi, "رسائل تسويق أو اشتراك"],
+    [/arbitration|waive[^.;\n]{0,40}(right|claim)|liquidated damages|non-?compete|penalty of|التحكيم|التنازل عن (حق|أي)|شرط جزائي|عدم المنافس/gi, "تنازل عن حقوقك أو التزام مالي"],
+    [/biometric|fingerprint|facial recognition|بصم[هة]|بيانات حيوي/gi, "بيانات حيوية مثل البصمة"],
+  ];
+  const NOT_BEFORE = /(\b(not|never|no|without|free of)\s+(\w+\s+){0,3}|(لا|لن|بدون|دون)\s+(\S+\s+){0,2})$/i;
+  const risk = (t) => {
+    const s = String(t || "").replace(/[ \t]+/g, " ");
+    for (const [rx, why, near] of HARM) for (const m of s.matchAll(rx)) {
+      if (NOT_BEFORE.test(s.slice(Math.max(0, m.index - 60), m.index))) continue;
+      if (near && !near.test(s.slice(Math.max(0, m.index - 250), m.index + 250))) continue;
+      return why;
+    }
+    return "";
+  };
+  /* pressing «Accept» here would also send the application */
+  const sends = (t) => /(submit|send)(ting)? (your|my|the|this) (job )?application|(إرسال|ارسال|تقديم) (ال)?طلب/i.test(String(t || ""));
+  HA.agreement = { risk, sends };
+  HA.currentPostingClosed = () => {
+    const scope = document.querySelector('.jobs-unified-top-card,.job-details-jobs-unified-top-card__container--two-pane') || document.querySelector('main') || document.body;
+    const top = (scope?.innerText || '').split(/\n(?:Similar jobs|More jobs|Recommended jobs|وظائف مشابهة|وظائف مقترحة)\s*\n/i)[0];
+    return applyClosed(top.slice(0,4000).replace(/\s+/g,' '));
+  };
 })(globalThis);

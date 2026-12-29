@@ -123,11 +123,10 @@
         if (!cur.confirming) { cur.confirming = true; b.textContent = "تأكيد: قدّم الآن"; note.className = "note"; note.textContent = "ستعبّي الإضافة النموذج وترسل طلبك بحسابك الحالي. اضغط مرة ثانية للتأكيد."; return; }
         cur.confirming = false; b.textContent = "قدّم عني الآن";
         const sv = await msg({ type: "job:save", job }); if (!sv.ok) { note.textContent = sv.error || "تعذّر الحفظ"; note.className = "note err"; return; }
-        const r = await msg({ type: "apply:here", id: sv.id });
-        if (r.ok) { note.className = "note ok"; note.textContent = "بدأ التقديم. تُعاد تحميل الصفحة الآن — لا تغلق التبويب. النتيجة في «طلباتي»."; } else { note.className = "note err"; note.textContent = r.error || "تعذّر البدء"; }
+        const r = await msg({ type: "engine:start", ids: [sv.id] });
+        if (r.ok) { note.className = "note ok"; note.textContent = "بدأ التقديم في تبويب التقديم — النتيجة في «طلباتي»."; } else { note.className = "note err"; note.textContent = r.error || "تعذّر البدء"; }
       }),
       btn(info.status === "saved" ? "محفوظة ✓" : "احفظ", "", async () => { const r = await msg({ type: "job:save", job: { ...job, url: job.url }, status: "saved" }); if (r.ok) { info.status = "saved"; draw(); } }));
-    if (job.emails?.length) row.append(btn("قدّم بالإيميل", "p", async () => { const r = await msg({ type: "job:save", job }); if (r.ok) msg({ type: "app:open", hash: "compose/" + r.id }); }));
     row.append(btn("سجّلت التقديم", "", async () => { const s = await msg({ type: "job:save", job }); if (s.ok) { const r = await msg({ type: "app:set", id: s.id, status: "applied", via: "site", note: "سُجّل يدوياً" }); if (r.ok) { info.app = "applied"; draw(); } } }));
     panel.append(row, note);
     if (job.emails?.length) panel.append(el("p", { className: "note", textContent: "إيميل في الإعلان: " + job.emails[0] }));

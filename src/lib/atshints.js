@@ -9,7 +9,7 @@
       name: 'Workday',
       host: /(^|\.)(myworkdayjobs|myworkdaysite|workday)\.com$/,
       hints: [
-        'Workday: the posting\'s "Apply" opens a choice — pick "Use My Last Application" when offered, otherwise "Apply Manually" (not "Autofill with Resume": it fills fields with misread text).',
+        'Workday: the posting\'s "Apply" opens a choice — pick "Use My Last Application" only when ACCOUNT says the candidate has an account here, otherwise "Apply Manually" (not "Autofill with Resume": it fills fields with misread text).',
         'Workday needs an account per company: "Sign In" / "Create Account" pages are handled by the system (passwords are never yours to fill).',
         'Pages come in order (My Information, My Experience, Application Questions, Voluntary Disclosures, Self Identify, Review). Each page ends with "Save and Continue", which only saves a draft. The application is sent only by "Submit" on the Review page.',
         'Dropdowns are buttons (a button that opens a list): give the exact option text a person would pick. "How Did You Hear About Us?" is a picker: give the job site this job came from (e.g. "LinkedIn") or "Job Board" / "Company Website".',

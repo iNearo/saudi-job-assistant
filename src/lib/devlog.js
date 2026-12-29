@@ -54,8 +54,9 @@
   /* the local debug bridge (tools/debug-bridge.mjs, `npm run debug`): the same cleaned events also go to debug/log.jsonl on this computer.
      127.0.0.1 only; no setting and no permission (a plain text POST the bridge answers with CORS). Not running → skipped, and asked again after 20 s. */
   const BRIDGE = "http://127.0.0.1:47321/"; let bridgeDownUntil = 0, bridgeQ = [];
-  function bridge(batch) {
+  async function bridge(batch) {
     if (typeof fetch !== "function") return;
+    if ((await HA.store.get("settings", {}).catch(() => ({})))?.dev?.bridge === false) { bridgeQ = []; return; }
     bridgeQ = bridgeQ.concat(batch).slice(-300);
     if (Date.now() < bridgeDownUntil) return;
     const send = bridgeQ; bridgeQ = [];
@@ -69,9 +70,9 @@
   let reloading = false;
   async function reloadIfNewer(v) {
     try {
-      const cur = ext.runtime.getManifest().version, cmp = HA.update?.compareVersions;
-      if (reloading || !v || !cmp || cmp(String(v), cur) <= 0 || typeof ext.runtime.reload !== "function") return;
-      for (const k of ["applyState", "searchState", "devTest"]) if ((await HA.store.get(k, null))?.running) return;
+      const cur = ext.runtime.getManifest().version, cmp = (a, b) => a.localeCompare(b, "en", { numeric: true });
+      if (reloading || !v || cmp(String(v), cur) <= 0 || typeof ext.runtime.reload !== "function") return;
+      for (const k of ["runState", "applyState", "searchState", "devTest"]) if ((await HA.store.get(k, null))?.running) return;
       reloading = true;
       push({ src: "AUTO", kind: "info", msg: `reloading: the files on disk are v${v}, running v${cur}` });
       await flush();
@@ -91,7 +92,7 @@
   /* Test runs (started from the diagnostics page only): they skip the job filters (field / place / strict, duplicates, daily and hourly limits)
      and log each one they skipped. A test run is ALWAYS a dry run: it stops before every final submit, whatever the Dry-Run switch says. */
   /* a test run is one started from the diagnostics page (applyState.devRun) — the program's own runs are never test runs, whatever an old saved switch says */
-  const testOn = async () => { const a = await HA.store.get("applyState", null); return !!(a?.running && a.devRun); };
+  const testOn = async () => { const a = await HA.store.get("runState", null); return !!(a?.running && a.sim); };
   const dryOf = (settings) => settings?.dev?.dryRun !== false;
   const dry = async () => dryOf(await HA.store.get("settings", {}));
   const setDry = (on) => HA.store.patch("settings", (s) => { s.dev = { ...(s.dev || {}), dryRun: !!on }; return s; }, {});
