@@ -60,7 +60,9 @@
   const isAiTrap = (label) => AI_TRAP.test(String(label || ""));
 
   /* «we may use an AI assistant to take interview notes — do you consent?»: the EMPLOYER's tool, an ordinary choice of the person — not a question about who wrote the application */
-  const isAiNotes = (label) => { const t = String(label || ""); return /\b(consent|agree|allow|comfortable|opt)\b|توافق|موافق/i.test(t) && /\binterviews?\b|مقابل[ةه]/i.test(t) && /\b(notes?|note-?taking|record(ed|ing)?|transcri\w+|summar\w+)\b|ملاحظات|تسجيل|تدوين/i.test(t) && !/\bif you are (an? )?(ai|llm|bot|robot|language model)\b|\b(ignore|disregard)\b|did you use|have you used/i.test(t); };
+  /* the exception never covers money, marketing or sharing: «… note-taking, and a $20 interview fee» stays a question for the person */
+  const AI_NOTES_RISKY = /\b(fees?|pay|paid|payment|charges?|card|bank|deposit|subscri\w*|newsletter|marketing|promotion\w*|offers?|advert\w*|sponsor\w*|third[- ]part\w*|partners?|share|sell|sold|sms|whatsapp)\b|\$|﷼|ريال|رسوم|دفع|سداد|بطاق|بنك|اشتراك|نشر[هة]|تسويق|عروض|اعلان|إعلان|طرف ثالث|شركاء|مشاركة|بيع|رسائل/i;
+  const isAiNotes = (label) => { const t = String(label || ""); return /\b(consent|agree|allow|comfortable|opt)\b|توافق|موافق/i.test(t) && /\binterviews?\b|مقابل[ةه]/i.test(t) && /\b(notes?|note-?taking|record(ed|ing)?|transcri\w+|summar\w+)\b|ملاحظات|تسجيل|تدوين/i.test(t) && !/\bif you are (an? )?(ai|llm|bot|robot|language model)\b|\b(ignore|disregard)\b|did you use|have you used/i.test(t) && !AI_NOTES_RISKY.test(t); };
 
   /* text in the page a person cannot see (runs in the page) */
   function hiddenTexts(root) {
