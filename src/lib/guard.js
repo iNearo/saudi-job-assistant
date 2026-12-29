@@ -59,6 +59,9 @@
   ].join('|'), 'iu');
   const isAiTrap = (label) => AI_TRAP.test(String(label || ""));
 
+  /* «we may use an AI assistant to take interview notes — do you consent?»: the EMPLOYER's tool, an ordinary choice of the person — not a question about who wrote the application */
+  const isAiNotes = (label) => { const t = String(label || ""); return /\b(consent|agree|allow|comfortable|opt)\b|توافق|موافق/i.test(t) && /\binterviews?\b|مقابل[ةه]/i.test(t) && /\b(notes?|note-?taking|record(ed|ing)?|transcri\w+|summar\w+)\b|ملاحظات|تسجيل|تدوين/i.test(t) && !/\bif you are (an? )?(ai|llm|bot|robot|language model)\b|\b(ignore|disregard)\b|did you use|have you used/i.test(t); };
+
   /* text in the page a person cannot see (runs in the page) */
   function hiddenTexts(root) {
     const out = [];
@@ -136,7 +139,7 @@
       return sameId && !newer;                                                         // the very same old posting: never twice
     });
   }
-  HA.guard = { hiddenBad, text, isSuspicious, isAiTrap, hiddenTexts, strip, pageText, roleKey, roleBlocked };
+  HA.guard = { hiddenBad, text, isSuspicious, isAiTrap, isAiNotes, hiddenTexts, strip, pageText, roleKey, roleBlocked };
   HA.applyClosed = applyClosed;
   /* agreements (the person's rule, 2026-12-22): an ordinary one is accepted, an optional one is skipped, a harmful one is never accepted.
      risk(text) → a short reason in Arabic, or "" when nothing harmful was found. A «not / never / without» right before the words cancels that hit («we will never charge a fee»). */

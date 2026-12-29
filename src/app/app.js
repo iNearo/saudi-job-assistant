@@ -297,7 +297,7 @@
   /* the facts forms ask beyond level and major (university, graduation, GPA, current role, languages) + «اقترح من سيرتي ووثيقتي»: read the CV and the
      graduation document (a PDF with text) and offer what they say — nothing changes until the person presses «استخدم». The titles his major and CV
      point to are offered for his goals («وظايف تناسبك»). */
-  const EDU_MORE = [["eduUni", "الجامعة / الجهة التعليمية", "مثال: King Saud University | جامعة الملك سعود"], ["eduGradDate", "سنة التخرج", "مثال: 2025"],
+  const EDU_MORE = [["eduUni", "الجامعة / الجهة التعليمية", "مثال: King Saud University | جامعة الملك سعود"], ["eduStart", "سنة بداية الدراسة", "مثال: 2020"], ["eduGradDate", "سنة التخرج", "مثال: 2025"],
     ["eduGpa", "المعدل", "مثال: 4.2/5"], ["curTitle", "المسمى الوظيفي الحالي أو الأخير", "مثال: Accountant | محاسب"],
     ["curEmployer", "جهة العمل الحالية أو الأخيرة", "مثال: Almarai | المراعي"], ["languages", "اللغات ومستواها", "مثال: Arabic (Native) | English (Fluent)"]];
   const EDU_NAMES = { eduLevel: "المستوى التعليمي", eduMajor: "التخصص", ...Object.fromEntries(EDU_MORE.map(([k, l]) => [k, l])) };
@@ -1914,8 +1914,8 @@
     }
     const p = S.profile || (S.profile = {}), NI = {}, nameHint = pairHint(() => p, async (fl) => { Object.assign(p, fl); await saveProfile(fl); for (const k in fl) if (NI[k]) NI[k].value = fl[k]; UI.toast("تم تحديث الاسم وحفظه"); }), PH = { firstName: "مثال: إبراهيم، عبدالله", lastName: "مثال: العسيري، الزهراني", firstNameEn: "Example: Ibrahim, Abdullah", lastNameEn: "Example: Alasiri, Alzahrani", email: "اختياري", phone: "اختياري", addrBuilding: "مثال: 7524", addrStreet: "مثال: شارع الأمير سلطان", addrDistrict: "مثال: حي الروضة", addrPostal: "مثال: 23434", addrExtra: "مثال: 3157" }, inp = (k, type = "text") => { const i = h("input", { type, value: p[k] || "", placeholder: PH[k] || "", dir: type === "email" || type === "tel" || /En$/.test(k) ? "ltr" : "auto" }); i.addEventListener("change", async () => {
       const v = i.value.trim();
-      if (/^(firstName|lastName)$/.test(k) && !HA.names.arabicOnly(v)) { i.value = p[k] || ""; return UI.toast("الاسم العربي لازم يكون بحروف عربية.", 5000); }
-      if (/^(firstName|lastName)En$/.test(k) && !HA.names.latinOnly(v)) { i.value = p[k] || ""; return UI.toast("الاسم الإنجليزي لازم يكون بحروف إنجليزية.", 5000); }
+      if (/^(first|last|father|grand)Name$/.test(k) && !HA.names.arabicOnly(v)) { i.value = p[k] || ""; return UI.toast("الاسم العربي لازم يكون بحروف عربية.", 5000); }
+      if (/^(first|last|father|grand)NameEn$/.test(k) && !HA.names.latinOnly(v)) { i.value = p[k] || ""; return UI.toast("الاسم الإنجليزي لازم يكون بحروف إنجليزية.", 5000); }
       clearTimeout(i._t); p[k] = v; await saveProfile({ [k]: v }); UI.toast("تم الحفظ");
       if (/^(firstName|lastName)(En)?$/.test(k)) nameHint.update(/En$/.test(k) ? "en" : "ar");
     });
@@ -1954,7 +1954,7 @@
           } }, "اقرأ هذا الجزء") : h("span", { class: "hint" }, "الذكاء الاصطناعي مو مفعّل: اكتب العنوان في الخانات تحت."), h("button", { type: "button", class: "btn sm", onclick: () => addrBox.replaceChildren() }, "إلغاء")));
       } catch (e) { addrSay(e.message || "ما قدرنا نفتح الملف.", true); }
     });
-    const me = h("div", { class: "card" }, h("h2", {}, "بياناتي"), photoBlock(), h("div", { class: "grid g2" }, UI.field("الاسم الأول (عربي)", inp("firstName")), UI.field("الاسم الأخير (عربي)", inp("lastName")), UI.field("First name (English)", inp("firstNameEn")), UI.field("Last name (English)", inp("lastNameEn"))), nameHint.el, h("div", { class: "grid g2" }, UI.field("الإيميل (يفضّل إضافته)", inp("email", "email"), "إضافة الإيميل تمكّن الإضافة من إرسال الرسائل مباشرة لمديري ومسؤولي التوظيف."), UI.field("الجوال (اختياري)", inp("phone", "tel")), UI.field("مدينة سكنك (تُعبّى في الطلبات وتُضاف لأماكن التقديم)", citySel)),
+    const me = h("div", { class: "card" }, h("h2", {}, "بياناتي"), photoBlock(), h("div", { class: "grid g2" }, UI.field("الاسم الأول (عربي)", inp("firstName")), UI.field("الاسم الأخير (عربي)", inp("lastName")), UI.field("First name (English)", inp("firstNameEn")), UI.field("Last name (English)", inp("lastNameEn")), UI.field("اسم الأب (عربي)", inp("fatherName")), UI.field("Father's name (English)", inp("fatherNameEn")), UI.field("اسم الجد (عربي)", inp("grandName")), UI.field("Grandfather's name (English)", inp("grandNameEn"))), nameHint.el, h("div", { class: "grid g2" }, UI.field("الإيميل (يفضّل إضافته)", inp("email", "email"), "إضافة الإيميل تمكّن الإضافة من إرسال الرسائل مباشرة لمديري ومسؤولي التوظيف."), UI.field("الجوال (اختياري)", inp("phone", "tel")), UI.field("مدينة سكنك (تُعبّى في الطلبات وتُضاف لأماكن التقديم)", citySel)),
       h("details", { class: "addr", open: !!(p.addrStreet || p.addrPostal) || undefined }, h("summary", {}, "العنوان الوطني (اختياري) — لمواقع الشركات اللي تطلب العنوان"),
         h("p", { class: "hint" }, "من «سبل» أو «أبشر». ارفع الملف أو اكتبه بنفسك."),
         h("div", { class: "row", style: "margin-bottom:8px" }, h("button", { type: "button", class: "btn", id: "addrUp", onclick: () => addrIn.click() }, "ارفع ملف العنوان الوطني"), addrIn), addrBox,
@@ -2078,7 +2078,9 @@
     const show = h("button", { class: "btn", type: "button", onclick: () => send({ type: "engine:show" }).catch(() => {}) }, "اعرض التبويب");
     /* what the simulations met and nobody answered: answered once here, used in every real application */
     const drawGaps = async () => {
-      const g = Object.entries(await HA.store.get("simGaps", {})).sort((a, b) => b[1].n - a[1].n).slice(0, 15);
+      /* asked before the profile held the answer: not shown again */
+      const p = S.profile || {}, known = (q) => (p.fatherName && /father'?s name|اسم (ال)?(أب|والد)/i.test(q)) || (p.eduStart && /سنة بداية دراست/.test(q)) || (p.addrStreet && /^address line 1/i.test(q)) || (p.addrPostal && /^(postal|zip)/i.test(q));
+      const g = Object.entries(await HA.store.get("simGaps", {})).filter(([, x]) => !known(x.q)).sort((a, b) => b[1].n - a[1].n).slice(0, 15);
       if (!g.length) return gaps.replaceChildren();
       const drop = (k) => HA.store.patch("simGaps", (m) => { delete m[k]; return m; }, {});
       gaps.replaceChildren(h("div", { class: "card", id: "simGaps" }, h("h2", {}, `أسئلة تحتاج جوابك (${g.length})`), h("p", { class: "hint" }, "في المحاكاة عبّيناها بقيم تجريبية. جاوبها مرة وحدة وتُستخدم في التقديم الحقيقي."),

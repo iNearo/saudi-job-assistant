@@ -100,7 +100,23 @@
   const TITLE_WORDS = /^(careers?|jobs?|portal|official|site|website|home|apply|application|candidate|experience|company|group|global|opportunities|recruitment|talent|team|work|with|join|verification|verify|code|confirm|identity|email|your|page|login|sign)$/;
   function mailKeys(run, title) {
     const parts = String(title || "").split(/\s[-–—|]\s/), site = parts.length > 1 && run.trust?.[run.host]?.level === "trusted" ? parts.at(-1).split(/\s+/).filter((x) => !TITLE_WORDS.test(x.trim().toLowerCase())) : [];
-    return [...new Set([...String(run.jobCompany || "").split(/[\s,.()&|/-]+/), ...String(run.host || "").split("."), ...(site.length <= 4 ? site : [])].map((x) => x.trim().toLowerCase()).filter((x) => x.length >= 4 && !ATS_WORDS.test(x)))];
+    const k = [...new Set([...String(run.jobCompany || "").split(/[\s,.()&|/-]+/), ...String(run.host || "").split("."), ...(site.length <= 4 ? site : [])].map((x) => x.trim().toLowerCase()).filter((x) => x.length >= 4 && !ATS_WORDS.test(x)))];
+    return k.length || !run.host ? k : [String(run.host).toLowerCase()];          // «JD.COM» on jd.wd103…: no word long enough — the mail must then name this very address, or link to it
+  }
+  /* the From / To years of the one university entry on the page, from what the person saved — not left to the AI to connect */
+  function eduYear(run, snap, p) {
+    const f = snap.flags || {}, raw = snap.elements || [], els = raw.every((e) => e.pos != null) ? [...raw].sort((a, b) => a.pos - b.pos) : raw;          // page order: the list itself puts empty fields first, and «To» then looked like «From» (JD got 2020 twice)
+    if (snap.suspicious || f.password || f.register || f.captcha || f.otp) return null;
+    const isSchool = (e) => ["input", "select"].includes(e.kind) && !e.datePart && /school|university|college|جامعة|الجهة التعليمية|المدرسة/i.test(String(e.label || "")), at = els.findIndex(isSchool);
+    if (at < 0 || els.filter(isSchool).length !== 1) return null;
+    const later = els.slice(at + 1), stop = later.findIndex((e) => ["input", "textarea"].includes(e.kind) && /job title|company|employer|المسمى|جهة العمل/i.test(String(e.label || "")));
+    const mine = stop < 0 ? later : later.slice(0, stop), years = mine.filter((e) => e.datePart === "year"), bare = years.length === 2 && years.every((e) => /^year\b/i.test(String(e.question || "").trim()));          // Workday names both boxes just «Year»: the first is From, the second To
+    for (const e of mine) {
+      if (e.datePart !== "year" || e.sensitive || String(e.value || "").trim()) continue;
+      const q = bare ? (e === years[0] ? "From" : "To") : String(e.question || "").trim(), v = /^(from|start)\b|^(من|تاريخ البداية)(\s|$)/i.test(q) ? p?.eduStart : /^(to|end|graduat\w*)\b|^(إلى|الى|تاريخ التخرج)(\s|$)/i.test(q) ? p?.eduGradDate : "", y = (/\b(19|20)\d{2}\b/.exec(String(v || "")) || [""])[0], k = snap.host + "|" + q;
+      if (y && ((run.eduTry ||= {})[k] || 0) < 2) return { el: e, year: y, k, q };
+    }
+    return null;
   }
   /* the button that e-mails a sign-in code, on a verified site after OUR sign-in, for an e-mail address only: a code sent by SMS cannot be read, so that one is the person's */
   function sendCode(run, snap, trust) {
@@ -205,6 +221,8 @@
   /* «عندك حساب في هذا الموقع؟» — the answer is kept per site (companySites) */
   const askAccount = (run, host) => alone(run) ? finish(run, "stuck", `${host} يطلب حساب، وما نفتحه بدون موافقتك. سجّل فيه بنفسك.`) : ask(run, { kind: "account" }, { status: `عندك حساب في ${host}؟`, body: "«عندي حساب»: تسجّل دخولك أنت وأنا أكمّل. «ما عندي»: أجهّز لك التسجيل بإيميلك وبياناتك (كلمة المرور والموافقة على الشروط والرموز عليك). «خلّها عليّ»: ما أقدّم هنا، أحفظ لك الرابط وتقدّم أنت. اختيارك يتذكره لهذا الموقع.", buttons: [{ id: "has", label: "عندي حساب — بسجّل دخولي أنا", primary: true }, { id: "none", label: "ما عندي — سجّل لي بإيميلي" }, { id: "skip", label: "خلّها عليّ — أقدّم بنفسي" }] });
   /* change a few fields of a stored run after it was saved elsewhere (the loop / step-limit pauses; `patch` was never defined here — the run crashed with «patch is not defined») */
+  /* «Create account» was pressed and the site answers on another page that only offers «Sign In» and «Send Password Reset Email» (SuccessFactors): the e-mail has an account from before */
+  const existsPage = (run, snap) => { const f = snap.flags || {}, b = (rx) => (snap.elements || []).some((e) => ["button", "link"].includes(e.kind) && !e.external && rx.test(String(e.label || "").trim())); return !!(run.regAt && run.accountSent && run.accountSent === snap.host && !f.register && !f.password && !f.otp && !f.captcha && b(/^(send|e-?mail) (me )?(a |the )?password reset( e-?mail| link)?$|^إرسال .{0,20}إعادة تعيين كلمة المرور/i) && b(/^(sign|log) ?in$|^تسجيل الدخول$/i)); };
   const ALREADY_REG = /(e-?mail|user ?name|account|user) (address )?(has )?already (been )?(registered|exists?|taken|in use)|(account|profile|user) (with|for) this e-?mail (address )?(already )?exists|e-?mail (address )?(is )?already (registered|in use|taken|exists)|مسجل مسبق|مسجّل مسبق|مستخدم مسبق|يوجد حساب (مسجل )?بهذا|الحساب موجود/i;
   const patchRun = async (id, p) => { const r = await getRun(id); if (r) { Object.assign(r, p); await setRun(r); } };
   /* a simulation has nobody watching: every stop gives its reason at once instead of a 5-minute wait */
@@ -297,10 +315,12 @@ ${run.hands ? `9. HANDS-OFF: the candidate is NOT watching and must not be inter
   }
   /* the Saudi national address the person saved in «ملفي» (optional) */
   const addrLine = (p) => { const a = [["Building number", p.addrBuilding], ["Street", p.addrStreet], ["District", p.addrDistrict], ["Postal code", p.addrPostal], ["Additional number", p.addrExtra]].filter((x) => x[1]); return a.length ? "\nNational address: " + a.map((x) => x[0] + " " + x[1]).join(", ") + " (Saudi Arabia)" : ""; };
+  /* father / grandfather, as saved in «ملفي» */
+  const famLine = (p) => [["Father's name", p.fatherName, p.fatherNameEn], ["Grandfather's name", p.grandName, p.grandNameEn]].filter((x) => x[1] || x[2]).map((x) => `\n${x[0]}: ${[x[1] && "Arabic " + x[1], x[2] && "English " + x[2]].filter(Boolean).join(", ")}`).join("");
   async function candidateData(c) {
     const [profile, cv, goals, answers] = [await HA.store.get("profile", {}), await HA.store.get("cv", null), await HA.store.get("goals", {}), await HA.getAnswers()];
     const E = (HA.EDU || []).find((x) => x.id === profile.eduLevel);
-    return `Name (Arabic): ${profile.firstName || ""} ${profile.lastName || ""}\nName (English): ${profile.firstNameEn || ""} ${profile.lastNameEn || ""}\nE-mail: ${profile.email || ""}\nPhone: ${profile.phone || ""}\nCity: ${profile.city || HA.cityFromCv?.(cv?.text) || ""}${addrLine(profile)}\nEducation: ${E ? E.en : ""}${profile.eduMajor ? " — " + String(profile.eduMajor).split("|")[0].trim() : ""}\nTarget roles: ${(goals.titles || []).map((t) => t.en || t.ar || t).slice(0, 6).join(", ")}\nSaved answers: ${Object.entries(answers).filter(([k, v]) => v && k !== "custom").map(([k, v]) => `${k}=${String(v).split("|")[0]}`).join("; ")}${(answers.custom || []).length ? "\nCustom Q&A: " + answers.custom.slice(0, 10).map((x) => `${x.k} → ${x.a}`).join("; ") : ""}\n\nCV TEXT (excerpt):\n${clip(cv?.text || "", 3500)}`;
+    return `Name (Arabic): ${profile.firstName || ""} ${profile.lastName || ""}\nName (English): ${profile.firstNameEn || ""} ${profile.lastNameEn || ""}${famLine(profile)}\nE-mail: ${profile.email || ""}\nPhone: ${profile.phone || ""}\nCity: ${profile.city || HA.cityFromCv?.(cv?.text) || ""}${addrLine(profile)}\nEducation: ${E ? E.en : ""}${profile.eduMajor ? " — " + String(profile.eduMajor).split("|")[0].trim() : ""}${profile.eduStart || profile.eduGradDate ? `\nUniversity years (From / To in an Education section): From ${profile.eduStart || "-"}, To ${profile.eduGradDate || "-"}` : ""}\nTarget roles: ${(goals.titles || []).map((t) => t.en || t.ar || t).slice(0, 6).join(", ")}\nSaved answers: ${Object.entries(answers).filter(([k, v]) => v && k !== "custom").map(([k, v]) => `${k}=${String(v).split("|")[0]}`).join("; ")}${(answers.custom || []).length ? "\nCustom Q&A: " + answers.custom.slice(0, 10).map((x) => `${x.k} → ${x.a}`).join("; ") : ""}\n\nCV TEXT (excerpt):\n${clip(cv?.text || "", 3500)}`;
   }
   const elLine = (e) => {
     const bits = [`[${e.i}] ${e.kind}${e.type ? ":" + e.type : ""}`, `"${e.label}"`];
@@ -311,12 +331,13 @@ ${run.hands ? `9. HANDS-OFF: the candidate is NOT watching and must not be inter
     if (e.required) bits.push("required");
     if (e.simLeft) bits.push("LEFT FROM A TEST - answer it again from CANDIDATE DATA");
     if (e.sensitive) bits.push("SENSITIVE(never fill)");
-    if (e.consent) bits.push(e.consentRisky ? "CONSENT-RISKY(person only)" : "terms-agreement(tick it)");
+    if (e.consent) bits.push(e.consentRisky ? "CONSENT-RISKY(person only)" : e.checked ? "terms-agreement ALREADY TICKED(leave it, go on)" : "terms-agreement(tick it)");
     if (e.picker) bits.push("LIST(use select with the option's words, never click" + (/code|رمز|مفتاح/i.test(e.label) ? "; the phone's country code first, e.g. +966, then the number without it" : "") + ")");
     if (e.uploadBtn) bits.push("FILE-FIELD:" + e.fileKind + "(use upload, never click)");
     if (e.invalid) bits.push("REJECTED by the page - correct it" + (e.error ? ` (the page says: "${e.error}")` : ""));
     if (e.agree) bits.push(e.agree === "ok" ? "ordinary-agreement(press it)" : "HARMFUL-agreement(never press)");
     if (e.aiTrap) bits.push("AI-TRAP(person only)");
+    if (e.notes) bits.push(e.checked || e.groupAnswered ? "ALREADY ANSWERED(leave it, do not ask about it, go on)" : "PERSONAL CHOICE about interview notes(use ask_user, unless CANDIDATE DATA or HISTORY holds the answer)");
     if (e.external) bits.push("external-link(forbidden)");
     if (e.act) bits.push("→" + e.act);
     if (e.fileKind) bits.push("file:" + e.fileKind);
@@ -481,11 +502,20 @@ ${run.hands ? `9. HANDS-OFF: the candidate is NOT watching and must not be inter
     /* a cookie notice covers the page: refuse the optional cookies first (at most twice per site) */
     const ck = !run.finalAt && !snap.suspicious && !snap.closed && (snap.elements || []).find((e) => e.cookieNo && e.kind === "button" && !e.act && !e.external && !e.consent);
     if (ck && (run.cookies?.[snap.host] || 0) < 2) { (run.cookies ||= {})[snap.host] = (run.cookies[snap.host] || 0) + 1; return { type: "click", index: ck.i, quick: true, thought: "نرفض الكوكيز غير الضرورية" }; }
+    /* the saved password was just typed: press THIS form's own button, not the «Sign In» of the page's menu (JD: the form's button is «Submit») */
+    const fl = snap.flags || {};
+    if (run.pwIn && run.pwIn === run.acc && run.pwHost === snap.host && run.trust?.[snap.host]?.level === "trusted" && fl.password && !fl.passwordEmpty && !fl.register && !fl.captcha && !fl.otp && !snap.closed && !snap.suspicious && !snap.busy && !snap.invalid && !run.finalAt && !(run.history || []).some((h) => h.t === "click" && h.n >= (run.pwAt || 0))) {
+      const L = (snap.elements || []), go = L.filter((e) => e.kind === "button" && e.act === "login" && !e.external && /^(submit|ارسال|إرسال)$/i.test(String(e.label || "").trim()));
+      if (go.length === 1 && !L.some((e) => e.kind === "input" && !String(e.value ?? "").trim())) return { type: "click", index: go[0].i, quick: true, thought: "نضغط زر الدخول" };
+    }
     if (snap.closed || snap.flags?.password || snap.flags?.register || snap.flags?.captcha || snap.flags?.otp || run.finalAt || snap.busy || snap.invalid || snap.truncated || snap.suspicious) return null;
     const els = snap.elements || [], fields = els.filter((e) => ["input", "textarea", "select", "password", "file", "radio", "checkbox"].includes(e.kind) && !e.sensitive);
     /* Workday's «Start Your Application» window: the empty form, never «Use My Last Application» (it copies an older one, a test's placeholders too) */
     const manual = !run.finalAt && !snap.suspicious && !snap.closed && els.find((e) => ["button", "link"].includes(e.kind) && !e.external && !e.act && !e.aiTrap && /^(apply manually|التقديم يدوي[اً]*)$/i.test(String(e.label || "").trim()));
     if (manual && (run.manualN || 0) < 2) { run.manualN = (run.manualN || 0) + 1; return { type: "click", index: manual.i, quick: true, thought: "نفتح النموذج ونعبّيه من بياناتك" }; }
+    /* Workday's sign-in choice «Google / LinkedIn / email»: always the e-mail form (never another account's login); the account rules take over there */
+    const byMail = !fields.length && simSignup(run, snap) && els.find((e) => e.kind === "button" && !e.external && /^(sign|log) ?in with e-?mail$|^تسجيل الدخول (بالبريد|بالإيميل|عبر البريد).{0,12}$/i.test(String(e.label || "").trim()));
+    if (byMail && (run.byMailN || 0) < 3) { run.byMailN = (run.byMailN || 0) + 1; return { type: "click", index: byMail.i, quick: true, thought: "ندخل بالإيميل" }; }
     const pick = (rx) => els.filter((e) => ["button", "link"].includes(e.kind) && !e.external && !e.act && !e.consent && rx.test(HA.norm(e.label)));
     const seen = (e) => { run.qd = run.qd || {}; const k = key + "|" + HA.hash(JSON.stringify([snap.stepTitle,fields.map(f=>[f.kind,f.label])])) + "|" + HA.norm(e.label); run.qd[k] = (run.qd[k] || 0) + 1; return run.qd[k] > 2; };
     // Send only flags: never labels, values, URLs or identifiers. Rust can veto, never authorize a click.
@@ -527,6 +557,7 @@ ${run.hands ? `9. HANDS-OFF: the candidate is NOT watching and must not be inter
   function harmlessClick(meta, snap, codeTyped) {
     if (!meta || meta.act || meta.external || meta.consent || meta.sensitive || meta.aiTrap) return false;
     const label = String(meta.label || "").trim();
+    if (["input", "textarea", "select"].includes(meta.kind)) return true;          // pressing a field only puts the cursor in it or opens its list
     if (["radio", "checkbox"].includes(meta.kind) || (meta.kind === "button" && (meta.option || WIDGET.test(label)))) return true;
     if (meta.kind === "button" && /^(add|add another|\+ ?add|إضافة|اضافة|أضف)( (work )?experience| education| language| skill| certification| خبرة| مؤهل)?$/i.test(label)) return true;          // opens empty fields for one more entry, sends nothing
     if (meta.kind === "button" && meta.picker) return true;          // opens a list, sends nothing
@@ -561,7 +592,8 @@ ${run.hands ? `9. HANDS-OFF: the candidate is NOT watching and must not be inter
     const f = snap.flags || {}; if (f.password || f.register || f.captcha || f.otp || f.mailLink) return null;
     const els = snap.elements || [], tries = (run.simTry ||= {}), group = (e) => els.filter((x) => x.kind === "radio" && (e.question ? x.question === e.question : !x.question));
     for (const e of els) {
-      if (!e.required || e.sensitive || e.consent || e.consentRisky || e.aiTrap || e.external || e.act) continue;
+      const soft = e.kind === "radio" && (e.notes || (run.simSkip || 0) > 0);          // LinkedIn does not mark a required choice in its code: the AI asked for one, or the page did not move without it
+      if ((!e.required && !soft) || e.sensitive || e.consent || e.consentRisky || e.aiTrap || e.external || e.act) continue;
       const k = snap.host + "|" + e.kind + "|" + simKey(e), n = tries[k] || 0; if (n >= 2) continue;
       let a = null;
       if (e.kind === "radio") {
@@ -635,11 +667,13 @@ ${run.hands ? `9. HANDS-OFF: the candidate is NOT watching and must not be inter
       && !els.some((e) => e.act === "final" || (["button", "link"].includes(e.kind) && STEP_BTN.test(String(e.label || "").trim()))) && !emptyRequired(snap).length;
   }
   /* «there is a question about AI» while no field on the page is one: the model misread the page's text — nothing to answer, nothing to stop for */
-  const ghostAi = (a, snap) => a?.type === "ask_user" && /\bAI\b|artificial intelligence|ذكاء (ال)?[اإ]صطناعي|الذكاء/i.test(String(a.question || "") + " " + String(a.thought || "")) && !(snap.elements || []).some((e) => e.aiTrap) && !emptyRequired(snap).length;
+  const ghostAi = (a, snap) => a?.type === "ask_user" && /\bAI\b|artificial intelligence|ذكاء (ال)?[اإ]صطناعي|الذكاء/i.test(String(a.question || "") + " " + String(a.thought || "")) && !(snap.elements || []).some((e) => e.aiTrap || e.notes) && !emptyRequired(snap).length;
   function stillLoading(run, snap, key) {
     if (!run.finalAt && !snap.closed && saving(run, snap) && (run.settle?.[key + ":save"] || 0) < 8) { (run.settle ||= {})[key + ":save"] = (run.settle[key + ":save"] || 0) + 1; return true; }
     if (run.finalAt || snap.closed || snap.invalid || Object.values(snap.flags || {}).some(Boolean) || snap.frames?.length) return false;
-    const ready = (snap.elements || []).some((e) => e.act || e.kind === "file" || e.kind === "textarea" || e.required || /^(apply|start|i.?m interested|continue|next|agree|i agree|accept$|accept (and|&) continue|تقديم|التقديم|قدم|قدّم|التالي|متابعة)/i.test(String(e.label || "").trim()) ||
+    /* right after «Apply Manually» Workday shows only its menu with «Sign In» for some seconds: that button does not mean the page is ready (JD) */
+    const last = (run.history || []).filter((h) => h.t !== "wait").at(-1), entered = last?.t === "click" && ENTRY.test(HA.norm(last.label || ""));
+    const ready = (snap.elements || []).some((e) => (e.act && !(entered && e.act === "login")) || e.kind === "file" || e.kind === "textarea" || e.required || /^(apply|start|i.?m interested|continue|next|agree|i agree|accept$|accept (and|&) continue|تقديم|التقديم|قدم|قدّم|التالي|متابعة)/i.test(String(e.label || "").trim()) ||
       (["input", "select"].includes(e.kind) && !/search|keyword|location|language|بحث|اللغة/i.test(String(e.label || "") + " " + (e.hint || ""))));
     if (ready || (run.settle?.[key] || 0) >= 5) return false;
     (run.settle ||= {})[key] = (run.settle[key] || 0) + 1;
@@ -767,6 +801,14 @@ ${run.hands ? `9. HANDS-OFF: the candidate is NOT watching and must not be inter
           HA.devlog?.agent(x?.ok ? "agent" : "warn", `[ACCOUNT] ${snap.host}: ${x?.ok ? "asked for the e-mailed code" : "«Send code» was not pressed"}`, { url: snap.url, job: run.jobTitle });
           await setRun(run); await HA.sleep(2500); continue;
         }
+        const ed = eduYear(run, snap, await HA.store.get("profile", {}));
+        if (ed) {
+          run.eduTry[ed.k] = (run.eduTry[ed.k] || 0) + 1;
+          const x = await toTab(run.tabId, { type: "agent:act", action: { type: "fill", index: ed.el.i, value: ed.year, expectedLabel: ed.el.label, expectedKind: ed.el.kind } });
+          run.history.push({ n: run.step, t: "fill", label: clip(ed.q, 60), value: ed.year, res: x?.ok ? "typed from the saved profile" : clip(x?.err || "failed", 120) });
+          HA.devlog?.agent(x?.ok ? "agent" : "warn", `education year ${ed.year} → ${clip(ed.q, 60)}: ${x?.ok ? "typed" : "not taken"}`, { url: snap.url, job: run.jobTitle });
+          await setRun(run); await HA.sleep(700); continue;
+        }
         if (f.otp && !f.otpSms && run.otpRetry === key && run.ack[key + ":otp"] && snap.emptyFields >= 4 && run.history.some((h) => h.t === "click" && h.n > 0)) { run.otpRetry = null; delete run.ack[key + ":otp"]; HA.devlog?.agent("warn", "[GMAIL] the site turned the code down — looking for a newer one", { url: snap.url, job: run.jobTitle }); }
         if (f.otp && !f.otpSms && !run.ack[key + ":otp"] && (await mailVerify(run, key, "code", snap.title))) continue;      // a code sent by SMS is never looked for
         if (f.mailLink && !f.otp && !run.ack[key + ":mail"] && !(run.ack[key + ":otp"] && run.otpUsedAt)) { run.ack[key + ":mail"] = true; await setRun(run); if (await mailVerify(run, key, "link", snap.title)) continue; }
@@ -790,10 +832,10 @@ ${run.hands ? `9. HANDS-OFF: the candidate is NOT watching and must not be inter
         }
         const pwKey = key + ":pw:" + (f.register ? "new" : "in");          // a sign-in and a sign-up form can share one address (SuccessFactors «/career?…»): each gets its own turn
         /* the sign-up form came back saying this e-mail already has an account (seen on Halliburton): the person has one — no second sign-up, no guessing */
-        if (f.register && run.regAt && run.pwAt != null && run.history.some((h) => h.t === "click" && h.n >= run.pwAt) && ALREADY_REG.test(String(snap.text || ""))) {          // only once «Create account» was pressed: «Already have an account? Sign in» is on every sign-up form
+        if ((existsPage(run, snap) && !(run.usePending === run.acc && !run.pwIn)) || f.register && run.regAt && run.pwAt != null && run.history.some((h) => h.t === "click" && h.n >= run.pwAt) && ALREADY_REG.test(String(snap.text || ""))) {          // only once «Create account» was pressed: «Already have an account? Sign in» is on every sign-up form
           const sv = await HA.vault?.get(run.acc).catch(() => null);
           /* an earlier run may have made it with the password still kept as «pending»: one sign-in with it before anything is thrown away */
-          if (sv?.pending && run.usePending !== run.acc) {
+          if (sv?.pending && run.usePending !== run.acc && run.madePw !== run.acc) {          // made in THIS run: it cannot be the password of an account from before
             run.usePending = run.acc; run.account = "has";
             run.history.push({ n: run.step, t: "account", res: "an account ALREADY EXISTS here — do NOT create another: open «Sign In»; the system types the saved password there" });
             HA.devlog?.agent("agent", `[ACCOUNT] ${snap.host}: an account exists already → one sign-in with the password made earlier`, { url: snap.url, job: run.jobTitle });
@@ -803,6 +845,7 @@ ${run.hands ? `9. HANDS-OFF: the candidate is NOT watching and must not be inter
           run.account = "has"; await setRun(run);
           await HA.store.patch(SITES, (m) => { m[run.acc] = { ...(m[run.acc] || {}), has: true, name: run.jobCompany || snap.host, at: Date.now() }; return m; }, {});
           HA.devlog?.agent("warn", `[ACCOUNT] ${snap.host}: the site says this e-mail already has an account — the person signs in`, { url: snap.url, job: run.jobTitle });
+          if (run.engine && run.dry) return void (await finish(run, "stuck", `عندك حساب من قبل في ${run.jobCompany || snap.host} بنفس الإيميل. سجّل دخولك فيه بنفسك مرة (أو اضغط «نسيت كلمة المرور»)، ثم أعد المحاكاة.`));
           return void (await need(run, `${snap.host} يقول إن عندك حساب بهذا الإيميل من قبل. سجّل دخولك بنفسك (أو اضغط «نسيت كلمة المرور») ثم اضغط كمّل.`, { why: "exists" }));
         }
         /* the site sent the sign-up form back with the password boxes emptied (a field it did not like): the same saved password is typed again, at most twice */
@@ -851,9 +894,12 @@ ${run.hands ? `9. HANDS-OFF: the candidate is NOT watching and must not be inter
               HA.devlog?.agent("agent", `[ACCOUNT] ${snap.host}: account made earlier → sign in, not a second sign-up`, { url: snap.url, job: run.jobTitle });
               await setRun(run); continue;
             }
+            /* the account was made (and its mail opened) in an earlier run that ended before the sign-in was proven: its password is still «pending» — try it once here (JD) */
+            if (!reg && saved?.pending && run.account === "has" && run.usePending !== run.acc) { run.usePending = run.acc; HA.devlog?.agent("agent", `[ACCOUNT] ${snap.host}: one sign-in with the password an earlier run made`, { url: snap.url, job: run.jobTitle }); }
             const pw = reg ? (run.account==='none' && (!saved || saved.pending) ? saved?.password || HA.vault.gen() : null) : saved && (!saved.pending || run.usePending === run.acc) ? saved.password : null;          // a sign-up gets the pending one again (same password both tries)
             if (pw) {
               const email = (await HA.gmail?.status?.().catch(() => ({})))?.email || (await HA.store.get("profile", {}))?.email || "";
+              if (reg && !saved) run.madePw = run.acc;
               if (reg && !saved) await HA.vault.set(run.acc, { email, password: pw, pending: true });
               const r = await toTab(run.tabId, { type: "agent:fillPw", host:snap.host, pw, mode: reg ? "new" : "login" });
               if (r?.ok) {
@@ -889,7 +935,10 @@ ${run.hands ? `9. HANDS-OFF: the candidate is NOT watching and must not be inter
             HA.devlog?.agent("agent", `[ACCOUNT] ${snap.host}: no account yet → create one`, { url: snap.url, job: run.jobTitle });
             await setRun(run); continue;
           }
-          const s = simFill(run, snap);
+          /* the choice was already made for this test and the page holds nothing else that is empty: the way on is the step button, not the same question again */
+          const askedAgain = a.type === "ask_user" && (run.simUsed || []).length && !emptyRequired(snap).length && !simFill({ ...run, simTry: { ...run.simTry } }, snap) && snap.elements.filter((e) => e.kind === "button" && e.inForm && !e.act && !e.external && /^(next|continue|save and continue|review|التالي|متابعة|مراجعة)$/i.test(String(e.label || "").trim()));
+          if (askedAgain && askedAgain.length === 1 && (run.ack[key + ":simNext"] || 0) < 2) { run.ack[key + ":simNext"] = (run.ack[key + ":simNext"] || 0) + 1; a = { type: "click", index: askedAgain[0].i, simNext: true, thought: "محاكاة: السؤال انجاوب بقيمة تجريبية، نكمل" }; }
+          const s = a.simNext ? null : simFill(run, snap);
           if (s) { a = s; await simNote(run, snap, s); await setRun(run); }
           else if (a.type === "ask_user" && (run.simSkip || 0) < 12) {          // the box already holds something (a saved draft): the question is kept for the person and the run goes on
             run.simSkip = (run.simSkip || 0) + 1; const q = clip(a.question || a.thought || "", 160), k = HA.norm(q).slice(0, 120);
@@ -956,6 +1005,7 @@ ${run.hands ? `9. HANDS-OFF: the candidate is NOT watching and must not be inter
             return void (await consentStop(run, AGREE_STOP(clip(meta.label, 80))));
           }
           action.checked = a.checked !== false;
+          if (meta.checked === true && action.checked) { await done("already ticked - leave it and go on (Next / Save / Continue)"); continue; }
         }
         if (a.type === "upload") {
           if ((meta.kind !== "file" && !meta.uploadBtn) || meta.fileKind === "blocked") { HA.devlog?.agent("warn", `[UPLOAD] refused: kind ${meta.kind}, button ${meta.uploadBtn || "-"}, file ${meta.fileKind || "-"}`, { url: snap.url, job: run.jobTitle }); await done("refused: not an allowed file field"); continue; }
@@ -1051,7 +1101,7 @@ ${run.hands ? `9. HANDS-OFF: the candidate is NOT watching and must not be inter
   });
 
   HA.agent = Object.assign(HA.agent || {}, {
-    start, stop, tick, answer, park, loopGuard, simExpired, quickAction, accKey, simSignup, accountDoor, handOff, signedUp, simFill, dropSimLeft, stillLoading, ghostAi, sendCode, consentOk, mailKeys, harmlessClick, plainNext, agreeStep, agreeAction, liteAction, decide,
+    start, stop, tick, answer, park, loopGuard, simExpired, quickAction, accKey, simSignup, accountDoor, handOff, signedUp, simFill, dropSimLeft, stillLoading, ghostAi, sendCode, existsPage, eduYear, consentOk, mailKeys, harmlessClick, plainNext, agreeStep, agreeAction, liteAction, decide,
     async resume() { for (const r of Object.values(await HA.store.get(KEY, {}))) if (r.stage !== "done" && !r.waiting) tick(r.id); },
     getRun, byTab,
     /* every run still going (the engine stops them all when the person stops the run) */
