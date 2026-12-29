@@ -502,13 +502,21 @@
           o.click(); await sleep(300); return { ok: true, note: 'simulation: picked an option' };
         }
         if (!value || value.length>120) return fail('راجع اختيار القائمة');
-        const had = !!el.value; el.focus();          // the choice made earlier is never wiped by a second try
+        const old = el.value, had = !!old; el.focus();          // the choice made earlier is never wiped by a second try
         if (el.tagName==='INPUT' && !el.readOnly) setVal(el,value);
         else if (el.getAttribute('aria-expanded')!=='true' && !el.closest('a,button')) el.click();
         const hit=await A.pickSuggestion(el,value);
         if (!hit) {
           if (!had && el.isConnected && el.tagName==='INPUT' && !el.readOnly && el.value===value) setVal(el,'');
-          const L = listNow(el), few = [...L.slice(0, 12), ...L.slice(12).filter((t) => /\bother\b|أخرى|اخرى/i.test(t)).slice(0, 2)];
+          let L = listNow(el);
+          /* the text typed above narrowed the list to nothing: show the whole list again and read what it really offers («Course» on SAP) */
+          if (el.isConnected && el.tagName === 'INPUT' && !el.readOnly && el.getAttribute('role') === 'combobox' && el.hasAttribute('aria-expanded')) {
+            const show = async (v) => { setVal(el, v); el.dispatchEvent(new KeyboardEvent('keyup', { key: v ? v.slice(-1) : 'Backspace', bubbles: true })); await sleep(600); if (!listNow(el).length) { el.click(); await sleep(700); } return listNow(el); };
+            L = await show('');
+            if (L.length >= 100 && !L.some((t) => /\bother\b|أخرى|اخرى/i.test(t))) L = [...L, ...(await show('Other')).filter((t) => /\bother\b/i.test(t))];
+            if (el.isConnected && el.value !== old) setVal(el, old);
+          }
+          const few = [...L.slice(0, 12), ...L.slice(12).filter((t) => /\bother\b|أخرى|اخرى/i.test(t)).slice(0, 2)];
           return fail('ما لقينا خيار مطابق في قائمة الحقل' + (few.length ? '. الخيارات: ' + few.map((t) => clip(t, 30)).join(' | ') + (L.length > few.length ? ' … (' + L.length + ')' : '') + ' — choose the closest one or «Other»' : ''));
         }
         return {ok:true,note:'selected matching suggestion'};

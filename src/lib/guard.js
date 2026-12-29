@@ -141,7 +141,9 @@
       return sameId && !newer;                                                         // the very same old posting: never twice
     });
   }
-  HA.guard = { hiddenBad, text, isSuspicious, isAiTrap, isAiNotes, hiddenTexts, strip, pageText, roleKey, roleBlocked };
+  /* a question for an ID / iqama / passport / tax / bank number: never kept as an open question and never saved as an answer */
+  const isIdQ = (q) => /\b(national|personal|identity|taxpayer|tax|citizen|civil|resident|government) ?id\b|\b(id|identity|identification|tax|iqama|passport) (number|no)\b|\biban\b|\biqama\b|passport|bank account|رقم (ال)?(هويه|هوية|اقامه|إقامة|اقامة|جواز)|الهوي[هة] الوطني[هة]|جواز|[آا]يبان/i.test(String(q || ""));
+  HA.guard = { isIdQ, hiddenBad, text, isSuspicious, isAiTrap, isAiNotes, hiddenTexts, strip, pageText, roleKey, roleBlocked };
   HA.applyClosed = applyClosed;
   /* agreements (the person's rule, 2026-12-22): an ordinary one is accepted, an optional one is skipped, a harmful one is never accepted.
      risk(text) → a short reason in Arabic, or "" when nothing harmful was found. A «not / never / without» right before the words cancels that hit («we will never charge a fee»). */

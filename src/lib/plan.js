@@ -35,7 +35,7 @@
             other (closed job, extension permission, unknown) */
   const OBST_KIND = {
     login: "login", ext_perm: "other", captcha: "captcha", no_modal: "captcha",
-    no_form: "form", no_apply_button: "form", no_button: "form", validation: "form", too_many_steps: "form", questions: "form", requirements: "form", selfheal: "form", unconfirmed: "form", no_profile: "form",
+    no_form: "form", no_apply_button: "form", no_button: "form", validation: "form", too_many_steps: "form", questions: "form", requirements: "guard", fit_unknown: "guard", selfheal: "form", unconfirmed: "form", no_profile: "form",
     final: "guard", confirm: "guard", review: "guard", review_edit: "guard", manual: "guard", cv_unverified: "guard",
     closed: "other", disabled: "other", external: "other", external_li: "other", cancelled: "other",
   };

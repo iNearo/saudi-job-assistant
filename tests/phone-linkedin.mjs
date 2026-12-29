@@ -22,7 +22,7 @@ try {
   const { sessionId } = await call('Target.attachToTarget', { targetId, flatten: true });
   const ev = async (expression) => { const r = await call('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, sessionId); if (r.exceptionDetails) throw Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text); return r.result.value; };
   const STORE = `let __store={settings:{apply:{liFollow:false}}};globalThis.browser=globalThis.chrome={runtime:{id:'fixture',getURL:()=>'',sendMessage:async m=>m.type==='fill:data'?{profile:{firstName:'Test',lastName:'User',email:'test@example.com',phone:'+966551234567'},answers:{authorized:'Yes'},reviewSecs:0,liExternal:true}:{},onMessage:{addListener(fn){window.handler=fn}}},storage:{local:{get:async k=>typeof k==='string'?{[k]:__store[k]}:{...__store},set:async o=>Object.assign(__store,o)},onChanged:{addListener(){}}}};`;
-  const LIBS = [src('lib/util'), src('lib/guard'), src('lib/sites'), src('lib/autofill'), src('lib/apply'), src('content/agent')].join('\n;');
+  const LIBS = [src('lib/util'), src('lib/guard'), src('lib/facts'), src('lib/sites'), src('lib/autofill'), src('lib/apply'), src('content/agent')].join('\n;');
   await ev([STORE, LIBS].join('\n;'));
   const scene = async (url, body) => { const { targetId: tid } = await call('Target.createTarget', { url: 'about:blank' }); try { const { sessionId: sid } = await call('Target.attachToTarget', { targetId: tid, flatten: true }); const r = await call('Runtime.evaluate', { expression: `(async(location)=>{${STORE}\n${LIBS}\n;document.addEventListener('click',e=>{if(e.target.closest('a'))e.preventDefault()},true);\n${body}})(new URL(${JSON.stringify(url)}))`, awaitPromise: true, returnByValue: true }, sid); if (r.exceptionDetails) throw Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text); return r.result.value; } finally { await call('Target.closeTarget', { targetId: tid }).catch(() => {}); } };
 
@@ -84,6 +84,22 @@ try {
   ok('Easy Apply: screening radio answered from the saved answer (Yes)', li.auth === 'Yes', li);
   ok('Easy Apply: «Follow company» unticked (liFollow off)', li.follow === false, li);
   ok('Easy Apply: simulation stops at «Submit application» — 0 presses', li.status === 'dry_run' && li.finalClicks === 0, li);
+
+  /* ---- 3b. a NORMAL run on the same synthetic page: nothing is sent before the person presses (review is the default) ---- */
+  const gate = (pick) => scene('https://www.linkedin.com/jobs/view/1234568/', `
+    document.body.innerHTML='<nav id="global-nav"></nav><main><h1>Data Analyst</h1><button id="easy" class="jobs-apply-button" aria-label="Easy Apply to Data Analyst">Easy Apply</button></main>';
+    let finalClicks=0,early=0,text='';
+    document.addEventListener('click',e=>{const id=e.target.id;
+      if(id==='easy'&&!document.querySelector('.jobs-easy-apply-modal')){e.preventDefault();document.body.insertAdjacentHTML('beforeend','<div role="dialog" aria-modal="true" class="jobs-easy-apply-modal"><div>Apply to Acme</div><fieldset><legend>Are you legally authorized to work in Saudi Arabia?</legend><label><input type="radio" name="au" value="Yes" required>Yes</label><label><input type="radio" name="au" value="No">No</label></fieldset><button id="final">Submit application</button></div>')}
+      if(id==='final'){finalClicks++;e.preventDefault();document.querySelector('.jobs-easy-apply-modal').innerHTML='<h3>Your application was sent to Acme</h3>'}},true);
+    const run=HA.apply.run({job:{title:'Data Analyst',company:'Acme'},taskId:'gate',trusted:false});
+    for(let i=0;i<120&&!document.querySelector('#ha-review');i++)await new Promise(r=>setTimeout(r,250));
+    await new Promise(r=>setTimeout(r,2500));early=finalClicks;text=document.querySelector('#ha-review')?.textContent||'';
+    document.querySelector('#${pick}')?.click();const r=await run;return {status:r.status,reason:r.reason||'',early,finalClicks,text,trace:r.trace.slice(-5)};`);
+  const go = await gate('ha-rv-go'), edit = await gate('ha-rv-edit'), no = await gate('ha-rv-no');
+  ok('review: the panel names the job, the company and the answers, and nothing is sent while it waits', go.early === 0 && /Data Analyst — Acme/.test(go.text) && /authorized to work/.test(go.text) && /Yes/.test(go.text), go);
+  ok('review: «قدّم الحين» sends once', go.finalClicks === 1 && go.status === 'submitted', go);
+  ok('review: «أعدّل بنفسي» and «ألغِ» send nothing', edit.finalClicks === 0 && edit.reason === 'review_edit' && no.finalClicks === 0 && no.reason === 'cancelled', { edit, no });
 
   /* ---- 4. LinkedIn external «Apply» ---- */
   const ext1 = await scene('https://www.linkedin.com/jobs/view/7654321/', `document.body.innerHTML='<nav id="global-nav"></nav><main><h1>Engineer</h1><a role="button" href="https://www.linkedin.com/safety/go?url=https%3A%2F%2Fcareers.example.com%2Fjob%2F77">Apply</a></main>';
@@ -162,6 +178,15 @@ try {
       const p=[(await el('First year')).pos,(await el('Second year')).pos],r=[];for(const q of ['I use Excel','I use Word']){const e=await el(q);r.push(!!(await send('agent:act',{type:'check',index:e.i,checked:true,expectedLabel:q,expectedKind:'checkbox'}))?.ok)}
       return {p:p[0]<p[1],r,k:k.checked,z:document.getElementById('z').checked,zc}})()`);
     ok('page order is kept; a box that took the tick back is ticked again, a normal one once', g.p && g.r.every(Boolean) && g.k && g.z && g.zc === 1, g);
+  }
+  {
+    const g = await ev(`(async()=>{document.body.innerHTML='<form><label for="c">Course</label><input id="c" role="combobox" aria-expanded="false" aria-controls="c_l"><button type="button">Next</button></form>';
+      const i=document.getElementById('c'),all=[...Array(250)].map((_,n)=>'Course '+n).concat('Other');
+      const show=()=>{document.getElementById('c_l')?.remove();const u=document.createElement('ul');u.id='c_l';u.setAttribute('role','listbox');u.innerHTML=all.filter(x=>x.toLowerCase().includes(i.value.toLowerCase())).slice(0,200).map(x=>'<li role="option"><a>'+x+'</a></li>').join('');document.body.append(u);i.setAttribute('aria-expanded','true');for(const o of u.children)o.onclick=()=>{i.value=o.innerText;i.dataset.ok='1';u.remove();i.setAttribute('aria-expanded','false')}};
+      i.onclick=show;i.onkeyup=show;
+      const send=(type,action)=>new Promise(r=>handler({type,action},{id:'fixture'},r)),pick=async(value)=>{const e=(await send('agent:snapshot')).snap.elements.find(x=>x.label==='Course');return send('agent:act',{type:'select',index:e.i,value,expectedLabel:'Course',expectedKind:'input'})};
+      const a=await pick('Geology'),left=i.value,b=await pick('Other');return {a:JSON.stringify(a),left,b:!!b?.ok,v:i.value+(i.dataset.ok||'')}})()`);
+    ok('a value the list does not have: the real options and «Other» are reported, nothing typed stays, then «Other» is picked', /Course 0/.test(g.a) && /Other/.test(g.a.replace('«Other»', '')) && g.left === '' && g.b && g.v === 'Other1', g);
   }
   console.log(failed ? `${failed} FAILED` : 'phone + LinkedIn: all passed');
   if (failed) process.exitCode = 1;

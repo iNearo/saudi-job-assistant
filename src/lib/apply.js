@@ -172,34 +172,7 @@
   const CERTS = ["pmp", "cissp", "cisa", "cism", "ceh", "oscp", "ccna", "ccnp", "ccie", "security+", "itil", "prince2", "socpa", "acca", "cpa", "cma", "cfa", "scfhs", "cisco certified", "pmi-acp", "six sigma"];
   const EDU_RANK = { secondary: 0, diploma: 1, bachelor: 2, master: 3, phd: 4 };
   const hasTerm = (text, t) => { const e = t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); return new RegExp("(^|[^a-z0-9+#.])" + e + "($|[^a-z0-9+#])", "i").test(text); };
-  function reqCheck(descRaw, cvRaw, profile, answers) {
-    const desc = String(descRaw || "").toLowerCase(), cv = String(cvRaw || "").toLowerCase();
-    if (desc.length < 150 || cv.length < 80) return { ok: true, skipped: true, issues: [], missing: [], coverage: null };
-    const issues = [], missing = [];
-    const sents = desc.split(/[\n.•·;]+/).map((x) => x.trim()).filter(Boolean);
-    const MUST = /(required|must|mandatory|minimum|essential|يشترط|مطلوب|لازم|إلزامي|الزامي)/i, SOFT = /(preferred|plus|advantage|nice to have|desirable|bonus|مفضل|ميزة|يفضل)/i;
-    /* years of experience asked (the lowest number of each mention; the highest of those) */
-    let need = 0;
-    for (const m of desc.matchAll(/(\d{1,2})\s*(?:\+|plus)?\s*(?:-|–|to)?\s*(\d{1,2})?\s*\+?\s*(?:years?|yrs?|سنوات|سنه|سنين)\b[^.\n]{0,45}?(?:experience|exp\b|خبر)|(?:experience|خبر)[^.\n]{0,40}?(\d{1,2})\s*\+?\s*(?:years?|yrs?|سنوات|سنه)/g)) {
-      const n = +(m[1] || m[3]); if (n && n <= 20) need = Math.max(need, n);
-    }
-    const have = parseFloat(String(answers?.yearsExp ?? "").replace(/[^\d.]/g, ""));
-    if (need && Number.isFinite(have) && need > have + 1) { issues.push(`يطلب ${need} سنوات خبرة وسيرتك ${have}`); missing.push(`${need}+ سنوات خبرة`); }
-    /* degree */
-    const rank = EDU_RANK[profile?.eduLevel];
-    if (rank != null) {
-      let req = -1;
-      for (const x of sents) { if (!MUST.test(x) || SOFT.test(x)) continue; if (/(ph\.?d|doctorate|دكتوراه)/.test(x)) req = Math.max(req, 4); else if (/(master|msc|mba|ماجستير)/.test(x)) req = Math.max(req, 3); else if (/(bachelor|bsc|بكالوريوس|university degree|ليسانس)/.test(x)) req = Math.max(req, 2); }
-      if (req > rank) { const nm = ["", "", "بكالوريوس", "ماجستير", "دكتوراه"][req]; issues.push(`يشترط ${nm} ومؤهلك أقل`); missing.push(nm); }
-    }
-    /* certificates that are asked as a must */
-    for (const c of CERTS) { if (!hasTerm(desc, c) || hasTerm(cv, c)) continue; const asked = sents.some((x) => hasTerm(x, c) && MUST.test(x) && !SOFT.test(x)); if (asked) { issues.push(`شهادة ${c.toUpperCase()} مطلوبة وما هي في سيرتك`); missing.push(c.toUpperCase()); } }
-    /* key skills: how many of the job's skills does the CV mention */
-    const inJob = SKILLS.filter((t) => hasTerm(desc, t)), inCv = inJob.filter((t) => hasTerm(cv, t)), coverage = inJob.length >= 5 ? Math.round((inCv.length / inJob.length) * 100) : null;
-    if (coverage != null && coverage < 30) { const miss = inJob.filter((t) => !inCv.includes(t)).slice(0, 5); issues.push(`سيرتك تغطي ${coverage}% فقط من مهارات الوظيفة (ينقص: ${miss.join("، ")})`); missing.push(...miss); }
-    else if (coverage != null) missing.push(...inJob.filter((t) => !inCv.includes(t)).slice(0, 4));
-    return { ok: !issues.length, issues, missing: [...new Set(missing)], coverage, yearsNeeded: need || null };
-  }
+  function reqCheck(desc, cvText, profile, answers) { return HA.facts.fit(desc, { cvText, profile: profile || {}, answers: answers || {} }); }          // one rule for every path (lib/facts.js)
   const jobText = () => { for (const sel of ["#job-details", ".jobs-description__content", ".jobs-box__html-content", '[class*="jobs-description"]', ".description__text", "article", "main"]) { const e = deepOne(sel); const t = e ? (e.innerText || e.textContent || "") : ""; if (t.length > 200) return t; } return ""; };
 
   /* Dev & Live Logs (lib/devlog.js): every step line, plus what each form step showed and what was typed into it */
@@ -217,7 +190,7 @@
     try {
       await loadMemo();
       const data = await ext.runtime.sendMessage({ type: "fill:data" });
-      const o = { ...task, cvInfo: data.cvInfo || null, profile: data.profile, cvFile: data.cvFile, photoFile: data.photoFile, docs: data.docs || [], answers: data.answers || {}, cvText: data.cvText || "", jobText: data.jobText || "", reqCheck: data.reqCheck, reqStrict: data.reqStrict, aiForms: data.aiForms, reviewSecs: data.reviewSecs, liExternal: data.liExternal };
+      const o = { ...task, cvInfo: data.cvInfo || null, profile: data.profile, cvFile: data.cvFile, photoFile: data.photoFile, docs: data.docs || [], answers: data.answers || {}, cvText: data.cvText || "", jobText: data.jobText || "", reqCheck: data.reqCheck, reqStrict: data.reqStrict, aiForms: data.aiForms, reviewSecs: data.reviewSecs, autoSubmit: data.autoSubmit === true, liExternal: data.liExternal };
       if (!o.profile) return need("no_profile");
       /* the page is ready when it has something to press or fill — not a fixed pause (2.5 s at most, as before) */
       for (let w = 0; w < 10 && !(document.readyState === "complete" && document.querySelector("button, input:not([type=hidden]), select, textarea, [role=button]")); w++) await HA.sleep(250);
@@ -239,23 +212,32 @@
 
   /* the last look before «Submit»: what we answered for THIS job, a countdown, and three buttons — send now / cancel / «I'll finish it myself». Nothing is sent while the person hovers the panel. */
   async function reviewGate(o, step) {
-    const secs = Math.max(0, Math.min(120, Number(o.reviewSecs) || 0)); if (!secs) return "go";
+    if (o.reviewed) return "go";
+    const auto = o.autoSubmit === true, secs = auto ? Math.max(0, Math.min(120, Number(o.reviewSecs) || 0)) : 15 * 60; if (!secs) return "go";          // default: nothing is sent until the person presses; the countdown exists only when he switched automatic sending on
     const list = o.answerLog || [], P = HA.theme.pal(await HA.theme.isDark().catch(() => true));       // the person's Light / Dark / Automatic choice
     return await new Promise((resolve) => {
       const box = document.createElement("div"); box.id = "ha-review"; box.setAttribute("dir", "rtl");
       box.style.cssText = `position:fixed;z-index:2147483647;top:12px;left:50%;transform:translateX(-50%);width:min(520px,94vw);max-height:80vh;overflow:auto;background:${P.bg};color:${P.ink};border:2px solid ${P.brand};border-radius:14px;padding:14px 16px;font:14px/1.6 system-ui,Segoe UI,Tahoma,sans-serif;box-shadow:0 10px 40px #0007`;
       const esc = (x) => String(x == null ? "" : x).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
       const rows = list.length ? list.map((a) => `<div style="margin:3px 0;border-bottom:1px dashed ${P.line};padding-bottom:3px"><div style="opacity:.8;font-size:12.5px">${esc(String(a.q).slice(0, 110))}</div><b>${esc(a.a)}</b> <span style="opacity:.6;font-size:11.5px">(${esc(a.src)})</span></div>`).join("") : '<div style="opacity:.75">ما فيه أسئلة إضافية — عبّينا بيانات الملف فقط.</div>';
-      box.innerHTML = `<div style="font-weight:700;font-size:15px">قبل الإرسال — راجع تقديمك</div><div style="opacity:.85;font-size:12.5px">${esc(String(o.job?.title || "").slice(0, 70))}${o.cvUsed?.name ? " • السيرة: " + esc(o.cvUsed.name) : ""}</div><div style="margin:8px 0">${rows}</div><div id="ha-rv-t" style="margin:6px 0;color:${P.brand};font-weight:600"></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button id="ha-rv-go" style="background:${P.brand};color:${P.brandInk};border:0;border-radius:9px;padding:8px 14px;font-weight:700;cursor:pointer">قدّم الحين</button><button id="ha-rv-edit" style="background:#e0a82b;color:#321;border:0;border-radius:9px;padding:8px 14px;font-weight:700;cursor:pointer">أوقف — أعدّل بنفسي</button><button id="ha-rv-no" style="background:#c0453a;color:#fff;border:0;border-radius:9px;padding:8px 14px;font-weight:700;cursor:pointer">إلغاء التقديم</button></div>`;
+      box.innerHTML = `<div style="font-weight:700;font-size:15px">قبل الإرسال — راجع تقديمك</div><div style="opacity:.85;font-size:12.5px">${esc([String(o.job?.title || "").slice(0, 70), o.job?.company].filter(Boolean).join(" — "))}${o.cvUsed?.name ? " • السيرة: " + esc(o.cvUsed.name) : ""}</div><div style="margin:8px 0">${rows}</div><div id="ha-rv-t" style="margin:6px 0;color:${P.brand};font-weight:600"></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button id="ha-rv-go" style="background:${P.brand};color:${P.brandInk};border:0;border-radius:9px;padding:8px 14px;font-weight:700;cursor:pointer">قدّم الحين</button><button id="ha-rv-edit" style="background:#e0a82b;color:#321;border:0;border-radius:9px;padding:8px 14px;font-weight:700;cursor:pointer">أوقف — أعدّل بنفسي</button><button id="ha-rv-no" style="background:#c0453a;color:#fff;border:0;border-radius:9px;padding:8px 14px;font-weight:700;cursor:pointer">إلغاء التقديم</button></div>`;
       document.documentElement.appendChild(box);
       let left = secs, paused = false, fin = false;
-      const t = box.querySelector("#ha-rv-t"), paint = () => { t.textContent = paused ? "متوقف مؤقتاً لأنك على اللوحة — اضغط «قدّم الحين» لما تجهز" : `يُرسل تلقائياً بعد ${left} ث`; };
-      const end = (v) => { if (fin) return; fin = true; clearInterval(iv); box.remove(); resolve(v); };
+      const t = box.querySelector("#ha-rv-t"), paint = () => { t.textContent = !auto ? "ما ينرسل شي إلا إذا ضغطت «قدّم الحين»" : paused ? "متوقف مؤقتاً لأنك على اللوحة — اضغط «قدّم الحين» لما تجهز" : `يُرسل تلقائياً بعد ${left} ث`; };
+      const end = (v) => { if (fin) return; fin = true; clearInterval(iv); box.remove(); if (v === "go") o.reviewed = true; resolve(v); };
       box.addEventListener("mouseenter", () => { paused = true; paint(); }); box.addEventListener("mouseleave", () => { paused = false; paint(); });
       box.querySelector("#ha-rv-go").onclick = () => end("go"); box.querySelector("#ha-rv-no").onclick = () => end("cancel"); box.querySelector("#ha-rv-edit").onclick = () => end("edit");
-      const iv = setInterval(() => { if (paused) return; left--; if (left <= 0) end("go"); else paint(); }, 1000); paint();
-      step(`🧐 لوحة المراجعة قبل الإرسال (${secs} ث) — تقدر تلغي أو تعدّل بنفسك`);
+      const iv = setInterval(() => { if (paused && auto) return; left--; if (left <= 0) end(auto ? "go" : "late"); else paint(); }, 1000); paint();
+      step(auto ? `🧐 لوحة المراجعة قبل الإرسال (${secs} ث) — تقدر تلغي أو تعدّل بنفسك` : "🧐 الطلب جاهز — راجعه في الصفحة واضغط «قدّم الحين»");
     });
+  }
+
+  /* the one door to a final button in a normal run: null = the person agreed (or switched automatic sending on), else the result to return */
+  async function gateStop(o, step, need) {
+    const g = await reviewGate(o, step); if (g === "go") return null;
+    if (g === "cancel") { step("ألغيت التقديم من لوحة المراجعة — ما أُرسل شي"); return need("cancelled"); }
+    if (g === "late") { step("انتظرنا مراجعتك وما ضغطت — الطلب معبّى وما انرسل"); return need("final", { keepOpen: true }); }
+    step("أوقفنا قبل الإرسال — عدّل بنفسك واضغط Submit"); return need("review_edit", { keepOpen: true });
   }
 
   /* Dry-Run: everything up to the final button is done; that button is marked (the background draws the fx highlight on it), never pressed, and the tab stays open */
@@ -279,7 +261,7 @@
      «يجاوب الذكاء الاصطناعي» not switched off; never a sensitive field, a password, a file or a checkbox (lib/autofill.js → snapshot). */
   async function aiLook(root, o, step) {
     const snap = HA.autofill.snapshot(root); if (!snap.items.length) return [];
-    const t0 = Date.now(), res = await HA.ext.runtime.sendMessage({ type: "ai:look", items: snap.items, jobTitle: o.job?.title || "" }).catch(() => null);
+    const t0 = Date.now(), res = await HA.ext.runtime.sendMessage({ type: "ai:look", items: snap.items, jobTitle: o.job?.title || "", company: o.job?.company || "" }).catch(() => null);
     const secs = Math.round((Date.now() - t0) / 1000);
     if (!res?.ok) return [];
     const done = [];
@@ -308,9 +290,9 @@
         const ask = r.unknown.filter((u) => u.q && !HA.SENSITIVE_Q.test(u.q) && !/حقل حساس|موافقتك على شروط/.test(u.why || "")).map((u) => ({ q: u.q, options: u.options || [] }));
         if (ask.length) {
           step(`🤖 ${ask.length} سؤال بلا إجابة محفوظة — نسأل الذكاء الاصطناعي (من سيرتك فقط)…`);
-          const ai = await HA.ext.runtime.sendMessage({ type: "ai:answers", questions: ask, jobTitle: o.job?.title || "" }).catch(() => null);
+          const ai = await HA.ext.runtime.sendMessage({ type: "ai:answers", questions: ask, jobTitle: o.job?.title || "", company: o.job?.company || "" }).catch(() => null);
           if (ai?.answers?.length) {
-            o.answers = { ...o.answers, custom: [...(o.answers?.custom || []), ...ai.answers.map((a) => ({ k: a.q, a: a.a, ai: true }))] };
+            o.answers = { ...o.answers, custom: [...(o.answers?.custom || []), ...ai.answers.map((a) => ({ k: a.q, a: a.a, ai: true, co: o.job?.company || "" }))] };
             step("🤖 جاوب من سيرتك: " + ai.answers.map((a) => `«${String(a.q).slice(0, 40)}» ← ${String(a.a).slice(0, 30)}`).join(" • "));
             const r2 = await HA.autofill.fillIn(root, { profile: o.profile, cvFile: o.cvFile, photoFile: o.photoFile, docs: o.docs, answers: o.answers, cvText: o.cvText, jobText: o.jobText, jobTitle: o.job?.title || "", note: (m) => step("💬 " + m), upload: false, ...(cfg.fillOpts?.(root) || {}), });
             r.filled.push(...r2.filled); r.detail = [...(r.detail || []), ...(r2.detail || [])]; r.unknown = r2.unknown; r.stuck = [...(r.stuck || []), ...(r2.stuck || [])];
@@ -336,7 +318,7 @@
       const submit = findBtn(root, cfg.submit) || fin;
       if (submit) {
         if (o.dryRun || cfg.userSubmits) return pauseAtFinal(o, submit, step, done, !o.dryRun);
-        { const g = await reviewGate(o, step); if (g === "cancel") { step("ألغيت التقديم من لوحة المراجعة — ما أُرسل شي"); return need("cancelled"); } if (g === "edit") { step("أوقفنا قبل الإرسال — عدّل بنفسك واضغط Submit"); return need("review_edit", { keepOpen: true }); } }
+        { const stop = await gateStop(o, step, need); if (stop) return stop; }
         step(`ضغط «${T(submit).slice(0, 30)}»`); await gclick(submit, "final submit (confirmed)");
         const ok = await waitFor(() => SUCCESS.test(allText()) || cfg.success?.() || !cfg.root() || /thank|success|confirmation|applied/i.test(location.pathname + location.search), 14000);
         if (ok && (SUCCESS.test(allText()) || cfg.success?.())) { step("تأكد النجاح"); cfg.close?.(cfg.root()); return done("submitted"); }
@@ -382,6 +364,7 @@
       if (sig === lastSig && i > 0) { const errs = [...root.querySelectorAll('[role=alert], .artdeco-inline-feedback--error, [class*="error" i]')].filter(vis).map(T).filter(Boolean).slice(0, 4); step("الخطوة ما تقدمت"); return need("validation", { questions: errs.map((q) => ({ q, why: "الموقع يطلب تصحيحاً" })) }); }
       lastSig = sig;
       if ((o.dryRun || cfg.userSubmits) && FINALISH.test(LBL(nxt))) { DL?.safety("pause", `«${LBL(nxt).slice(0, 40)}» looks like the final submit (not a plain Next) — not pressed`, { job: o.job?.title, url: location.href }); return pauseAtFinal(o, nxt, step, done, !o.dryRun); }
+      if (FINALISH.test(LBL(nxt))) { const stop = await gateStop(o, step, need); if (stop) return stop; }          // a «Next» that really sends
       step(`ضغط «${T(nxt).slice(0, 30)}»`); await gclick(nxt, "next step");
       if (await waitFor(() => { const rr = cfg.root(); return !rr || T(rr).slice(0, 300) + rr.querySelectorAll("input,select,textarea").length !== sig; }, 6000)) remember("next", nxt);      // it worked: next time on this site this label wins
       await HA.sleep(700);
@@ -457,8 +440,11 @@
     if (o.reqCheck !== false) {
       const c = reqCheck(jobText(), o.cvText, o.profile, o.answers);
       if (c.skipped) step("فحص السيرة: ما قدرنا نقرأ متطلبات الوظيفة — نكمّل");
-      else if (!c.ok && !o.reqStrict) step("⚠ تنبيه: السيرة ما تغطي بالكامل — " + c.issues.join(" • ") + " — نكمّل التقديم");
-      else if (!c.ok) { step("فحص السيرة ✗ " + c.issues.join(" • ")); return need("requirements", { questions: c.issues.map((q) => ({ q, why: "السيرة ما تغطي متطلب في الوظيفة (التقديم الصارم شغّال في الإعدادات — تقدر تقدّم يدوياً)" })), check: c }); }
+      else if (c.unmet.length || c.unknown.length) {
+        const why = [...c.unmet.map((u) => u.why), ...c.unknown.map((u) => u.q)].join(" • ");
+        if (o.dryRun) step("فحص السيرة ✗ (محاكاة، نكمّل للتجربة): " + why);
+        else { step("فحص السيرة ✗ " + why); return c.unmet.length ? need("requirements", { check: c }) : need("fit_unknown", { questions: c.unknown, check: c }); }
+      }
       else step(`فحص السيرة ✓${c.coverage != null ? " تغطية المهارات " + c.coverage + "%" : ""}${c.missing.length ? " — ما ذكرت: " + c.missing.slice(0, 4).join("، ") : ""}`);
     }
     const modalSel = modalNow;
@@ -633,6 +619,7 @@
       /* NaukriGulf / GulfTalent: for a signed-in profile the apply button itself may send the application in one click — a test run stops BEFORE it */
       if (o.dryRun && (site === "naukrigulf" || site === "gulftalent")) { step(`${nm}: زر «${T(btn).slice(0, 30)}» ممكن يقدّم بضغطة وحدة — وضع التجربة يوقف قبله`); return pauseAtFinal(o, btn, step, done); }
       step(`ضغط «${T(btn).slice(0, 30)}»`);
+      if (site === "naukrigulf" || site === "gulftalent") { const stop = await gateStop(o, step, need); if (stop) return stop; }
       const u0 = location.href; await gclick(btn);
       const after = await waitFor(() => (location.href !== u0 ? "nav" : document.querySelector('[role="dialog"], .modal, [class*="modal" i][class*="open" i], form[action*="apply" i]')) || (SUCCESS.test(allText()) ? "ok" : null), 8000);
       if (after === "ok") { step("تأكد النجاح"); return done("submitted"); }

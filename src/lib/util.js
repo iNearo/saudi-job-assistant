@@ -112,8 +112,8 @@
 
   /* saved answers used by the apply engine; "A|B" = alternatives (English|Arabic) */
   HA.ANSWER_DEFAULTS = { yearsExp: "0", salary: "", notice: "Immediately|فوراً", relocate: "Yes|نعم", authorized: "Yes|نعم", sponsorship: "No|لا", nationality: "Saudi|سعودي", linkedin: "", birthDate: "", birthPlace: "", gender: "", maritalStatus: "", custom: [] };
-  /* the person's own saved answers come first, then the ones the AI wrote from his CV (settings.answers.autoCustom — shown for review in «إجاباتي الجاهزة») */
-  HA.getAnswers = async () => { const a = { ...HA.ANSWER_DEFAULTS, ...((await HA.store.get("settings", {})).answers || {}) }; a.custom = [...(a.custom || []), ...(a.autoCustom || []).map((x) => ({ ...x, ai: true }))]; return a; };
+  /* only what the person confirmed (lib/facts.js): starting values he never touched and answers an AI wrote are left out */
+  HA.getAnswers = async () => HA.facts.confirmed((await HA.store.get("settings", {})).answers);
   /* a saved answer fits a question when its words are in it — the same question worded a little differently (other job, other site, a number that changed) still matches */
   const QSTOP = new Set(["the", "and", "you", "your", "are", "for", "with", "have", "has", "that", "this", "what", "please", "will", "can", "any", "how", "many", "does", "did", "was", "were", "from", "into", "our", "هل", "ما", "هو", "هي", "في", "من", "على", "الي", "التي", "الذي", "انت", "لديك", "لدي", "عن"]);
   HA.qWords = (s) => [...new Set(HA.norm(String(s || "")).replace(/\d[\d,.]*/g, " ").replace(/[^a-z\u0621-\u064a\s]/g, " ").split(/\s+/).filter((w) => w.length >= 3 && !QSTOP.has(w)))];
@@ -124,10 +124,10 @@
     const PH = /phone|mobile|جوال|هاتف|موبايل/; if (PH.test(HA.norm(label)) && !PH.test(HA.norm(k))) return false;
     return lw.length <= kw.length + 3;
   };
-  HA.matchAnswer = (q, list, label = q) => {
+  HA.matchAnswer = (q, list, label = q, company = "") => {
     const lw = HA.qWords(q); if (!lw.length) return null; let best = null, bs = 0;
     for (const c of list || []) {
-      if (!c || !c.k || !c.a || !HA.keyFits(c.k, label)) continue; const kw = HA.qWords(c.k); if (!kw.length) continue;
+      if (!c || !c.k || !c.a || !HA.keyFits(c.k, label) || (HA.facts && !HA.facts.usable(c, label || q, company))) continue; const kw = HA.qWords(c.k); if (!kw.length) continue;
       const inter = kw.filter((w) => lw.includes(w)).length, cont = inter / kw.length, jac = inter / (kw.length + lw.length - inter);
       const sc = kw.length <= 3 ? (cont === 1 ? 1 : 0) : (jac >= 0.7 ? jac : cont >= 0.9 && kw.length >= 4 ? cont * 0.8 : 0);
       const w = sc + (c.ai ? 0 : 0.001);                          // the person's own answer wins a tie

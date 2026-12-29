@@ -4,7 +4,7 @@
   const $main = document.getElementById("main"), $top = document.getElementById("top");
   const S = { profile: null, cv: null, goals: null, settings: {}, view: "jobs" };
   const STATUS_AR = { applied: "قدّمت", replied: "ردّوا", interview: "مقابلة", offer: "عرض", rejected: "رُفضت", needs_user: "تحتاج منك", dry_run: "تجربة (ما أُرسل)", failed: "ما تم", withdrawn: "سحبت" };
-  const REASON_AR = { site_error: "الموقع رجّع صفحة خطأ أكثر من مرة — جرّب بعدين", hidden: "صفحة الموقع ما انرسمت والتبويب في الخلفية", abroad: "الوظيفة خارج السعودية", final: "عبّينا الطلب في LinkedIn ووقفنا عند زر الإرسال — اضغطه بنفسك من الصفحة المفتوحة", selfheal: "الموقع رفض يثبّت قيمة حقل حتى بعد إعادة المحاولة (Self-Debug) — سلّمناه للوكيل الذكي، أو عبّه بنفسك", manual: "قلت إنك تقدّم على هذا الموقع بنفسك — افتح الرابط وكمّل (بياناتك وسيرتك جاهزة)", cancelled: "ألغيت التقديم من لوحة المراجعة قبل الإرسال — ما أُرسل شي", review_edit: "أوقفناه قبل الإرسال عشان تعدّل بنفسك — النافذة باقية مفتوحة، عدّل واضغط Submit", external_li: "تقديمها على موقع الشركة (مو Easy Apply) — التركيز الحين على Easy Apply، افتحها وقدّم بنفسك", cv_unverified: "ما أخذنا سيرة جاهزة من LinkedIn (ما نقدر نتأكد إنها تناسب ATS والوظيفة) — ارفع سيرتك من هنا أو اختر السيرة بنفسك.", ext_perm: "نحتاج إذن «كل المواقع» عشان نفتح مواقع الشركات بالسكربت — فعّله من الإعدادات ← التقديم على مواقع الشركات.", no_form: "ما لقينا نموذج تقديم في صفحة الشركة — افتحه وقدّم بنفسك.", requirements: "سيرتك ما تغطي متطلباً في الوظيفة (التفاصيل تحت). قدّم يدوياً لو تبي، أو أوقف «فحص السيرة» من الإعدادات.", login: "ما فيه جلسة دخول في الموقع — سجّل دخولك من المتصفح ثم أعد المحاولة.", captcha: "الموقع طلب اختبار تحقق (كابتشا) — أكمله بنفسك.", questions: "فيه أسئلة ما عندنا جواب لها — أجب عنها هنا ثم أعد المحاولة.", external: "التقديم عبر الرابط الرسمي للجهة (غالباً يحتاج حسابك أو نفاذ) — افتحه وأكمل هناك.", unconfirmed: "ما تأكدنا أن الطلب انرسل — افتح الوظيفة وتحقق.", no_apply_button: "ما لقينا زر التقديم في الصفحة.", daily_limit: "لنكدن وقّف التقديم السهل لليوم (حدّه اليومي) — نكمّل بكرة", no_button: "وقفنا في نموذج ما فهمنا خطوته.", validation: "الموقع طلب تصحيح بيانات.", no_modal: "ما فتح نموذج التقديم.", too_many_steps: "النموذج طويل أو متكرر.", no_profile: "بياناتك ناقصة.", closed: "الوظيفة مغلقة.", disabled: "التقديم معطّل لهذه المنصة من اللوحة اليمنى — فعّله وأعد المحاولة.", review: "المسودة جاهزة — راجعها وأرسلها من النافذة المنبثقة.", confirm: "مع تدخلك: الوكيل الذكي يجهّز الطلب ويوقف قبل «إرسال» عشان تراجعه — شغّل الوكيل، أو افتح الوظيفة وقدّم بنفسك.", agent: "الوكيل الذكي يقدّم عنك — إذا وقف على خطوة منك (تسجيل دخول أو رمز) يجيك إشعار.", gmail_draft: "حفظنا المسودة في Gmail — راجعها وأرسلها من هناك.", template: "قالب الرسالة فيه متغيّرات غير معروفة — صحّحه من الإعدادات." };
+  const REASON_AR = { site_error: "الموقع رجّع صفحة خطأ أكثر من مرة — جرّب بعدين", hidden: "صفحة الموقع ما انرسمت والتبويب في الخلفية", abroad: "الوظيفة خارج السعودية", final: "الطلب معبّى وينتظر مراجعتك — ما انرسل. راجعه في الصفحة المفتوحة واضغط الإرسال بنفسك", selfheal: "الموقع رفض يثبّت قيمة حقل حتى بعد إعادة المحاولة (Self-Debug) — سلّمناه للوكيل الذكي، أو عبّه بنفسك", manual: "قلت إنك تقدّم على هذا الموقع بنفسك — افتح الرابط وكمّل (بياناتك وسيرتك جاهزة)", cancelled: "ألغيت التقديم من لوحة المراجعة قبل الإرسال — ما أُرسل شي", review_edit: "أوقفناه قبل الإرسال عشان تعدّل بنفسك — النافذة باقية مفتوحة، عدّل واضغط Submit", external_li: "تقديمها على موقع الشركة (مو Easy Apply) — التركيز الحين على Easy Apply، افتحها وقدّم بنفسك", cv_unverified: "ما أخذنا سيرة جاهزة من LinkedIn (ما نقدر نتأكد إنها تناسب ATS والوظيفة) — ارفع سيرتك من هنا أو اختر السيرة بنفسك.", ext_perm: "نحتاج إذن «كل المواقع» عشان نفتح مواقع الشركات بالسكربت — فعّله من الإعدادات ← التقديم على مواقع الشركات.", no_form: "ما لقينا نموذج تقديم في صفحة الشركة — افتحه وقدّم بنفسك.", requirements: "فيه شرط إلزامي ما ينطبق على بياناتك، فما قدّمنا (التفاصيل تحت). إذا بياناتك ناقصة صحّحها في «ملفي» وأعد المحاولة.", fit_unknown: "الوظيفة تشترط أشياء ما لقيناها في بياناتك. جاوب عليها وبعدها نكمّل.", login: "ما فيه جلسة دخول في الموقع — سجّل دخولك من المتصفح ثم أعد المحاولة.", captcha: "الموقع طلب اختبار تحقق (كابتشا) — أكمله بنفسك.", questions: "فيه أسئلة ما عندنا جواب لها — أجب عنها هنا ثم أعد المحاولة.", external: "التقديم عبر الرابط الرسمي للجهة (غالباً يحتاج حسابك أو نفاذ) — افتحه وأكمل هناك.", unconfirmed: "ما تأكدنا أن الطلب انرسل — افتح الوظيفة وتحقق.", no_apply_button: "ما لقينا زر التقديم في الصفحة.", daily_limit: "لنكدن وقّف التقديم السهل لليوم (حدّه اليومي) — نكمّل بكرة", no_button: "وقفنا في نموذج ما فهمنا خطوته.", validation: "الموقع طلب تصحيح بيانات.", no_modal: "ما فتح نموذج التقديم.", too_many_steps: "النموذج طويل أو متكرر.", no_profile: "بياناتك ناقصة.", closed: "الوظيفة مغلقة.", disabled: "التقديم معطّل لهذه المنصة من اللوحة اليمنى — فعّله وأعد المحاولة.", review: "المسودة جاهزة — راجعها وأرسلها من النافذة المنبثقة.", confirm: "مع تدخلك: الوكيل الذكي يجهّز الطلب ويوقف قبل «إرسال» عشان تراجعه — شغّل الوكيل، أو افتح الوظيفة وقدّم بنفسك.", agent: "الوكيل الذكي يقدّم عنك — إذا وقف على خطوة منك (تسجيل دخول أو رمز) يجيك إشعار.", gmail_draft: "حفظنا المسودة في Gmail — راجعها وأرسلها من هناك.", template: "قالب الرسالة فيه متغيّرات غير معروفة — صحّحه من الإعدادات." };
   const STATUS_CLS = { applied: "", replied: "gray", interview: "good", offer: "good", rejected: "weak", needs_user: "maybe", dry_run: "gray", failed: "weak", withdrawn: "gray" };
   const PNAME = HA.PNAME;
   const MODES = [["onsite", "حضوري"], ["hybrid", "هجين"], ["remote", "عن بعد"]];
@@ -49,6 +49,7 @@
   /* only the changed parts are written: a second open page with older data can no longer wipe what was saved in the first */
   const saveProfile = (part) => { S.profile = Object.assign(S.profile || {}, part); return HA.store.patch("profile", (x) => Object.assign(x || {}, part), {}); };
   const saveGoals = () => HA.store.set("goals", S.goals);
+  const reloadSettings = async () => { S.settings = await HA.store.get("settings", {}); S._base = structuredClone(S.settings); };
   const saveSettings = async () => { syncSettings(await HA.store.get("settings", {})); await HA.store.set("settings", S.settings); S._base = structuredClone(S.settings); };
   const isReady = () => !!(S.profile?.firstName && S.profile?.lastName && S.cv && S.goals.tracks.length && goalsDone());
 
@@ -781,41 +782,52 @@
   }
 
   /* saved answers the apply engine uses for application questions */
-  const TRACK_YEARS = { intern: 0, fresh: 0, entry: 1, mid: 3, senior: 6, lead: 8 };
     /* what the AI answered from the CV (kept so the next job does not ask again) — review, edit, or turn it into your own answer */
-  const aiBox = () => {
+  const aiBox = (redraw) => {
+      const viewKeep = async () => { await reloadSettings(); redraw?.(); };
       const box = h("div", { id: "aiAnswers", style: "margin-top:12px" });
       const draw = async () => {
-        const cur = (await HA.store.get("settings", {})).answers || {}, auto = cur.autoCustom || [], on = cur.aiForms !== false;
+        const cur = (await HA.store.get("settings", {})).answers || {}, auto = (cur.autoCustom || []).filter((c) => c.ev !== "إجابتك"), on = cur.aiForms !== false;
         const stuck = await stalledOnQuestions("");
         box.replaceChildren(
           h("h3", {}, "أسئلة التقديم والذكاء الاصطناعي (API)"),
-          h("label", { class: "row", style: "gap:8px;align-items:center;cursor:pointer" }, (() => { const c = h("input", { type: "checkbox", id: "aiFormsOn", checked: on || undefined }); c.addEventListener("change", async () => { await HA.store.patch("settings", (st) => { st.answers = { ...(st.answers || {}), aiForms: c.checked }; return st; }, {}); }); return c; })(), h("span", {}, "اخلّ الذكاء الاصطناعي يجاوب أسئلة التقديم اللي ما عندي لها إجابة — من سيرتي ومعلوماتي فقط. اللي ما يلقاه في السيرة يرجّعه لي بدل ما يخمّن، وأسئلة حساسة (سوابق، صحة، ديانة، موافقات…) ما يجاوبها أبداً.")),
-          auto.length ? h("div", { class: "hint", style: "margin-top:8px" }, `إجابات كتبها الذكاء الاصطناعي من سيرتك (${auto.length}) — راجعها: تُستخدم تلقائياً في الوظايف الجاية.`) : h("div", { class: "hint" }, "ما كتب إجابات للحين (يحتاج مفتاح API في «الذكاء الاصطناعي»)."),
-          ...auto.slice().reverse().slice(0, 30).map((c) => h("div", { class: "row", style: "margin:4px 0;flex-wrap:nowrap" }, h("span", { style: "flex:1;min-width:0;font-size:12.5px" }, c.k, c.ev ? h("div", { class: "hint", style: "margin:0" }, "من السيرة: " + c.ev) : null),
-            (() => { const i = h("input", { type: "text", value: c.a, style: "width:150px" }); i.addEventListener("change", async () => { await HA.store.patch("settings", (st) => { const x = (st.answers?.autoCustom || []).find((y) => y.k === c.k); if (x) x.a = i.value.trim(); return st; }, {}); }); return i; })(),
-            h("button", { class: "btn sm", type: "button", title: "احذفها", onclick: async () => { await HA.store.patch("settings", (st) => { st.answers = { ...(st.answers || {}), autoCustom: (st.answers?.autoCustom || []).filter((y) => y.k !== c.k) }; return st; }, {}); draw(); } }, "✕"))),
+          h("label", { class: "row", style: "gap:8px;align-items:center;cursor:pointer" }, (() => { const c = h("input", { type: "checkbox", id: "aiFormsOn", checked: on || undefined }); c.addEventListener("change", async () => { await HA.store.patch("settings", (st) => { st.answers = { ...(st.answers || {}), aiForms: c.checked }; return st; }, {}); }); return c; })(), h("span", {}, "اخلّ الذكاء الاصطناعي يجاوب أسئلة التقديم اللي ما عندي لها إجابة — من سيرتي ومعلوماتي فقط. اللي ما يلقاه يرجّعه لي بدل ما يخمّن، وما يحفظ جوابه كحقيقة. أسئلة حساسة (سوابق، صحة، ديانة، موافقات…) ما يجاوبها أبداً.")),
+          auto.length ? h("div", { class: "hint", style: "margin-top:8px" }, `اقتراحات قديمة كتبها الذكاء الاصطناعي (${auto.length}) — ما نستخدمها إلا إذا أكدتها أنت.`) : null,
+          ...auto.slice().reverse().slice(0, 30).map((c) => { const i = h("input", { type: "text", value: c.a, style: "width:150px", "aria-label": c.k }), drop = (st) => { st.answers = { ...(st.answers || {}), autoCustom: (st.answers?.autoCustom || []).filter((y) => y.k !== c.k) }; return st; };
+            return h("div", { class: "row", style: "margin:4px 0" }, h("span", { style: "flex:1;min-width:160px;font-size:12.5px" }, c.k), i,
+              h("button", { class: "btn sm p", type: "button", onclick: async () => { if (await HA.facts.remember(c.k, i.value)) { UI.toast("أكدتها — صارت من إجاباتك."); viewKeep(); } else UI.toast("هالسؤال ما نحفظ جوابه.", 4000); } }, "أكّدها"),
+              h("button", { class: "btn sm", type: "button", title: "احذفها", "aria-label": "احذف الاقتراح", onclick: async () => { await HA.store.patch("settings", drop, {}); draw(); } }, "✕")); }),
           h("div", { class: "row", style: "margin-top:8px" }, h("button", { class: "btn sm p", id: "retryStalled", type: "button", disabled: !stuck.length || undefined, onclick: async (e) => { await UI.busy(e.target, async () => { try { await send({ type: "engine:start", ids: stuck }); UI.toast(`أعدنا المحاولة على ${stuck.length} وظيفة كانت موقوفة على أسئلة`, 5000); location.hash = "jobs"; } catch (er) { UI.toast(er.message, 6000); } }); } }, stuck.length ? `أعد محاولة ${stuck.length} وظيفة موقوفة على أسئلة صار لها جواب` : "ما فيه وظايف موقوفة تنتظر هالأجوبة")));
       };
       draw(); return box;
     };
-  function answersBlock() {
-    const dflt = Math.min(...(S.goals.tracks.length ? S.goals.tracks : ["fresh"]).map((t) => TRACK_YEARS[t] ?? 0));
-    const A = { ...HA.ANSWER_DEFAULTS, yearsExp: String(dflt), ...(S.settings.answers || {}) };
-    A.custom = [...(A.custom || [])];
-    const save = async (k, v) => { A[k] = v; S.settings.answers = { ...A }; await saveSettings(); };
-    const inp = (k, ph, dir = "auto") => { const i = h("input", { type: "text", value: A[k] || "", placeholder: ph, dir }); i.addEventListener("change", () => save(k, i.value.trim())); return i; };
-    const yn = (k) => { const sel = h("select", {}, h("option", { value: "Yes|نعم", selected: /^yes/i.test(A[k]) || undefined }, "نعم"), h("option", { value: "No|لا", selected: /^no/i.test(A[k]) || undefined }, "لا")); sel.addEventListener("change", () => save(k, sel.value)); return sel; };
+  function answersBlock() { const box = h("div", { id: "answersBlock" }); const draw = () => box.replaceChildren(answersBody(draw)); draw(); return box; }
+  function answersBody(redraw) {
+    /* starting values are never shown as the person's own: a field stays empty until he fills or confirms it (lib/facts.js) */
+    const raw = S.settings.answers || {}, A = { ...raw, custom: [...(raw.custom || [])] }, wait = HA.facts.unconfirmed(raw);
+    const NAMES = { yearsExp: "سنوات الخبرة", salary: "الراتب المتوقع", notice: "موعد المباشرة", relocate: "الانتقال لمدينة ثانية", authorized: "حق العمل في السعودية", sponsorship: "نقل الكفالة", nationality: "الجنسية" };
+    const AR = (v) => String(v).split("|").at(-1);
+    const save = async (k, v) => {
+      A[k] = v; A.ok = { ...(A.ok || {}), ...(k !== "custom" ? { [k]: String(v || "").trim() !== "" } : {}) };
+      await HA.store.patch("settings", (st) => { st.answers = { ...(st.answers || {}), [k]: v, ok: { ...(st.answers?.ok || {}), ...A.ok } }; return st; }, {});
+      await reloadSettings();
+    };
+    const inp = (k, ph, dir = "auto") => { const i = h("input", { type: "text", value: HA.facts.isOk(A, k) ? A[k] : "", placeholder: ph, dir, "data-ans": k }); i.addEventListener("change", () => save(k, i.value.trim())); return i; };
+    const yn = (k) => { const cur = HA.facts.isOk(A, k) ? A[k] : "", sel = h("select", { "data-ans": k }, h("option", { value: "" }, "— ما حددت —"), h("option", { value: "Yes|نعم", selected: /^yes/i.test(cur) || undefined }, "نعم"), h("option", { value: "No|لا", selected: /^no/i.test(cur) || undefined }, "لا")); sel.addEventListener("change", () => save(k, sel.value)); return sel; };
+    const confirmBox = wait.length ? h("div", { class: "card", id: "confirmAnswers", role: "note" }, h("b", {}, "أكّد هالإجابات"), h("p", { class: "hint", style: "margin:4px 0" }, "محفوظة من نسخة قديمة وما أكدتها. ما نستخدمها قبل تأكيدك."),
+      ...wait.map((k) => h("div", { class: "row", style: "margin:4px 0" }, h("span", { style: "flex:1" }, `${NAMES[k] || k}: `, h("b", {}, AR(raw[k]))),
+        h("button", { class: "btn sm p", type: "button", "data-ok": k, onclick: async () => { await save(k, raw[k]); redraw(); } }, "صحيحة"),
+        h("button", { class: "btn sm", type: "button", onclick: async () => { await save(k, ""); redraw(); } }, "غلط، امسحها")))) : null;
     const list = h("div");
     const drawCustom = () => list.replaceChildren(...A.custom.map((c, i) => h("div", { class: "row", style: "margin-bottom:6px" },
-      h("input", { type: "text", value: c.k, placeholder: "كلمة من السؤال", style: "flex:1;min-width:140px", onchange: (e) => { A.custom[i].k = e.target.value.trim(); save("custom", A.custom); } }),
-      h("input", { type: "text", value: c.a, placeholder: "إجابتك", style: "flex:1;min-width:140px", onchange: (e) => { A.custom[i].a = e.target.value.trim(); save("custom", A.custom); } }),
-      h("button", { class: "btn sm", onclick: () => { A.custom.splice(i, 1); save("custom", A.custom); drawCustom(); } }, "✕"))));
+      h("input", { type: "text", value: c.k, placeholder: "السؤال أو كلمة منه", "aria-label": "السؤال", style: "flex:1;min-width:140px", onchange: (e) => { A.custom[i].k = e.target.value.trim(); save("custom", A.custom); } }),
+      h("input", { type: "text", value: c.a, placeholder: "إجابتك", "aria-label": "الإجابة", style: "flex:1;min-width:140px", onchange: (e) => { A.custom[i].a = e.target.value.trim(); save("custom", A.custom); } }),
+      h("button", { class: "btn sm", type: "button", "aria-label": "احذف الإجابة", onclick: () => { A.custom.splice(i, 1); save("custom", A.custom); drawCustom(); } }, "✕"),
+      c.co || c.job ? h("div", { class: "hint", style: "flex-basis:100%;margin:0" }, `من طلب: ${[c.job, c.co].filter(Boolean).join(" — ")}${HA.facts.companyQ(c.k) ? " (لهذي الشركة فقط)" : ""}`) : null)));
     drawCustom();
-    if (!S.settings.answers) save("yearsExp", String(dflt));
-    return h("div", {}, h("p", { class: "hint", style: "margin-top:0" }, "نجاوب منها الأسئلة الشائعة — وما نخترع إجابة."),
-      h("div", { class: "grid g2" }, UI.field("سنوات خبرتك الإجمالية", inp("yearsExp", "0", "ltr")), UI.field("الراتب المتوقع شهرياً (ريال)", inp("salary", "مثال: 8000", "ltr"), "اتركه فاضي = نكتب راتب الإعلان لو مذكور، وإلا الراتب المتعارف عليه لمستوى الوظيفة (تقدير تقريبي بالسوق السعودي). كتبت رقم؟ نستخدمه دايماً."),
-        UI.field("متى تقدر تباشر؟", inp("notice", "Immediately|فوراً"), "الصيغة «English|عربي»: نختار حسب لغة الموقع."), UI.field("الجنسية", inp("nationality", "Saudi|سعودي")),
+    return h("div", {}, confirmBox, h("p", { class: "hint", style: "margin-top:0" }, "نجاوب منها الأسئلة الشائعة. الخانة الفاضية نسألك عنها وما نخمّن."),
+      h("div", { class: "grid g2" }, UI.field("سنوات خبرتك الإجمالية", inp("yearsExp", "مثال: 2", "ltr"), "الإجمالي فقط — ما نستخدمه كخبرة في أداة أو تخصص بعينه."), UI.field("الراتب المتوقع شهرياً (ريال)", inp("salary", "مثال: 8000", "ltr"), "نكتبه فقط إذا سألوا عن الراتب المتوقع. فاضي = نسألك وما نخمّن. الراتب الحالي ما نجاوبه من هنا."),
+        UI.field("متى تقدر تباشر؟", inp("notice", "Immediately|فوراً"), "الصيغة «English|عربي»: نختار حسب لغة الموقع."), UI.field("الجنسية", inp("nationality", "مثال: Saudi|سعودي")),
         UI.field("مستعد للانتقال لمدينة أخرى؟", yn("relocate")), UI.field("لديك حق العمل في السعودية؟", yn("authorized")), UI.field("تحتاج كفالة/نقل خدمات؟", yn("sponsorship")), UI.field("رابط LinkedIn (اختياري)", inp("linkedin", "https://linkedin.com/in/…", "ltr"))),
       h("h3", {}, "بيانات شخصية تطلبها بعض النماذج"), h("div", { class: "hint" }, "تُعبّى بس لما الموقع يطلبها. الهوية والجواز والآيبان ما نعبّيها أبداً."),
       h("div", { class: "grid g2" }, UI.field("تاريخ الميلاد", (() => { const i = h("input", { type: "date", id: "ansBirthDate", value: A.birthDate || "", dir: "ltr", max: new Date().toISOString().slice(0, 10) }); i.addEventListener("change", () => save("birthDate", i.value)); return i; })()),
@@ -824,7 +836,7 @@
         UI.field("الحالة الاجتماعية", (() => { const x = h("select", { id: "ansMarital" }, [["", "—"], ["Single|أعزب", "أعزب"], ["Married|متزوج", "متزوج"], ["Divorced|مطلق", "مطلق"], ["Widowed|أرمل", "أرمل"]].map(([v, t]) => h("option", { value: v, selected: (A.maritalStatus || "") === v || undefined }, t))); x.addEventListener("change", () => save("maritalStatus", x.value)); return x; })())),
       h("h3", {}, "إجابات مخصصة"), h("div", { class: "hint" }, "إذا سؤال تكرر عليك: اكتب كلمة منه والإجابة، ونستخدمها كل مرة."), list,
       h("button", { class: "btn sm", style: "margin-top:6px", onclick: () => { A.custom.push({ k: "", a: "" }); drawCustom(); } }, "＋ إضافة إجابة"),
-      aiBox());
+      aiBox(redraw));
   }
 
   function wizStep4(go) {
@@ -1404,7 +1416,7 @@
       const AP = await HA.applySettings(), siteOff = (j) => AP.enabled[j.source] === false, offN = jobs.filter(siteOff).length;
       if (!F.showOff) jobs = jobs.filter((j) => !siteOff(j));
       DUPK = HA.plan.appliedKeys(apps, Object.fromEntries(jobs.map((j) => [j.id, j])));
-      if (jobs.some((j) => j.gv !== 3) && !viewJobs._rescored) { viewJobs._rescored = true; await send({ type: "rescore" }).catch(() => {}); jobs = Object.values(await HA.store.get("jobs", {})); }
+      if (jobs.some((j) => j.gv !== 4) && !viewJobs._rescored) { viewJobs._rescored = true; await send({ type: "rescore" }).catch(() => {}); jobs = Object.values(await HA.store.get("jobs", {})); }
       const matching = jobs.filter(fits).length;
       const selPlaces = S.goals.placesAll ? [] : HA.places.selection(S.goals);
       if (F.place !== "all" && !selPlaces.some((x) => x.id === F.place)) F.place = "all";
@@ -1514,18 +1526,23 @@
   });
   async function stalledOnQuestions(exceptId) {
     const A = await HA.getAnswers(), apps = await HA.store.get("apps", {});
-    return Object.values(apps || {}).filter((a) => a && a.id !== exceptId && a.status === "needs_user" && (a.reason === "questions" || a.reason === "validation") && (a.questions || []).length && a.questions.every((q) => q?.q && HA.matchAnswer(q.q, A.custom))).map((a) => a.id);
+    return Object.values(apps || {}).filter((a) => a && a.id !== exceptId && a.status === "needs_user" && (a.reason === "questions" || a.reason === "validation") && (a.questions || []).length && a.questions.every((q) => q?.q && HA.matchAnswer(q.q, A.custom, q.q, a.company))).map((a) => a.id);
   }
   /* a stopped application: say why, collect answers for unknown questions once, offer a retry */
   function needsBlock(r) {
     const why = REASON_AR[r.reason] || (r.status === "dry_run" ? "جهّزنا الطلب ووقفنا قبل الإرسال (تجربة). إذا النتيجة تمام، قدّم بدون تجربة." : r.reason || "");
     const qs = (r.questions || []).filter((q) => q?.q);
-    const rows = qs.map((q) => { const inp = h("input", { type: "text", placeholder: q.options?.length ? "اختر: " + q.options.join(" / ") : "إجابتك", style: "flex:1;min-width:160px" }); return { q, inp, el: h("div", { class: "row", style: "margin:6px 0" }, h("span", { style: "flex:1;min-width:180px" }, q.q), inp) }; });
+    const rows = qs.map((q) => { const edu = q.key === "eduLevel" ? (HA.EDU || []).map((x) => [x.id, x.ar]) : null, opts = edu || (q.options || []).map((x) => [x, x]);
+      const inp = opts.length ? h("select", { style: "flex:1;min-width:160px", "aria-label": q.q }, h("option", { value: "" }, "— اختر —"), ...opts.map(([v, t]) => h("option", { value: v }, t))) : h("input", { type: "text", placeholder: "إجابتك", "aria-label": q.q, style: "flex:1;min-width:160px" }); return { q, inp, el: h("div", { class: "row", style: "margin:6px 0" }, h("span", { style: "flex:1;min-width:180px" }, q.q), inp) }; });
     const retry = h("button", { class: "btn sm p", onclick: async (e) => {
       await UI.busy(e.target, async () => {
-        const A = { ...HA.ANSWER_DEFAULTS, ...(S.settings.answers || {}) }; A.custom = [...(A.custom || [])];
-        for (const x of rows) if (x.inp.value.trim()) A.custom.push({ k: x.q.q.replace(/\s+/g, " ").slice(0, 160), a: x.inp.value.trim() });
-        S.settings.answers = A; await saveSettings();
+        for (const x of rows) {
+          const v = x.inp.value.trim(); if (!v) continue;
+          if (x.q.key === "yearsExp") await HA.store.patch("settings", (st) => { const an = st.answers || {}; st.answers = { ...an, yearsExp: v, ok: { ...(an.ok || {}), yearsExp: true } }; return st; }, {});
+          else if (x.q.key) await HA.store.patch("profile", (pf) => ({ ...(pf || {}), [x.q.key]: v }), {});
+          else await HA.facts.remember(x.q.q, v, { company: r.company, job: r.title });          // kept with its question, job and company; edit or delete it in «إجاباتي»
+        }
+        await reloadSettings(); S.profile = await HA.store.get("profile", S.profile);
         const n = (await stalledOnQuestions(r.id)).length;          // the same answers may now cover other stopped jobs — they are only retried when YOU press «أعد محاولة الوظايف الموقوفة» in «إجاباتي الجاهزة»
         try { await send({ type: "engine:start", ids: [r.id] }); UI.toast(n ? `حفظنا إجاباتك وأعدنا المحاولة على هالوظيفة. فيه ${n} وظيفة ثانية وقفت على نفس الأسئلة — تعيدها من «إجاباتي الجاهزة» وقت ما تبي` : "حفظنا إجاباتك وأعدنا المحاولة", 7000); location.hash = "jobs"; } catch (er) { UI.toast(er.message, 6000); }
       });
@@ -1790,6 +1807,7 @@
     delay.onchange=async()=>{delay.value=Math.min(60,Math.max(0,Math.round(+delay.value||0)));S.settings.apply={...S.settings.apply,delaySeconds:+delay.value};await saveSettings();};
     return h("div",{class:"card"},h("h3",{},"المحرّك المحلي · Rust"),state,h("p",{class:"hint"},"تحليل نص السيرة والوثيقة وتصدير ATS داخل الإضافة. برنامج النسخ الخارجي اختياري، يحفظ ملخّص الطلبات والمواقع ومهل منع التكرار على جهازك بدون كلمات مرور."),note,connect,
       liSwitch("liExternal","LinkedIn · متابعة التقديم على موقع الشركة",S.settings.apply?.liExternal!==false),
+      (() => { const c=h("input",{type:"checkbox",id:"autoSubmit",checked:S.settings.apply?.autoSubmit===true || undefined}); c.onchange=async()=>{S.settings.apply={...S.settings.apply,autoSubmit:c.checked};await saveSettings();UI.toast(c.checked?"صار الإرسال تلقائي بدون انتظار مراجعتك":"رجعنا للمراجعة: ما ينرسل طلب إلا إذا ضغطت",4500);}; return h("label",{class:"set-row"},"إرسال تلقائي بدون ما أراجع (مطفي = تراجع كل طلب قبل الإرسال)",c); })(),
       liSwitch("liSubmit","LinkedIn · إرسال الطلب عني في التشغيل الحقيقي فقط",S.settings.apply?.liSubmit!==false),
       liSwitch("liFollow","LinkedIn · تابع الشركة بعد التقديم",S.settings.apply?.liFollow===true),
       h("label",{class:"set-row"},"تأخير بدء كل وظيفة بالثواني (٠–٦٠)",delay),h("label",{class:"set-row"},"إرسال السجل لجسر التشخيص المحلي",debug),
@@ -1892,7 +1910,7 @@
       const st = await call({ type: "gmail:status" }).catch(() => ({})), on = S.settings.agent?.gmailCodes === true;
       const c = h("input", { type: "checkbox", role: "switch", id: "gmCodes", checked: on || undefined });
       c.addEventListener("change", async () => {
-        try { await call({ type: "gmail:codes", on: c.checked }); S.settings = await HA.store.get("settings", {}); UI.toast(c.checked ? "تمام — نقرأ رموز التحقق من Gmail" : "وقّفنا قراءة الرموز"); }
+        try { await call({ type: "gmail:codes", on: c.checked }); await reloadSettings(); UI.toast(c.checked ? "تمام — نقرأ رموز التحقق من Gmail" : "وقّفنا قراءة الرموز"); }
         catch (e) { c.checked = false; UI.toast(e.message); }
         paint();
       });
@@ -1968,8 +1986,8 @@
       null,
       h("div", { class: "card" }, h("h2", {}, "مواقع البحث والتقديم"), platformsBlock(false)),
       h("div", { class: "card" }, h("h2", {}, "إجاباتي الجاهزة للتقديم"), answersBlock()),
-      h("div", { class: "card", id: "reqCard" }, h("h2", {}, "فحص السيرة قبل التقديم"), (() => { const c = h("input", { type: "checkbox", id: "reqCheck", checked: (S.settings.apply || {}).reqCheck !== false || undefined }); c.addEventListener("change", async () => { S.settings.apply = { ...(S.settings.apply || {}), reqCheck: c.checked }; await saveSettings(); UI.toast(c.checked ? "بنفحص مطابقة سيرتك للمتطلبات قبل كل تقديم" : "ما بنفحص المطابقة — نقدّم مباشرة", 3500); }); const st = h("input", { type: "checkbox", id: "reqStrict", checked: (S.settings.apply || {}).strict !== false || undefined }); st.addEventListener("change", async () => { S.settings.apply = { ...(S.settings.apply || {}), strict: st.checked }; await saveSettings(); UI.toast(st.checked ? "تقديم صارم: ما نقدّم على اللي بعيد عن مجالك أو ما تطابقه سيرتك" : "تنبيه فقط: نكمّل التقديم ونكتب لك التنبيه", 4000); });
-        return h("div", {}, h("label", { class: "row", for: "reqCheck", style: "gap:8px;cursor:pointer" }, c, h("span", {}, "قارن سيرتي بمتطلبات كل وظيفة، ونبّهني في «طلباتي».")),
+      h("div", { class: "card", id: "reqCard" }, h("h2", {}, "فحص السيرة قبل التقديم"), (() => { const c = h("input", { type: "checkbox", id: "reqCheck", checked: (S.settings.apply || {}).reqCheck !== false || undefined }); c.addEventListener("change", async () => { S.settings.apply = { ...(S.settings.apply || {}), reqCheck: c.checked }; await saveSettings(); UI.toast(c.checked ? "بنسألك عن الشروط اللي ما نلقاها في بياناتك" : "ما بنسألك — بس الشرط الإلزامي اللي ما ينطبق عليك يوقف التقديم", 3500); }); const st = h("input", { type: "checkbox", id: "reqStrict", checked: (S.settings.apply || {}).strict !== false || undefined }); st.addEventListener("change", async () => { S.settings.apply = { ...(S.settings.apply || {}), strict: st.checked }; await saveSettings(); UI.toast(st.checked ? "تقديم صارم: ما نقدّم على اللي بعيد عن مجالك أو ما تطابقه سيرتك" : "تنبيه فقط: نكمّل التقديم ونكتب لك التنبيه", 4000); });
+        return h("div", {}, h("label", { class: "row", for: "reqCheck", style: "gap:8px;cursor:pointer" }, c, h("span", {}, "اسألني قبل التقديم إذا الوظيفة تشترط شي ما هو واضح في بياناتي.")),
           h("label", { class: "row", for: "reqStrict", style: "gap:8px;cursor:pointer;margin-top:6px" }, st, h("span", {}, "تقديم صارم: تخصصي فقط + الوظائف العامة (خدمة عملاء، استقبال…)."))); })()),
       h("div", { class: "card", id: "extCard" }, h("h2", {}, "التقديم على مواقع الشركات (الروابط الخارجية)"), (() => {
         const c = h("input", { type: "checkbox", id: "extOn", checked: (S.settings.apply || {}).external !== false || undefined }), stt = h("span", { class: "hint", id: "extState" }, "…");
@@ -2013,12 +2031,14 @@
       h("p", { style: "margin-top:0" }, ids?.length ? `بنقدّم على ${ids.length === 1 ? "هالوظيفة" : ids.length + " وظائف"} في تبويب قدامك، وحدة ورا الثانية.` : S.settings.apply?.slots !== 1 ? `بنقدّم على كل الوظائف المطابقة لك، ${S.settings.apply?.slots || "كل المواقع"} في نفس الوقت — تتابعها كلها في شاشة وحدة.` : "بنقدّم على كل الوظائف المطابقة لك في تبويب قدامك، وحدة ورا الثانية."),
       h("ul", { class: "tips" },
         h("li", {}, "تسجيل الدخول والكابتشا منك — نوقف في نفس التبويب ونكمّل لحالنا بعدها."),
+        S.settings.apply?.autoSubmit === true ? h("li", {}, "الإرسال التلقائي مفعّل: الطلب ينرسل بدون انتظارك.") : h("li", { id: "reviewFirst" }, "قبل كل إرسال نعرض لك الوظيفة والشركة وإجاباتك، وما ينرسل شي إلا إذا ضغطت."),
+        HA.facts.unconfirmed(S.settings.answers || {}).length ? h("li", {}, "عندك إجابات قديمة ما أكدتها — أكّدها في «إجاباتي» عشان ما نسألك عنها كل مرة.") : null,
         h("li", {}, "ما نحسب الطلب «مقدَّم» إلا لما نشوف إنه انرسل فعلاً."),
         h("li", {}, "توقف أي وقت من الشريط اللي فوق الصفحة.")),
-      h("label", { class: "row", for: "runConsent", style: "gap:8px;cursor:pointer;flex-wrap:nowrap;align-items:flex-start" }, consent, h("span", {}, h("b", {}, "فاهم إن الأداة تعبّي الطلبات وتقدّم عني"))),
+      h("label", { class: "row", for: "runConsent", style: "gap:8px;cursor:pointer;flex-wrap:nowrap;align-items:flex-start" }, consent, h("span", {}, h("b", {}, S.settings.apply?.autoSubmit === true ? "فاهم إن الأداة تعبّي الطلبات وتقدّم عني" : "فاهم إن الأداة تعبّي الطلبات، وما ترسل إلا بعد مراجعتي"))),
       h("div", { class: "row space", style: "margin-top:12px" },
         h("button", { class: "btn p", id: "runGo", type: "button", onclick: () => {
-          if (!consent.checked) return UI.toast("علّم «فاهم إن الأداة تعبّي الطلبات وتقدّم عني» أولاً.", 5000);
+          if (!consent.checked) return UI.toast("علّم مربع الموافقة أولاً.", 5000);
           const perm = ext.permissions.request({ origins: ["*://*/*"] }).catch(() => false);          // company career sites need it (asked here, while the click still counts)
           close();
           UI.prep("نجهّز مساحة العمل…", ["نتحقق من الأذونات", "نتحقق من جلساتك في المواقع", "نختار الوظائف المطابقة", "نفتح شاشة المتابعة"], async (step) => {
@@ -2080,7 +2100,7 @@
     const drawGaps = async () => {
       /* asked before the profile held the answer: not shown again */
       const p = S.profile || {}, known = (q) => (p.fatherName && /father'?s name|اسم (ال)?(أب|والد)/i.test(q)) || (p.eduStart && /سنة بداية دراست/.test(q)) || (p.addrStreet && /^address line 1/i.test(q)) || (p.addrPostal && /^(postal|zip)/i.test(q));
-      const g = Object.entries(await HA.store.get("simGaps", {})).filter(([, x]) => !known(x.q)).sort((a, b) => b[1].n - a[1].n).slice(0, 15);
+      const g = Object.entries(await HA.store.get("simGaps", {})).filter(([, x]) => !known(x.q) && !HA.guard?.isIdQ(x.q)).sort((a, b) => b[1].n - a[1].n).slice(0, 15);
       if (!g.length) return gaps.replaceChildren();
       const drop = (k) => HA.store.patch("simGaps", (m) => { delete m[k]; return m; }, {});
       gaps.replaceChildren(h("div", { class: "card", id: "simGaps" }, h("h2", {}, `أسئلة تحتاج جوابك (${g.length})`), h("p", { class: "hint" }, "في المحاكاة عبّيناها بقيم تجريبية. جاوبها مرة وحدة وتُستخدم في التقديم الحقيقي."),
