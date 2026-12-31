@@ -2,6 +2,14 @@
 
 A browser extension (Chrome / Edge / Firefox, Manifest V3) that helps job seekers in Saudi Arabia find jobs and apply. Several developers work on this repo, each with Claude, through branches or forks.
 
+## Product goal
+
+«المشروع منتج عام للباحثين عن عمل، وليس أداة شخصية. الأولوية للدقة والشفافية وسهولة الاستخدام: كل مستخدم له ملف مستقل، ويشاهد خطوات التقديم مباشرة، ويعرف الوظيفة والشركة والإجابات والنتيجة، ويستطيع إيقاف العملية وتصحيح الأخطاء. اجعل المراجعة قبل الإرسال هي الوضع الافتراضي، واختبر الإضافة الحالية قبل اتخاذ قرار التحويل إلى تطبيق سطح مكتب.»
+
+- Nothing about one particular person goes into code, defaults, prompts or tests. Test people, companies and CVs are invented.
+- `src/lib/facts.js` is the one place that decides what may be said about the person, and whether he meets a job's must-haves. Every path (site scripts, form filler, AI answers, agent, engine, scoring) goes through it. Order: what he confirmed → his CV and projects → a conclusion with proof. Nothing found = UNKNOWN: ask him. Never «No», never a number.
+- What an AI concluded is never saved as a fact. What the person answers or corrects is saved locally with its question, job and company, and he can edit or delete it.
+
 ## Git workflow (any team size)
 
 - **Never commit or push directly to `main`.** Every change goes through a Pull Request.
@@ -30,8 +38,9 @@ Keep every rule in `src/lib/guard.js`, and the related checks in `lib/autofill.j
 - account sign-in (the person signs in himself, except on a company careers site whose account the tool made, with the password from the vault), and sign-up anywhere except the one case below
 - Company career-site sign-up (decided by the repo owner): when a job leads to an employer's own careers portal that needs an account and the person answered «ما عندي حساب» for that site, the agent may create the account: it fills the non-secret fields (name, the connected Gmail address, phone, city), the extension makes a strong password, different for each site, types it itself and keeps it only on this device, encrypted (`HA.vault`, AES-GCM with a non-extractable key; decided by the repo owner 2026-12-17, so it works in every browser and later sign-ins to that site are automatic). Never logged, never sent anywhere, never made for job platforms, government / Nafath / Absher or banks (`HA.vault.allowed`). The agent presses «Create account», reads the e-mailed code / link only with «رموز التحقق من Gmail» on, and records the site in «المواقع المسجّل فيها» (`portals`; the password stays in the encrypted vault, shown there only on the person's click). Never on Nafath / Absher / government, bank or payment sites, and never on the job platforms' own sign-in (LinkedIn, Bayt, Jadarat, …)
 - Untrusted / fake company sites (`HA.plan.siteTrust` in `lib/plan.js`): a site that asks for a fee, payment or bank details, wants contact only by WhatsApp / Telegram, promises a guaranteed job, or sits on a free website builder, link shortener, IP / punycode address or plain http is a scam: the job is skipped before anything is typed. A site that is neither a known applicant-tracking system nor carries the company's name is «unknown»: no account is ever made there. Keep these checks
-- the final submit / send, unless the user explicitly confirmed it: ticking the auto-apply consent box («فاهم إن الأداة تعبّي الطلبات وتقدّم عني») is that confirmation, so normal runs submit by themselves
-- on LinkedIn: job applications are submitted and recruiter messages are sent automatically by default. The person can switch either off: «LinkedIn: أرسل الطلب عني» (`settings.apply.liSubmit === false`) and «يدوي» for messages (`settings.outreach.li.mode = "review"`). A Live Debug test run always stops before any send
+- the final submit / send: **review before sending is the default**. Every normal run stops at the final button, shows the job, the company and the answers, and sends only after the person presses. It sends by itself only when he switched on «إرسال تلقائي» (`settings.apply.autoSubmit === true`, off by default). The consent box starts a run; it is not permission to send without review
+- every press on a job site goes through `gclick` in `lib/apply.js`, which asks the background (`apply:permit`) right before it: a stopped, skipped or older run gets no press, and a simulation never gets one that may send (`entry` / `maybe` / `final`). A job board's first «Apply» may send at once, so it goes through `entryStop`. An approval covers only the answers that were shown (`gateSig`). After a send whose confirmation was not seen the job is `unconfirmed`: never sent again by itself. `tests/submit-safety.mjs` counts the sends; keep it passing
+- on LinkedIn: job applications follow the review rule above; recruiter messages are sent automatically by default. With these off the person presses the page's own button himself: «LinkedIn: أرسل الطلب عني» (`settings.apply.liSubmit === false`) and «يدوي» for messages (`settings.outreach.li.mode = "review"`). A Live Debug test run always stops before any send
 
 "Stop Before Final Submit" (`settings.dev.dryRun`, ON by default) belongs to Live Debug and test runs only: it is shown only on the separate Live Debug page (`src/debug/index.html`), and only the quick URL test and runs started from that page read it. Normal runs never read it. The Live Debug log (`src/lib/devlog.js`) must never store sensitive values.
 
@@ -41,5 +50,6 @@ Run both, and fix anything that fails:
 
 ```
 npm test
+npm run test:browser
 npm run build
 ```

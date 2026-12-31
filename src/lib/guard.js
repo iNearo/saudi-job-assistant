@@ -141,7 +141,11 @@
       return sameId && !newer;                                                         // the very same old posting: never twice
     });
   }
-  HA.guard = { hiddenBad, text, isSuspicious, isAiTrap, isAiNotes, hiddenTexts, strip, pageText, roleKey, roleBlocked };
+  /* a question for an ID / iqama / passport / tax / bank number: never kept as an open question and never saved as an answer */
+  const isIdQ = (q) => /\b(national|personal|identity|taxpayer|tax|citizen|civil|resident|government) ?id\b|\b(id|identity|identification|tax|iqama|passport) (number|no)\b|\biban\b|\biqama\b|passport|bank account|رقم (ال)?(هويه|هوية|اقامه|إقامة|اقامة|جواز)|الهوي[هة] الوطني[هة]|جواز|[آا]يبان/i.test(String(q || ""));
+  /* left out of a run over ALL matching jobs: he skipped it, it was refused, or a send whose arrival was never seen. Picking that one job himself is still possible */
+  const noBulk = (app) => ["withdrawn", "rejected"].includes(app?.status) || app?.reason === "unconfirmed";
+  HA.guard = { noBulk, isIdQ, hiddenBad, text, isSuspicious, isAiTrap, isAiNotes, hiddenTexts, strip, pageText, roleKey, roleBlocked };
   HA.applyClosed = applyClosed;
   /* agreements (the person's rule, 2026-12-22): an ordinary one is accepted, an optional one is skipped, a harmful one is never accepted.
      risk(text) → a short reason in Arabic, or "" when nothing harmful was found. A «not / never / without» right before the words cancels that hit («we will never charge a fee»). */
@@ -169,7 +173,29 @@
   };
   /* pressing «Accept» here would also send the application */
   const sends = (t) => /(submit|send)(ting)? (your|my|the|this) (job )?application|(إرسال|ارسال|تقديم) (ال)?طلب/i.test(String(t || ""));
-  HA.agreement = { risk, sends };
+  /* «By clicking Continue you submit your application»: the plain-looking button is the final one */
+  const APPL = "(?:(?:your|the|my|this|an)\\s+)?(?:job\\s+)?(?:application|resume|cv)\\b";
+  const SENDS_A = new RegExp(`\\b(?:click|press|select|tap|hit|choos|continu|proceed)\\w*\\b([^.\\n]{0,60}?)\\b(?:(?:submit|send)\\w*\\s+${APPL}|(?:you\\s+)?(?:will\\s+|are\\s+)?apply(?:ing)?\\s+(?:for|to)\\s+(?:this|the)\\b)`, "gi");
+  const SENDS_B = /\bapplication\b[^.\n]{0,20}\b(submitted|sent)\b[^.\n]{0,30}\b(when|once|after|if|by|as soon as|upon)\b[^.\n]{0,12}\b(click|press|select|tap|hit|continu|proceed)/i;
+  const SENDS_C = /\b(?:click|press|select|tap|hit|choos|continu|proceed)\w*\b([^.\n]{0,60}?)\b(?:application|resume|cv|details|information|data|profile)\b[^.\n]{0,12}\b(?:is|are|will be|gets?|being)\s+(?:submitted|sent|shared with the employer)\b/gi;
+  const SENDS_D = /\b(?:click|press|select|tap|hit)\w*\s+(?:on\s+)?(?:the\s+)?["'«“]?(?:continue|next|proceed|button|below|here)["'»”]?(?:\s+button)?(?:\s+below)?\s+to\s+(?:submit|send|finish|complete (?:your|the) application|apply(?!\s+(?:filter|change|the filter|these)))/i;
+  const SENDS_AR = /(بالضغط|بالنقر|اضغط|انقر|(عند|بمجرد|بعد) (الضغط|النقر|المتابعة|المتابعه)|بالمتابعة)[^.\n]{0,50}(إرسال|ارسال|يرسل|ترسل|يُرسل|ينرسل|تقديم|تقدّم|تقدم) ?(ال)?(طلب|بيانات|سير|معلومات)|(إرسال|ارسال|يُ?رسل|ينرسل|تقديم) (ال)?(طلب|بيانات|سير|معلومات)[^.\n]{0,40}(عند|بمجرد|بعد) (الضغط|النقر|المتابعة|المتابعه)/;
+  const LATER = /\b(can|could|may|might|before|later|then|review|next step|able|ready)\b/i;
+  /* a sentence about pressing may be drawn on several lines («By clicking Continue / you submit your application»): those lines are one sentence. Any other line break ends one */
+  const PRESSING = /\b(by|when you|once you|after you|if you|upon) (click|press|select|tap|hit|choos|continu|proceed)|^(clicking|pressing|tapping|click|press|tap)\b|\bapplication\b.{0,30}\b(submitted|sent)$|بالضغط|بالنقر|بالمتابعة|(عند|بمجرد|بعد) (الضغط|النقر|المتابعة|المتابعه)|^(اضغط|انقر)|(إرسال|ارسال|يُ?رسل|ينرسل|تقديم) (ال)?(طلب|بيانات|سير|معلومات)\S*$/i;
+  const sentences = (t) => {
+    const out = []; let open = 0;
+    for (const l of String(t || "").split("\n").map((x) => x.replace(/\s+/g, " ").trim()).filter(Boolean)) {
+      const prev = out[out.length - 1];
+      if (open && (/^[a-z\u0600-\u06ff,،]/.test(l) || prev.split(" ").length <= 4)) { out[out.length - 1] = prev + " " + l; open--; } else { out.push(l); open = 0; }
+      const now = out[out.length - 1]; if (/[.!؟?:]$/.test(now)) open = 0; else if (!open && PRESSING.test(now) && now === l) open = 3;
+    }
+    return out.join("\n");
+  };
+  const clickSends = (t) => { const s = sentences(t); return SENDS_B.test(s) || SENDS_D.test(s) || SENDS_AR.test(s) || [...s.matchAll(SENDS_A), ...s.matchAll(SENDS_C)].some((m) => !LATER.test(m[1])); };
+  /* the page says an application arrived (the same words lib/apply.js looks for) */
+  HA.SENT_TEXT = /(application (?:was )?(?:sent|submitted)|your application (?:was|has been) (?:sent|submitted)|successfully (?:applied|submitted)|(?<!\b(?:once|after|when|if|until|as soon as)\b[^.\n]{0,30})(?:have |has been |was )received your (?:job )?application|your (?:job )?application (?:was|has been) (?:successfully )?(?:received|submitted)|thank you for applying|you(?:'|’)?ve applied|تم استلام (?:طلبك|الطلب)|تم (?:التقديم|تقديم|(?:إرسال|ارسال)(?! (?:ال)?(?:رمز|كود|رابط|رسالة|بريد|إيميل)))|تقدمت بنجاح|شكرا لتقديمك|شكراً لتقديمك|تم تقديم طلبك)/i;
+  HA.agreement = { risk, sends, clickSends };
   HA.currentPostingClosed = () => {
     const scope = document.querySelector('.jobs-unified-top-card,.job-details-jobs-unified-top-card__container--two-pane') || document.querySelector('main') || document.body;
     const top = (scope?.innerText || '').split(/\n(?:Similar jobs|More jobs|Recommended jobs|وظائف مشابهة|وظائف مقترحة)\s*\n/i)[0];

@@ -277,6 +277,9 @@
       const keys = Object.keys(freq).sort((a, b) => freq[b] - freq[a]).slice(0, 25);
       if (keys.length >= 5) skills = keys.filter((k) => cv.tokenSet.has(k)).length / keys.length;
     }
+    /* must-have requirements apart from preferred ones, projects and operating experience beside the degree (lib/facts.js) */
+    const ft = cv?.facts && HA.facts ? HA.facts.fit(job.description || job.snippet, cv.facts) : null, fs = HA.facts?.skillScore(ft);
+    if (fs != null) skills = fs;
     // Only ranking features cross the bridge, not CV or job text.
     const loc = HA.norm(`${job.location || ""} ${job.title || ""}`);
     const remote = (goals.workModes || []).includes("remote") && /remote|عن بعد|work from home/.test(loc + " " + HA.norm(text));
@@ -286,9 +289,11 @@
       goalOk: gc.ok, all: !!gc.all, hasTitles: !!goals.titles?.length, locOk: lc.ok, remote, excluded: !!excluded,
       overlap: String(overlap), skills: String(skills), // exact round-trip through serde_json
     };
-    const { score, trackId, parts, verdict } = HA.native?.sync?.("score", args) ?? rankJS(args, lv);
+    let { score, trackId, parts, verdict } = HA.native?.sync?.("score", args) ?? rankJS(args, lv);
+    if (ft?.unmet.length) { score = Math.min(score, 3); verdict = "weak"; }
     const { title, level } = parts;
     const why = [];
+    if (ft?.unmet.length) why.push(`شرط إلزامي ما ينطبق: ${ft.unmet[0].why}`); else if (ft?.unknown.length) why.push(`نحتاج تأكيدك: ${ft.unknown[0].q}`);
     if (best && title >= 0.5) why.push(`يطابق «${best.ar || best.en}»`);
     if (sk?.have?.length) why.push(`مهاراتك: ${sk.have.slice(0, 3).join("، ")}`);
     if (sk?.miss?.length) why.push(`ينقصك: ${sk.miss.slice(0, 2).join("، ")}`);

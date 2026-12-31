@@ -12,12 +12,12 @@
 (function (g) {
   const HA = g.HA, ext = HA.ext;
   const KEY = "runState";
-  const FX_FILES = ["lib/util.js", "lib/guard.js", "lib/autofill.js", "content/fx.js", "content/agent.js"];
+  const FX_FILES = ["lib/util.js", "lib/guard.js", "lib/facts.js", "lib/autofill.js", "content/fx.js", "content/agent.js"];
   const PNAME = HA.PNAME || {};
   const LOGIN_URL = { linkedin: "https://www.linkedin.com/login", bayt: "https://www.bayt.com/en/login/", jadarat: "https://jadarat.sa/UserTypeSelection#ha-seeker", naukrigulf: "https://www.naukrigulf.com/jobseeker/login", indeed: "https://secure.indeed.com/auth" };
   const HOST_RE = { linkedin: /(^|\.)linkedin\.com$/, bayt: /(^|\.)bayt\.com$/, jadarat: /(^|\.)jadarat\.sa$/, gulftalent: /(^|\.)gulftalent\.com$/, naukrigulf: /(^|\.)naukrigulf\.com$/, indeed: /(^|\.)indeed\.com$/ };
   /* the script stopped for one of these: the agent goes on from the same page */
-  const TO_AGENT = new Set(["questions", "site_error", "no_apply_button", "no_apply_response", "no_button", "no_form", "no_modal", "validation", "selfheal", "too_many_steps", "requirements", "external", "external_li"]);
+  const TO_AGENT = new Set(["questions", "site_error", "no_apply_button", "no_apply_response", "no_button", "no_form", "no_modal", "validation", "selfheal", "too_many_steps", "external", "external_li"]);
   const DONE_STATES = ["applied", "interview", "offer", "replied"];
   const get = () => HA.store.get(KEY, null);
   const patch = (p) => HA.store.patch(KEY, (s) => ({ ...(s || {}), ...p }), {});
@@ -62,7 +62,7 @@
   async function fold(on) { const s = await get(); if (s?.groupId == null || !ext.tabGroups) return; try { await ext.tabGroups.update(s.groupId, { collapsed: !!on }); } catch { /* the group is gone, or its tab is in front */ } }
 
   const alive = async (id) => { const s = await get(); return !!s?.running && s.id === id; };
-  const setResult = (id, r) => HA.store.patch(KEY, (s) => ({ ...s, results: { ...(s.results || {}), [id]: r } }), {});
+  const setResult = (id, r, runId) => HA.store.patch(KEY, (s) => (runId && s.id !== runId ? s : { ...s, results: { ...(s.results || {}), [id]: r } }), {});          // a job that ends late never writes into a newer run
 
   /* ---------- the work tab ---------- */
   const loadDone = (tabId, ms = 35000) => new Promise((res) => {
@@ -252,25 +252,46 @@
   });
 
   /* ---------- 2) the site's script ---------- */
-  async function script(job, tab, s, slot = 0) {
+  const REVIEW_MS = 15 * 60e3;          // the same limit as reviewGate in lib/apply.js
+  /* a press was made and its result is not known → «unconfirmed», never tried again by itself */
+  const UNSURE = new Set(["timeout", "no_apply_response", "no_form", "no_button", "no_apply_button", "unconfirmed", "stopped", "skipped", "failed"]);
+  const ON_PAGE = new Set(["no_apply_response", "no_form", "no_button", "no_apply_button"]);
+  /* since = when the agent took over (0 for the script) */
+  async function settled(job, s, res, since = 0) {
+    if (s.sim || ["submitted", "already"].includes(res.status)) return res;
+    const mk = (await HA.store.get("sentMarks", {}))[job.id]; if (!mk || mk.run !== s.id) return res;
+    if (since ? mk.at < since : res.after) return res;          // the site went on to another step after that button. The mark stays, and every further send is his to approve (review in one())
+    if (mk.kind !== "final" && !since && res.status !== "failed" && !res.thanked) {          // thanked = the page already had words of a sent application (a survey can follow them)
+      if (!UNSURE.has(res.reason || res.status)) { await HA.core.clearSent(job.id, true); return res; }          // the site answered with something else (a sign-in, a form): that first «Apply» sent nothing
+      if (!s.auto && ON_PAGE.has(res.reason)) return res;          // the agent looks at the page; it sends nothing without him
+    }
+    return { ...res, status: "needs_user", reason: "unconfirmed", trace: [...(res.trace || []), "انضغط زر ممكن يرسل وما شفنا تأكيد — تأكد من الموقع قبل أي محاولة ثانية"] };
+  }
+  const script = async (job, tab, s, slot, review) => settled(job, s, await script0(job, tab, s, slot, review));
+  const agent = async (job, tab, s, hint, slot, review) => { const at = Date.now(); return settled(job, s, await agent0(job, tab, s, hint, slot, review), at); };
+  async function script0(job, tab, s, slot = 0, review = false) {
     const taskId = HA.uid(); popped.delete(tab.id);
-    await HA.store.patch("applyTasks", (m) => { m[taskId] = { taskId, id: job.id, tabId: tab.id, job: { id: job.id, url: job.url, title: job.title, company: job.company, source: job.source }, dryRun: !!s.sim, hops: 0, startedAt: Date.now() }; return m; }, {});
+    await HA.store.patch("applyTasks", (m) => { m[taskId] = { taskId, id: job.id, tabId: tab.id, job: { id: job.id, url: job.url, title: job.title, company: job.company, source: job.source }, dryRun: !!s.sim, runId: s.id, tailor: !!s.tailor, review, hops: 0, startedAt: Date.now() }; return m; }, {});
     /* the coloured frame shows the person the program is working here — for the site scripts (LinkedIn Easy Apply, Bayt, Jadarat) too, not only the AI agent */
     const frame = async (on) => { if (((await HA.store.get("settings", {})).agent?.fx || {}).frame === false) return; if (on && !(await inject(tab.id))) return; try { await ext.tabs.sendMessage(tab.id, { type: "fx:frame", on }); } catch { /* the page is reloading */ } };
     await frame(true);
     try { await ext.tabs.sendMessage(tab.id, { type: "apply:kick" }); } catch { /* the page polls by itself when it loads */ }
-    let result = null;
-    for (const t0 = Date.now(); Date.now() - t0 < 240e3;) {
+    let result = null, limit = 240e3, looking = false, said = "";          // while the review panel waits for the person, the 4 minutes do not count
+    for (const t0 = Date.now(); Date.now() - t0 < limit;) {
       await HA.sleep(1000);
       const task = (await HA.store.get("applyTasks", {}))[taskId];
+      if (!task && !(await alive(s.id))) { result = { status: "stopped", trace: [] }; break; }
       if (!task) break;
       if (task.result) { result = task.result; break; }
       if (popped.has(tab.id)) { result = { status: "needs_user", reason: "external", url: popped.get(tab.id), trace: ["الوظيفة فتحت موقع الشركة في تبويب جديد — نكمّل فيه هنا"] }; popped.delete(tab.id); break; }
       if (!(await alive(s.id))) { result = { status: "stopped", trace: [] }; break; }
       if (cancel.has(slot)) { result = { status: "skipped", trace: ["تخطّيتها من شاشة المتابعة"] }; break; }
-      if (task.step) await setSlot(slot, { msg: clip(task.step, 80) });
+      if (task.step && task.step !== said) { said = task.step; if (said.startsWith("⏳")) limit = Math.max(limit, Date.now() - t0 + 180e3); const w = task.step.startsWith("🧐"); if (w && !looking) limit = Date.now() - t0 + REVIEW_MS + 60e3; else if (!w && looking) limit = Date.now() - t0 + 240e3; await setSlot(slot, { msg: clip(task.step, 80), ...(w !== looking ? { wait: w } : {}) }); looking = w; }
     }
     await HA.store.patch("applyTasks", (m) => { delete m[taskId]; return m; }, {});
+    if (!result || ["stopped", "skipped"].includes(result.status)) {          // the page may still be working or showing the review panel: end it there too
+      try { await ext.tabs.sendMessage(tab.id, { type: "apply:stop" }); } catch { /* the page is gone */ }
+    }
     await frame(false);
     await keepDetail(job, tab.id);
     return result || { status: "needs_user", reason: "timeout", trace: ["ما رد السكربت خلال 4 دقائق"] };
@@ -290,15 +311,15 @@
 
   /* ---------- 3) the smart agent, in the same tab ---------- */
   const histLine = (h) => (h.t === "ask_user" ? `سؤال: ${clip(h.q, 60)} ← ${clip(h.a, 40)}` : `${h.t}${h.label ? " «" + clip(h.label, 40) + "»" : ""}${h.res ? " — " + clip(h.res, 70) : ""}`);
-  async function agent(job, tab, s, hint, slot = 0) {
+  async function agent0(job, tab, s, hint, slot = 0, review = false) {
     if (!HA.ai.agentReady(await HA.ai.cfg())) return { status: "needs_user", reason: "no_ai", trace: ["المزوّد المختار مو مفعّل. اختر المساعد المدمج من الإعدادات أو فعّل المزوّد."] };
     const t = await ext.tabs.get(tab.id).catch(() => null); if (!t) return { status: "stopped", trace: [] };
     const pl = platformOf(t.url);
     let runId;
-    try { runId = (await HA.agent.start({ url: t.url, tabId: tab.id, jobId: job.id, hint, engine: { dry: !!s.sim, account: pl ? "has" : null } }))?.runId; }
+    try { runId = (await HA.agent.start({ url: t.url, tabId: tab.id, jobId: job.id, hint, engine: { dry: !!s.sim, auto: !!s.auto && !review, tailor: !!s.tailor, account: pl ? "has" : null } }))?.runId; }
     catch (e) { return { status: "failed", reason: clip(e.message || e, 140), trace: [] }; }
     const watch = {};
-    let run = null, since = 0, said = "";
+    let run = null, since = 0, said = "", open = null;
     for (;;) {
       await HA.sleep(1500);
       run = await HA.agent.getRun(runId);
@@ -313,19 +334,23 @@
       }
       const now = run.waiting ? "⏸ يحتاجك: " + clip(run.lastPanel?.status || "خطوة منك", 70) : clip(run.lastPanel?.status || run.history?.at(-1)?.label || "", 80);
       if (now && now !== said) { said = now; await setSlot(slot, { msg: now, wait: !!run.waiting }); }
-      if (run.waiting) { since ||= Date.now(); if (Date.now() - since > (s.sim ? 5 : 15) * 60e3) { await HA.agent.park("انتظرناك وقت طويل", runId); } }
-      else since = 0;
+      if (run.waiting) { open = run.waiting; since ||= Date.now(); if (Date.now() - since > (s.sim ? 5 : 15) * 60e3) { await HA.agent.park("انتظرناك وقت طويل", runId); } }
+      else { since = 0; open = null; }
     }
     run = (await HA.agent.getRun(runId)) || run;
-    const st = run?.result?.status, why = clip(run?.result?.summary || st || "", 200), trace = (run?.history || []).slice(-25).map(histLine);
-    if (st === "submitted") return { status: "submitted", via: "agent", trace };
+    const st = run?.result?.status, why = clip(run?.result?.summary || st || "", 200), trace = (run?.history || []).slice(-25).map(histLine), answers = run?.answers || [];
+    if (st === "submitted") return { status: "submitted", via: "agent", trace, answers };
     if (st === "closed") return { status: "closed", via: "agent", trace };
     if (st === "already") return { status: "already", via: "agent", trace };
-    if (st === "ready_to_submit") return s.sim ? { status: "dry_run", via: "agent", trace, simUsed: run.simUsed || [], simOwn: run.simOwn || [] } : { status: "needs_user", reason: "final", via: "agent", trace: [...trace, why] };
+    if (st === "ready_to_submit") return s.sim ? { status: "dry_run", via: "agent", trace, answers, simUsed: run.simUsed || [], simOwn: run.simOwn || [] } : { status: "needs_user", reason: "final", via: "agent", answers, trace: [...trace, why] };
+    if (open?.kind === "confirm_submit") return { status: "needs_user", reason: "final", via: "agent", answers, trace };          // filled and ready, nobody pressed send
+    if (open?.kind === "ask" && open.question) return { status: "needs_user", reason: "questions", via: "agent", trace, questions: [{ q: clip(open.question, 200), options: open.options || [], why: "ما لقينا جواب مؤكد في بياناتك" }] };
     if (st === "stopped") return { status: "stopped", via: "agent", trace };
     return { status: run?.waiting || st === "stuck" ? "needs_user" : "failed", reason: why || "agent", via: "agent", trace };
   }
 
+  const fitStop = (ft, askToo) => ft.unmet.length ? { status: "needs_user", reason: "requirements", why: ft.unmet.map((u) => u.why).join("، "), questions: [] }
+    : askToo && ft.unknown.length ? { status: "needs_user", reason: "fit_unknown", why: ft.unknown.map((u) => u.q).join(" • "), questions: ft.unknown } : null;
   /* ---------- one job ---------- */
   async function one(job, s, slot = 0) {
     /* a Jadarat ad reached through its list (no saved address yet) opens in FRONT even side by side: the list draws nothing in a background tab
@@ -338,11 +363,16 @@
     await go(tab.id, openUrl(job), show); if (show) await front(tab.id);
     await bar(tab.id, { status: `نفتح الوظيفة: ${clip(job.title, 60)}`, body: [job.company, PNAME[job.source] || job.source].filter(Boolean).join(" — ") });
     add(`فتحنا الوظيفة (${PNAME[job.source] || job.source})`);
-    job = await readJob(job, tab.id);
+    job = await readJob(job, tab.id); let review = false;          // review = this one waits for the person even with automatic sending on
     /* the job's place read from its OWN page: a job saved with no location (a LinkedIn card read wrong) that the page shows in Dubai is not applied to.
        Only the short «·» meta lines near the top («Dubai, Dubai, United Arab Emirates · 3 days ago»), not the body text. */
     { const head = String(job.description || "").slice(0, 900).split(/\n/).map((x) => x.trim()).filter((x) => x && x.length < 140 && /·|•/.test(x)).map((x) => x.split(/[·•]/)[0].trim());
       if (!String(job.location || "").trim() && head.length && HA.places?.abroad?.(head[0])) { await HA.store.patch("jobs", (all) => { if (all[job.id]) all[job.id].location = head[0]; return all; }, {}); log("info", `skipped: the job page puts it outside Saudi Arabia (${clip(head[0], 60)})`, job); return { status: "skipped", reason: "abroad", trace: [`الوظيفة خارج السعودية (${clip(head[0], 50)})`] }; } }
+    /* must-have requirements against what the person confirmed, his CV and projects (lib/facts.js). Not met → no application; not known → he is asked first.
+       A simulation sends nothing: it only says what would have happened and goes on. */
+    { const [cv0, pf, an, st0] = [await HA.store.get("cv", null), await HA.store.get("profile", null), await HA.getAnswers(), await HA.store.get("settings", {})], ft = HA.facts.fit(job.description || job.snippet, { cvText: cv0?.text, profile: pf || {}, answers: an }), stop = fitStop(ft, st0.apply?.reqCheck !== false);
+      if (stop) { log("info", `requirements: ${stop.why}`, job); if (!s.sim) return { ...stop, ms: Date.now() - t0, steps: [...steps, stop.why] }; add("محاكاة فقط — في التقديم الحقيقي كنا نوقف هنا: " + stop.why); }
+      if (ft.skipped && s.auto) { review = true; add("ما قدرنا نقرأ شروط الوظيفة كاملة — بنراجعها معك قبل الإرسال"); } }
     if (s.tailor) {
       await bar(tab.id, { status: "نجهّز نسخة من سيرتك لهذي الوظيفة…", body: "من محتوى سيرتك فقط — ما نضيف شي ما عندك." });
       const tl = await HA.cvtailor.forJob(job).catch(() => null);
@@ -350,25 +380,25 @@
       await go(tab.id, openUrl(job), show);                         // the script starts from a freshly loaded job page
     }
     /* a company's own careers page has no site script: the agent applies there from the first step (after the trust check in background/agent.js) */
-    let res = HOST_RE[job.source] ? await script(job, tab, s, slot) : { status: "needs_user", reason: "external", trace: [] }; add(res.trace);
+    let res = HOST_RE[job.source] ? await script(job, tab, s, slot, review) : { status: "needs_user", reason: "external", trace: [] }; review ||= !!res.pressed; add(res.trace);          // a button that may send was already pressed: whatever goes on from here waits for him, also with automatic sending
     log("info", `script: ${res.status}${res.reason ? " — " + res.reason : ""}`, job);
     if (viaList) await nextOrMonitor();
     if (res.status === "needs_user" && res.reason === "login") {
       await setSlot(slot, { msg: `⏸ يحتاجك: سجّل دخولك في ${PNAME[job.source] || job.source}`, wait: true });
-      if (await signIn(job.source, tab, job, s)) { add("سجّلت دخولك — نعيد المحاولة"); await setSlot(slot, { wait: false }); await go(tab.id, openUrl(job), show); res = await script(job, tab, s, slot); add(res.trace); }
+      if (await signIn(job.source, tab, job, s)) { add("سجّلت دخولك — نعيد المحاولة"); await setSlot(slot, { wait: false }); await go(tab.id, openUrl(job), show); res = await script(job, tab, s, slot, review); review ||= !!res.pressed; add(res.trace); }
     }
     /* a site's script that got no answer in a background tab (side by side) gets ONE more try with its tab in front — some pages only act when shown */
-    if (res.status === "needs_user" && ["timeout", "hidden"].includes(res.reason) && !show && !(await get())?.stopped) {          // hidden: Jadarat's list draws nothing in a background tab
+    if (res.status === "needs_user" && ["timeout", "hidden"].includes(res.reason) && !show && (await alive(s.id))) {          // hidden: Jadarat's list draws nothing in a background tab
       add("ما ردّت الصفحة وهي في الخلفية — نعيدها والتبويب قدامك");
       log("warn", `background tab gave no answer → one retry in front (${PNAME[job.source] || job.source})`, job);
-      await front(tab.id); await go(tab.id, openUrl(job)); res = await script(job, tab, s, slot); add(res.trace);
+      await front(tab.id); await go(tab.id, openUrl(job)); res = await script(job, tab, s, slot, review); review ||= !!res.pressed; add(res.trace);
       await nextOrMonitor();
     }
     if (res.status === "needs_user" && res.reason === "captcha") {
       await setSlot(slot, { msg: "⏸ يحتاجك: تحقق «أنا لست روبوت» — افتح التبويب", wait: true });
       const a = await askPerson(tab.id, { status: "فيه تحقق «أنا لست روبوت»", body: "حلّه أنت في الصفحة ثم اضغط «كمّلت».", buttons: [{ id: "done", label: "كمّلت", primary: true }, { id: "skip", label: "تخطّ" }] }, { ms: (s.sim ? 4 : 10) * 60e3, runId: s.id });
       await setSlot(slot, { wait: false });
-      if (a === "done") { add("حليت التحقق — نكمل"); res = await script(job, tab, s, slot); add(res.trace); }
+      if (a === "done") { add("حليت التحقق — نكمل"); res = await script(job, tab, s, slot, review); review ||= !!res.pressed; add(res.trace); }
     }
     const liPath = job.source === 'linkedin' ? (['external','external_li'].includes(res.reason) ? 'external' : res.liPath) : null;
     if (res.reason === "unconfirmed" || res.reason === "external_li") {
@@ -383,7 +413,7 @@
       await bar(tab.id, { status: "الوكيل الذكي يكمّل من هنا…", body: "يشوف الصفحة ويقرر خطوة بخطوة." });
       add("الوكيل الذكي يكمّل من نفس الصفحة");
       const hint = res.reason === "selfheal" || res.reason === "validation" ? clip((res.trace || []).slice(-4).join(" | "), 600) : "";
-      const ag = await agent(job, tab, s, hint, slot); add(ag.trace); res = { ...ag, trace: steps };
+      const ag = await agent(job, tab, s, hint, slot, review); add(ag.trace); res = { ...ag, trace: steps };
       await keepDetail(job, tab.id);                                // the agent may have reached the Jadarat ad itself
     }
     if (liPath) {          // what the page really showed is kept on the job
@@ -391,7 +421,7 @@
       await HA.store.patch("jobs", (all) => { if (all[job.id]) { all[job.id].liPath = liPath; all[job.id].easyApply = liPath === "easy"; } return all; }, {});
     }
     res.ms = Date.now() - t0; res.steps = steps.slice(-40);
-    if (cancel.has(slot)) { cancel.delete(slot); res.status = "skipped"; }
+    if (cancel.has(slot)) { cancel.delete(slot); if (res.reason !== "unconfirmed" && !["submitted", "already"].includes(res.status)) res.status = "skipped"; }
     if (s.sim && ["dry_run", "needs_user", "failed"].includes(res.status)) await shot(job.id, tab.id);
     return res;
   }
@@ -401,14 +431,14 @@
   }
   const verdict = (r, sim) => {
     if (r.status === "submitted" || r.status === "already") return { k: "sent", t: r.status === "already" ? "مقدّم عليها من قبل" : "✔ تم التقديم" };
-    if (r.status === "dry_run") return { k: "ok", t: "✔ وصل لآخر خطوة (ما ضغطنا إرسال)" + (r.simUsed?.length ? ` — ${r.simUsed.length} سؤال تعبّى بقيمة تجريبية` : "") + (r.simOwn?.length ? ` — يبقى عليك: ${r.simOwn.join("، ")}` : "") };
+    if (r.status === "dry_run") return { k: "ok", t: (r.entry ? "✔ وقفنا عند زر التقديم (ممكن يرسل بضغطة وحدة، فما ضغطناه)" : "✔ وصل لآخر خطوة (ما ضغطنا إرسال)") + (r.simUsed?.length ? ` — ${r.simUsed.length} سؤال تعبّى بقيمة تجريبية` : "") + (r.simOwn?.length ? ` — يبقى عليك: ${r.simOwn.join("، ")}` : "") };
     if (r.status === "closed" || (r.status !== "needs_user" && /\b404\b|no longer (accepting|available)|not (currently )?accepting applications|job (is )?(closed|expired|removed)|غير متاحة للتقديم|غير موجود|لم تعد متاح|انتهى التقديم|محذوف/i.test(r.reason || ""))) return { k: "skip", t: "الوظيفة مقفلة أو انحذفت" };      // a removed job is not a failure of the tool
     if (r.status === "stopped") return { k: "skip", t: "أوقفت التشغيل" };
     if (r.status === "skipped") return { k: "skip", t: r.reason === "abroad" ? "الوظيفة خارج السعودية" : "تخطّيتها" };
     if (r.status === "needs_user") return { k: "wait", t: "⏸ يحتاجك: " + (WHY[r.reason] || r.reason || "خطوة منك") };
     return { k: "fail", t: "✗ فشل: " + (r.reason || "سبب غير معروف") };
   };
-  const WHY = { login: "تسجيل دخول", captcha: "تحقق «أنا لست روبوت»", questions: "أسئلة ما لقينا جوابها", final: "زر الإرسال ينتظرك", unconfirmed: "ما تأكدنا إن الطلب وصل", no_ai: "مفتاح الذكاء الاصطناعي", timeout: "ما رد الموقع", hidden: "الصفحة ما انرسمت بالخلفية", site_error: "صفحة خطأ من الموقع", daily_limit: "حد الموقع اليومي", scam: "موقع مشبوه" };
+  const WHY = { login: "تسجيل دخول", captcha: "تحقق «أنا لست روبوت»", questions: "أسئلة ما لقينا جوابها", final: "زر الإرسال ينتظرك", review_edit: "وقفته عشان تعدّل", cancelled: "ألغيت الإرسال", requirements: "شرط إلزامي ما ينطبق عليك", fit_unknown: "شروط نحتاج تأكيدك عليها", unconfirmed: "ما تأكدنا إن الطلب وصل", no_ai: "مفتاح الذكاء الاصطناعي", timeout: "ما رد الموقع", hidden: "الصفحة ما انرسمت بالخلفية", site_error: "صفحة خطأ من الموقع", daily_limit: "حد الموقع اليومي", scam: "موقع مشبوه" };
 
   /* applied before: the saved company + role list, and (for applications made before that list existed) «طلباتي» itself */
   async function roleSeen(rk, roles, apps, jobs, selfId, days) {
@@ -433,13 +463,15 @@
     return liPage(id, false);
   }
   /* ---------- the run ---------- */
-  async function start({ ids = [], sim = false, perSite = 3, slots, fromTab } = {}) {
+  let starting = false;          // two quick presses on «ابدأ» never make two runs
+  async function start(o) { if (starting) throw new Error("فيه تشغيل يبدأ الحين — انتظر لحظة."); starting = true; try { return await start0(o); } finally { starting = false; } }
+  async function start0({ ids = [], sim = false, perSite = 3, slots, fromTab } = {}) {
     if ((await get())?.running && running) throw new Error("فيه تشغيل شغّال — أوقفه أو انتظره.");
     const [profile, cvFile, jobs, apps, settings] = [await HA.store.get("profile", null), await HA.store.get("cvFile", null), await HA.store.get("jobs", {}), await HA.store.get("apps", {}), await HA.store.get("settings", {})];
     if (!profile?.firstName || !cvFile) throw new Error("أكمل بياناتك وارفع سيرتك أولاً (ملفي).");
-    if (!sim && !settings.auto?.consent) throw new Error("وافق أولاً: «فاهم إن الأداة تعبّي الطلبات وتقدّم عني».");
-    const ap = await HA.applySettings();
-    let queue = [...new Set(ids)].filter((id) => jobs[id] && HOST_RE[jobs[id].source] && !DONE_STATES.includes(apps[id]?.status) && ap.enabled[jobs[id].source] !== false);
+    if (!sim && !settings.auto?.consent) throw new Error("علّم مربع الموافقة في نافذة التقديم أولاً.");
+    const ap = await HA.applySettings(), marks = await HA.store.get("sentMarks", {});
+    let queue = [...new Set(ids)].filter((id) => jobs[id] && HOST_RE[jobs[id].source] && !DONE_STATES.includes(apps[id]?.status) && (ids.length === 1 || !(HA.guard.noBulk(apps[id]) || marks[id])) && ap.enabled[jobs[id].source] !== false);
     if (sim && !ids.length) {                                        // no choice: a few saved jobs from every switched-on site — no filter on field or place
       /* random picks (the person's choice 2026-12-19): each simulation tries different saved jobs instead of the same newest ones every time */
       const pool = Object.values(jobs); for (let k = pool.length - 1; k > 0; k--) { const r = Math.floor(Math.random() * (k + 1)); [pool[k], pool[r]] = [pool[r], pool[k]]; }
@@ -462,7 +494,7 @@
     for (let k = 0; k < Math.max(4, n, (await get())?.slots?.length || 0); k++) await HA.store.remove("paneShot:" + k);          // pictures of an earlier run never show in this one's panes          // windows left from an earlier «نوافذ» run
     /* side by side runs in background tabs (folded group) unless the person chose «أبي أشوف المواقع وهي تشتغل» (own windows) */
     const live = settings.apply?.live === true && !!(await ext.permissions.contains({ permissions: ["debugger"] }).catch(() => false));
-    await HA.store.set(KEY, { id, running: true, sim: !!sim, tailor, delaySeconds: settings.apply?.delaySeconds, windows: settings.apply?.windows === true, live, queue, results: {}, cur: null, tabId: null, startedAt: Date.now(), msg: "نبدأ…",
+    await HA.store.set(KEY, { id, running: true, sim: !!sim, auto: !sim && settings.apply?.autoSubmit === true, tailor, delaySeconds: settings.apply?.delaySeconds, windows: settings.apply?.windows === true, live, queue, results: {}, cur: null, tabId: null, startedAt: Date.now(), msg: "نبدأ…",
       slots: n > 1 ? Array.from({ length: n }, (_, i) => ({ i, site: null, tabId: null, jobId: null, title: "", msg: "ينتظر دوره…", feed: [], wait: false, done: 0, at: Date.now() })) : null, sitesLeft: sites });
     log("info", `${sim ? "simulation" : "apply run"} started: ${queue.length} jobs${sim ? " (stops before every final submit)" : ""}`, null, { sees: { queue: queue.map((x) => `${jobs[x].title} — ${jobs[x].source}`).slice(0, 40) } });
     cancel.clear(); claimed.clear();
@@ -509,9 +541,11 @@
     try { res = await one(job, await get(), i); } catch (e) { res = { status: "failed", reason: clip(e.message || e, 160), steps: [] }; }
     if (rk && res.reason !== "unconfirmed" && !["submitted", "already", "dry_run"].includes(res.status)) claimed.delete(rk);
     const v = verdict(res, s.sim);
-    await setResult(id, { status: res.status, ...(res.liPath ? {liPath: res.liPath} : {}), k: v.k, text: v.t, reason: res.reason || "", via: res.via || "script", steps: res.steps || [], ms: res.ms || 0, site: job.source, title: job.title, company: job.company, url: job.url, at: Date.now() });
-    await setSlot(i, { msg: v.t, wait: false, done: ((await get()).slots?.[i]?.done || 0) + 1 });
+    await setResult(id, { status: res.status, ...(res.liPath ? {liPath: res.liPath} : {}), k: v.k, text: v.t, reason: res.reason || "", via: res.via || "script", answers: (res.answers || []).slice(0, 40), steps: res.steps || [], ms: res.ms || 0, site: job.source, title: job.title, company: job.company, url: job.url, at: Date.now() }, s.id);
+    if ((await get())?.id === s.id) await setSlot(i, { msg: v.t, wait: false, done: ((await get()).slots?.[i]?.done || 0) + 1 });
     log(v.k === "fail" ? "error" : v.k === "wait" ? "warn" : "info", `result: ${res.status}${res.reason ? " — " + res.reason : ""} (${Math.round((res.ms || 0) / 1000)} s)`, job);
+    /* a filled form left for the person keeps its tab: the next job opens a new one */
+    if (!s.sim && ["final", "review_edit", "manual"].includes(res.reason)) { const x = await get(); if (x?.slots?.[i]) await setSlot(i, { tabId: null }); else await patch({ tabId: null }); }
     if (!s.sim && !["stopped", "skipped"].includes(res.status)) await HA.core.recordApply(job, { ...res, trace: res.steps }, false);
   }
   async function loop(runId) {
@@ -560,7 +594,10 @@
     await patch({ running: false, cur: null, msg: "أوقفته أنت", endedAt: Date.now() });
     await liveOff();
     for (const q of [...waiters.keys()]) answer({ qid: q, answer: "stopped" });
-    await HA.store.remove("applyTasks");
+    /* the pages themselves stop too: their review panel closes and nothing more is pressed. A press already made keeps its mark until its job records it */
+    const tabs = Object.values(await HA.store.get("applyTasks", {})).map((t) => t.tabId);
+    for (const t of tabs) ext.tabs.sendMessage(t, { type: "apply:stop" }).catch(() => {});
+    if (!running) await HA.store.patch("applyTasks", () => ({}), {});
     for (const ag of (await HA.agent.active?.()) || []) await HA.agent.stop("أوقفت التشغيل", ag.id);
     log("info", "run stopped by the person", null);
     return {};
@@ -569,6 +606,10 @@
   async function reset(why) {
     const s = await get(); if (!s?.running || running) return false;
     await patch({ running: false, cur: null, msg: why || "توقف التشغيل", endedAt: Date.now() });
+    await HA.store.patch("applyTasks", () => ({}), {});
+    /* pressed just before the browser closed: kept as «unconfirmed» */
+    if (!s.sim) { const jobs = await HA.store.get("jobs", {}), apps = await HA.store.get("apps", {}); for (const [id, mk] of Object.entries(await HA.store.get("sentMarks", {}))) if (mk.run === s.id && jobs[id] && !DONE_STATES.includes(apps[id]?.status)) await HA.core?.recordApply(jobs[id], { status: "needs_user", reason: "unconfirmed", trace: ["انضغط زر ممكن يرسل ثم توقف المتصفح — تأكد من الموقع"] }, false).catch(() => {}); }
+    for (const ag of (await HA.agent?.active?.()) || []) if (ag.engine) await HA.agent.stop(why || "توقف التشغيل", ag.id).catch(() => {});          // the run's agents end with it
     return true;
   }
 
@@ -606,7 +647,8 @@
     await HA.store.set("paneShot:" + i, { at: Date.now(), url, tabId: t.id, site: s.slots[i].site, jobId: s.slots[i].jobId }); return url;
   }
 
-  HA.engine = {
+  const cancelled = (s, tabId) => cancel.has(s?.slots ? s.slots.findIndex((x) => x.tabId === tabId) : 0);          // «تخطّي» counts from the moment it is pressed
+  HA.engine = { cancelled,
     start, stop, answer, reset, get, liPage, LOGIN_URL, HOST_RE, tile, _live: { on: liveOn, off: liveOff, shot: paneShot }, _popped: popped,
     handlers: {
       "engine:start": async (m, sender) => start({ ...m, fromTab: sender?.tab?.id }),

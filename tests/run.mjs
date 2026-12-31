@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 const require = createRequire(import.meta.url);
 const src = new URL('../src/', import.meta.url);
 globalThis.chrome = { storage: { local: { get: async () => ({}), set: async () => {} } }, runtime: { getURL: (x) => x, getManifest: () => ({ version: '0' }) } };
-for (const f of ['lib/util.js', 'lib/devlog.js', 'lib/notify.js', 'lib/guard.js', 'lib/atshints.js', 'lib/ats.js', 'lib/places.js', 'lib/tracks.js', 'lib/plan.js']) require(fileURLToPath(new URL(f, src)));
+for (const f of ['lib/util.js', 'lib/devlog.js', 'lib/notify.js', 'lib/guard.js', 'lib/facts.js', 'lib/atshints.js', 'lib/ats.js', 'lib/places.js', 'lib/tracks.js', 'lib/plan.js']) require(fileURLToPath(new URL(f, src)));
 const HA = globalThis.HA;
 let n = 0; const t = (name, fn) => { try { fn(); n++; } catch (e) { console.error('FAIL', name); throw e; } };
 
@@ -185,7 +185,7 @@ t('worker and Firefox load the same', () => assert.deepEqual([...sw.matchAll(/"\
     assert.equal(HA.autofill.formatPhone('12345', { split: true }), '12345');
     assert.equal(HA.autofill.formatPhone('', { split: true }), '');
   });
-  t('answers: languages', () => { assert.equal(F('Do you speak English?'), 'Yes|نعم'); assert.equal(F('Do you speak French?'), 'No|لا'); assert.match(F('English proficiency level'), /^Fluent/); assert.equal(F('هل تجيد اللغة الإنجليزية؟'), 'Yes|نعم'); });
+  t('answers: languages', () => { assert.equal(F('Do you speak English?'), 'Yes|نعم'); assert.equal(F('Do you speak French?'), null, 'a language the CV does not name is unknown, not «No»'); assert.match(F('English proficiency level'), /^Fluent/); assert.equal(F('هل تجيد اللغة الإنجليزية؟'), 'Yes|نعم'); });
   t('answers: university, gpa, year', () => { assert.equal(F('University'), 'King Abdulaziz University'); assert.equal(F('GPA'), '4.3/5'); assert.equal(F('GPA', {}, { type: 'number' }), '4.3'); assert.equal(F('Graduation year'), '2020'); });
   t('answers: role only from the profile, never a desired «Job title»', () => { assert.equal(F('Current employer'), null); assert.equal(F('Current employer', { curEmployer: 'Almarai' }), 'Almarai'); assert.equal(F('Job title', { curTitle: 'Accountant' }), null); });
   t('a company-site password is kept only encrypted (lib/vault.js), never in the log, never for platforms / government / banks', async () => {
@@ -209,10 +209,10 @@ t('worker and Firefox load the same', () => assert.deepEqual([...sw.matchAll(/"\
   const applySrc = await readFile(new URL('lib/apply.js', src), 'utf8'), sitesSrc = await readFile(new URL('lib/sites.js', src), 'utf8');
   const FIN = new RegExp(applySrc.match(/const FINALISH = \/(.+)\/i;/)[1], "i");      // the engine's own rule
   t('final-looking Next is caught', () => { for (const l of ['Submit', 'Send application', 'Finish', 'Review and submit', 'إرسال الطلب', 'إنهاء', 'اعتماد']) assert.match(l, FIN, l); for (const l of ['Next', 'Continue', 'Review', 'التالي', 'متابعة', 'Save and continue']) assert.doesNotMatch(l, FIN, l); });
-  t('dry run pauses at a final-looking Next', () => assert.match(applySrc, /if \(\(o\.dryRun \|\| cfg\.userSubmits\) && FINALISH\.test\(LBL\(nxt\)\)\)[^\n]*return pauseAtFinal\(o, nxt, step, done, !o\.dryRun\)/));
+  t('dry run pauses at a final-looking Next', () => assert.match(applySrc, /if \(\(o\.dryRun \|\| cfg\.userSubmits\) && maySend\(nxt\)\)[^\n]*return pauseAtFinal\(o, nxt, step, done, !o\.dryRun\)/));
   t('buttons are ranked, not first-found', () => { assert.match(applySrc, /cand\.sort\(\(a, b\) => b\.s - a\.s\)/); assert.match(applySrc, /covered by «/); assert.doesNotMatch(applySrc, /const findBtn = \(root, re, opts = \{\}\) => deepAll\(BTN, root\)\.filter/); });
   t('sign-in / sign-up is never a form step', () => { assert.match(applySrc, /if \(NOT_A_STEP\.test\(lbl\) && !NOT_A_STEP\.test\(re\.source\)\)/); assert.match('Continue with Google', new RegExp(applySrc.match(/const NOT_A_STEP = \/(.+)\/i;/)[1], 'i')); });
-  t('every scripted press and miss is logged', () => { assert.match(applySrc, /const gclick = async \(e, purpose\) => \{ await HA\.userGate\.wait\(\); logPick\(e, purpose\); click\(e\); \};/); assert.ok((applySrc.match(/logMiss\(/g) || []).length >= 8); });
+  t('every scripted press and miss is logged', () => { assert.match(applySrc, /const gclick = async \(e, purpose, kind\) => \{ await HA\.userGate\.wait\(\); await permit\(kind\); logPick\(e, purpose\); click\(e\); \};/); assert.ok((applySrc.match(/logMiss\(/g) || []).length >= 8); });
   t('empty search pages give a reason', () => { assert.match(sitesSrc, /if \(!all\.size && !HA\.sites\.note\) HA\.sites\.note = emptyWhy\(\);/); assert.match(sitesSrc, /!NO_RESULTS\.test\(bodyTop\(\)\)/); });
 }
 // the self-debug engineer: tries safe fixes one by one and verifies each; never accepts, never closes the form's own box, keeps final-submit rules
@@ -222,7 +222,7 @@ t('worker and Firefox load the same', () => assert.deepEqual([...sw.matchAll(/"\
   t('engineer closes pop-ups only with close / reject words', () => { for (const l of ['Close', 'Reject all', 'Not now', 'إغلاق', 'لاحقاً']) assert.match(l, CLOSE, l); for (const l of ['Accept', 'Accept all', 'I agree', 'موافق', 'Submit']) assert.doesNotMatch(l, CLOSE, l); });
   t('engineer never closes the box the form lives in', () => assert.match(ap, /!\(keep && \(b\.contains\(keep\) \|\| keep\.contains\?\.\(b\)\)\)/));
   t('engineer is switched by Self-Debug and verifies each fix', () => { assert.match(ap, /if \(\(await HA\.devlog\?\.healOn\?\.\(\)\) === false\) return null;/); assert.match(ap, /v = await verify\(\)/); });
-  t('a retried Next keeps the final-submit rule', () => assert.match(ap, /const press = async \(\) => \{ if \(\(o\.dryRun \|\| cfg\.userSubmits\) && FINALISH\.test\(LBL\(nxt\)\)\) return false;/));
+  t('a retried Next keeps the final-submit rule', () => assert.match(ap, /const press = async \(\) => \{ if \(maySend\(nxt\)\) return false;/));
   t('a final-looking button the engineer found is treated as the submit', () => assert.match(ap, /const submit = findBtn\(root, cfg\.submit\) \|\| fin;/));
   t('what worked is remembered per site', () => { assert.match(ap, /remember\("next", nxt\)/); assert.match(ap, /worked on this site before/); });
 }
@@ -306,7 +306,7 @@ t('worker and Firefox load the same', () => assert.deepEqual([...sw.matchAll(/"\
   t('the engine kicks the job page after writing its task', async () => assert.match(await readFile(new URL('background/engine.js', src), 'utf8'), /await ext\.tabs\.sendMessage\(tab\.id, \{ type: "apply:kick" \}\)/));
   t('LinkedIn external Apply: the new tab is awaited and opened BEFORE the agent starts; on by default', async () => {
     const e = await readFile(new URL('background/engine.js', src), 'utf8'), m = await readFile(new URL('background/main.js', src), 'utf8');
-    const wait = e.indexOf('if (res.reason === "external" && !res.url) for (let w = 0; w < 20 && !popped.has(tab.id); w++)'), go = e.indexOf('await go(tab.id, res.url, show); }', wait), ag = e.indexOf('const ag = await agent(job, tab, s, hint, slot)', wait);
+    const wait = e.indexOf('if (res.reason === "external" && !res.url) for (let w = 0; w < 20 && !popped.has(tab.id); w++)'), go = e.indexOf('await go(tab.id, res.url, show); }', wait), ag = e.indexOf('const ag = await agent(job, tab, s, hint, slot, review)', wait);
     assert.ok(wait > 0 && go > wait && ag > go, 'wait → go → agent');
     assert.match(e, /opener = \(await ext\.tabs\.get\(t\.id\)\.catch\(\(\) => null\)\)\?\.openerTabId/);
     assert.match(e, /\/safety\\\/go\|\\\/redir\\\/\//);
@@ -318,7 +318,7 @@ t('worker and Firefox load the same', () => assert.deepEqual([...sw.matchAll(/"\
   const ap = await readFile(new URL('lib/apply.js', src), 'utf8'), mj = await readFile(new URL('background/main.js', src), 'utf8');
   t('new layout: dialog-content modal and helper-text errors', () => { assert.match(ap, /const MODAL = '\[data-testid="dialog-content"\]/); assert.match(ap, /text-input-helper-text"\] > p:not\(\[aria-live\]\), fieldset \+ p/); });
   t('a refused step: the AI reads the errors first', () => assert.match(ap, /AI read the site's errors, corrected the answers and pressed again/));
-  t('AI look answers are kept, personal ones are not', () => { assert.match(mj, /filter\(\(o\) => !PRIVATE_Q\.test\(o\.q\)\)/); });
+  t('AI look answers are checked for proof and never kept as facts', () => { assert.match(mj, /HA\.facts\.check\(x\.q, v,/); assert.doesNotMatch(mj, /autoCustom/); });
 }
 // ideas from the first versions (v0.4): same-meaning options, typeahead match, bot traps, dialog-first agent, answers kept
 {
@@ -484,7 +484,7 @@ t('worker and Firefox load the same', () => assert.deepEqual([...sw.matchAll(/"\
 // a test run never presses NaukriGulf's / GulfTalent's apply button: for a signed-in profile it may send the application in one click
 {
   const ap = await readFile(new URL('lib/apply.js', src), 'utf8');
-  t('dry run stops before one-click apply', () => assert.match(ap, /if \(o\.dryRun && \(site === "naukrigulf" \|\| site === "gulftalent"\)\) \{[^\n]*return pauseAtFinal\(o, btn, step, done\); \}\r?\n\s*step\(`ضغط/));
+  t('a job board first «Apply» goes through entryStop everywhere', () => { assert.equal((ap.match(/await entryStop\(/g) || []).length, 3); assert.equal((ap.match(/"apply \(approved\)", "entry"\)/g) || []).length, 3); });
 }
 // the agent treats NaukriGulf's / GulfTalent's «Apply» as the final submit (confirmation needed, paused on a test run)
 {
@@ -513,7 +513,7 @@ t('worker and Firefox load the same', () => assert.deepEqual([...sw.matchAll(/"\
     assert.ok(!man.permissions.includes('identity')); assert.ok(man.background.scripts.includes('lib/gmail.js'));
     assert.match(gm, /nafath\|نفاذ\|absher/); const ba2 = await readFile(new URL('background/agent.js', src), 'utf8'); assert.ok(ba2.includes('const since = want === "code" ? Math.max(run.otpAt - 45e3, (run.otpUsedAt || 0) + 1)') && ba2.includes('the site turned the code down'), 'only a code sent after the code screen');
   });
-  t('agent: one-click apply is final on the job boards', () => assert.ok(ca.includes('inForm || /(^|\\.)(naukrigulf\\.com|gulftalent\\.com|bayt\\.com|jadarat\\.sa)$/i.test(location.hostname)))) return "final";')));
+  t('agent: one-click apply is final on the job boards', () => assert.ok(ca.includes('inForm || /(^|\\.)(naukrigulf\\.com|gulftalent\\.com|bayt\\.com|jadarat\\.sa|indeed\\.com)$/i.test(location.hostname)))) return "final";')));
   t('agent: «Apply» is final only in a form with applicant fields (not a search box, not a default-submit <button>)', () => { assert.ok(ca.includes('inForm = !!form && applicantForm(form)')); assert.ok(!/el\.type === "submit" \|\| inForm/.test(ca)); assert.match(ca, /\["hidden", "submit", "button", "search", "image", "reset"\]/); });
 }
 // a hidden page (minimized OR covered by another window) gets no real click, and one unanswered click ends them for that page
@@ -1091,6 +1091,10 @@ t('a saved answer to a short question is not used inside a long one',()=>{
  const C=[{k:'Country',a:'Saudi Arabia'},{k:'Degree Degree',a:"Bachelor's Degree"},{k:'الراتب',a:'8000'}],M=(q)=>HA.matchAnswer(q,C)?.a||null;
  assert.equal(M('Do you or any Family Member within the 4th civil degree of consanguinity work for the company or a competitor?'),null); assert.equal(M('Mobile Number (with Country code)'),null);
  assert.equal(M('Country'),'Saudi Arabia'); assert.equal(M('Country/Region of Residence'),'Saudi Arabia'); assert.equal(M('Degree type'),"Bachelor's Degree"); assert.equal(M('كم الراتب المتوقع'),'8000');
+});
+t('ID questions are never kept as open questions; ordinary ones are',()=>{
+ for(const q of ['Personal ID Number','National ID','Iqama Number','Passport number','IBAN','رقم الهوية','رقم الهوية الوطنية','الآيبان'])assert.ok(HA.guard.isIdQ(q),q);
+ for(const q of ['In order to comply with local labor regulations, please confirm your nationality.','Do you have a valid driver license?','Current Benefits','Job ID you applied for','هل عندك إقامة سارية؟'])assert.ok(!HA.guard.isIdQ(q),q);
 });
 t('ID and tax numbers are blocked in every wording; ordinary numbers are not',()=>{
  for(const q of ['Personal ID Number','Taxpayer ID Number','Identification Number','National ID','Civil ID','Tax Number'])assert.ok(HA.autofill.BLOCK.test(HA.norm(q)),q);

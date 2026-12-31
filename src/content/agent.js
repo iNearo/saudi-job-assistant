@@ -305,9 +305,15 @@
     /* «Apply» is the final button only inside a form that holds the application's own fields. A <button> is type=submit by default, and many
        job pages wrap the whole page in one form with just a search box: there «APPLY NOW» only OPENS the application, it does not send it. */
     const form = el.closest("form"), inForm = !!form && applicantForm(form);
-    if (SUBMIT.test(n) || (APPLYWORD.test(n) && (inForm || /(^|\.)(naukrigulf\.com|gulftalent\.com|bayt\.com|jadarat\.sa)$/i.test(location.hostname)))) return "final";          /* on the job boards themselves «Apply» / «تقديم» may send in one click (or one «نعم»): always final there */          /* there the job page's «Apply» may send the application in one click */
+    if (SUBMIT.test(n) || (APPLYWORD.test(n) && (inForm || /(^|\.)(naukrigulf\.com|gulftalent\.com|bayt\.com|jadarat\.sa|indeed\.com)$/i.test(location.hostname)))) return "final";          /* on the job boards themselves «Apply» / «تقديم» may send in one click (or one «نعم»): always final there */          /* there the job page's «Apply» may send the application in one click */
+    /* «By clicking Continue you submit your application»: that Continue is the final button */
+    if (/^(next|next step|continue|proceed|save (and|&) continue|التالي|متابعه|استمرار|حفظ ومتابعه)$/.test(n) && HA.agreement?.clickSends((form || el.closest("[role=dialog],main") || document.body).innerText)) return "final";
     return null;
   };
+  /* a job board's own «Apply», outside the application form: it may send, or only open the form */
+  const appBox = (el) => { const fm = el.closest("form,[role=dialog],[aria-modal=true],dialog"); return !!fm && applicantForm(fm); };
+  const popup = (el) => { for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) if (/modal|popup|dialog/i.test(String(p.className?.baseVal ?? p.className)) && /fixed|absolute/.test(getComputedStyle(p).position)) return true; return false; };          // a pop-up window with no role
+  const isEntry = (el, n) => APPLYWORD.test(n) && /\bapply\b|تقديم|تقدم|قدم/.test(n) && !/submit|send|confirm|complete|finish|finalize|ارسال|اعتماد|تاكيد|اتمام|تقديم الطلب/.test(n) && !el.closest("[role=dialog],[aria-modal=true],dialog") && !popup(el) && !appBox(el);
   const describe = () => {
     const list = collect(); try { logDateShape(list); } catch { /* */ } els = []; const items = [], destinations = new Map();
     const selected = list.filter(el => el.tagName==='INPUT' && el.type==='radio' && el.name && el.checked);
@@ -321,7 +327,7 @@
       if (kind === "button" && el.tabIndex < 0 && el.parentElement?.querySelector("input[role=combobox]")) continue;          // the arrow drawn beside a list box: the box itself is listed
       if (!label && !["input", "textarea", "select", "file", "password", "checkbox", "radio"].includes(kind)) continue;
       const i = els.push(el) - 1, sens = sensitiveEl(el, kind), n = N(label);
-      const d = { i, kind, label: HA.guard ? HA.guard.text(label).text : label }; if (el.closest("form, [role=dialog], [aria-modal=true], dialog")) d.inForm = true;
+      const d = { i, kind, label: HA.guard ? HA.guard.text(label).text : label }; if (el.closest("form, [role=dialog], [aria-modal=true], dialog")) { d.inForm = true; if (appBox(el)) d.appForm = true; }
       if (HA.guard?.isAiTrap(label)) d.aiTrap = true;
       if (kind==='input' || kind==='select') {
         const group=el.closest('fieldset,section,[role=group]');
@@ -357,7 +363,7 @@
         d.entryTarget=destinations.get(u.href);
       } d.href = u.hostname + clip(u.pathname, 40); if (!sameSite(u.href)) d.external = true; } catch { /* */ } }
       if (kind === "button" || kind === "link") {
-        const c = classify(el, n); if (c) d.act = c; else if (kind === "button" && cookieNo(el, label)) d.cookieNo = true;
+        const c = classify(el, n); if (c) { d.act = c; if (c === "final" && isEntry(el, n)) d.entry = true; } else if (kind === "button" && cookieNo(el, label)) d.cookieNo = true;
         else if (agreeOpen(el, label)) d.agreeOpen = true; else if (kind === "button") Object.assign(d, agreement(el, label) || {});
       }
       items.push(d);
@@ -502,13 +508,21 @@
           o.click(); await sleep(300); return { ok: true, note: 'simulation: picked an option' };
         }
         if (!value || value.length>120) return fail('راجع اختيار القائمة');
-        const had = !!el.value; el.focus();          // the choice made earlier is never wiped by a second try
+        const old = el.value, had = !!old; el.focus();          // the choice made earlier is never wiped by a second try
         if (el.tagName==='INPUT' && !el.readOnly) setVal(el,value);
         else if (el.getAttribute('aria-expanded')!=='true' && !el.closest('a,button')) el.click();
         const hit=await A.pickSuggestion(el,value);
         if (!hit) {
           if (!had && el.isConnected && el.tagName==='INPUT' && !el.readOnly && el.value===value) setVal(el,'');
-          const L = listNow(el), few = [...L.slice(0, 12), ...L.slice(12).filter((t) => /\bother\b|أخرى|اخرى/i.test(t)).slice(0, 2)];
+          let L = listNow(el);
+          /* the text typed above narrowed the list to nothing: show the whole list again and read what it really offers («Course» on SAP) */
+          if (el.isConnected && el.tagName === 'INPUT' && !el.readOnly && el.getAttribute('role') === 'combobox' && el.hasAttribute('aria-expanded')) {
+            const show = async (v) => { setVal(el, v); el.dispatchEvent(new KeyboardEvent('keyup', { key: v ? v.slice(-1) : 'Backspace', bubbles: true })); await sleep(600); if (!listNow(el).length) { el.click(); await sleep(700); } return listNow(el); };
+            L = await show('');
+            if (L.length >= 100 && !L.some((t) => /\bother\b|أخرى|اخرى/i.test(t))) L = [...L, ...(await show('Other')).filter((t) => /\bother\b/i.test(t))];
+            if (el.isConnected && el.value !== old) setVal(el, old);
+          }
+          const few = [...L.slice(0, 12), ...L.slice(12).filter((t) => /\bother\b|أخرى|اخرى/i.test(t)).slice(0, 2)];
           return fail('ما لقينا خيار مطابق في قائمة الحقل' + (few.length ? '. الخيارات: ' + few.map((t) => clip(t, 30)).join(' | ') + (L.length > few.length ? ' … (' + L.length + ')' : '') + ' — choose the closest one or «Other»' : ''));
         }
         return {ok:true,note:'selected matching suggestion'};
@@ -516,6 +530,7 @@
       if (kind === "button" && isPicker(el, label) && (a.any || String(a.value ?? "").trim())) {
         const p = pickerInfo(el); if (HA.guard?.isAiTrap(p.q)) return fail("سؤال عن الذكاء الاصطناعي — يجاوبه المستخدم بنفسه (ask_user)"); if (A.BLOCK.test(N(p.q)) || A.IDISH.test(N(p.q))) return fail("حقل حسّاس");
         const r = await pickFromButton(el, a.value, a.any); return r.ok ? { ok: true, note: "selected " + clip(r.text, 40) } : fail(r.err); }
+      if (kind !== "button" || !isPicker(el, label)) return fail("هذا مو قائمة اختيار — استخدم click للأزرار");          // «select» on a plain button would press it without the final-button rules
       FX?.ripple(el); el.click(); await sleep(500); return { ok: true, note: "opened — pick the option in the next snapshot" };
     }
     if (type === "check") {
@@ -578,7 +593,9 @@
         bad.length && form.querySelector(":invalid")?.scrollIntoView?.({ block: "center" });
         return fail("الصفحة ما تقبل الإرسال لين تعبّي: " + bad.join("؛ "));
       }
-      FX?.ripple(el); await sleep(120); el.click();
+      FX?.ripple(el); await sleep(120);
+      if (act2 === "final") { const p = await ext.runtime.sendMessage({ type: "agent:permit", entry: isEntry(el, n) }).catch(() => null); if (p?.go !== true) return { ok: false, stopped: true, err: "توقف التشغيل قبل الإرسال" }; }
+      el.click();
       return { ok: true, note: "clicked" };
     }
     return fail("نوع الإجراء غير مسموح: " + type);

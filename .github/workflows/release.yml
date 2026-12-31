@@ -22,6 +22,10 @@ jobs:
           node-version: 22
       # the 118 MB MiniLM model is not in git (GitHub's 100 MB limit): fetch the pinned copy, checked by SHA-256
       - run: node tools/fetch-models.mjs
+      - run: npm test
+      - run: npm run test:browser
+        env:
+          CHROME_BIN: google-chrome
       - name: Build (versioned from the tag)
         run: node build.mjs --release --version=${GITHUB_REF_NAME}
       - name: Zip extension

@@ -17,6 +17,10 @@ jobs:
       # the 118 MB MiniLM model is not in git (GitHub's 100 MB limit): fetch the pinned copy, checked by SHA-256
       - run: node tools/fetch-models.mjs
       - run: npm test
+      # synthetic pages in a headless Chrome: nothing may be sent without the person
+      - run: npm run test:browser
+        env:
+          CHROME_BIN: google-chrome
       - run: npm run build:release
       - name: Zip extension
         run: cd dist && zip -qr ../saudi-job-assistant.zip .

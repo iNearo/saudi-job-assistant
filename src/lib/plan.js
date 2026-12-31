@@ -35,7 +35,7 @@
             other (closed job, extension permission, unknown) */
   const OBST_KIND = {
     login: "login", ext_perm: "other", captcha: "captcha", no_modal: "captcha",
-    no_form: "form", no_apply_button: "form", no_button: "form", validation: "form", too_many_steps: "form", questions: "form", requirements: "form", selfheal: "form", unconfirmed: "form", no_profile: "form",
+    no_form: "form", no_apply_button: "form", no_button: "form", validation: "form", too_many_steps: "form", questions: "form", requirements: "guard", fit_unknown: "guard", selfheal: "form", unconfirmed: "form", no_profile: "form",
     final: "guard", confirm: "guard", review: "guard", review_edit: "guard", manual: "guard", cv_unverified: "guard",
     closed: "other", disabled: "other", external: "other", external_li: "other", cancelled: "other",
   };
@@ -77,7 +77,7 @@
 
   async function snapshot() {
     const [jobs, apps, recs, settings, goals, profile, cv, cvFile, sel, accounts] = [await HA.store.get("jobs", {}), await HA.store.get("apps", {}), await HA.store.get("recruiters", {}), await HA.store.get("settings", {}), await HA.store.get("goals", null), await HA.store.get("profile", null), await HA.store.get("cv", null), await HA.store.get("cvFile", null), await HA.store.get("selection", {}), await HA.store.get("accounts", {})];
-    const [ap, gm] = [await HA.applySettings(), await (HA.gmail?.status?.() ?? Promise.resolve({ connected: false })).catch(() => ({ connected: false }))];
+    const [ap, gm] = [await HA.applySettings(), await (HA.gmailOn && (await HA.gmailOn()) && HA.gmail?.status ? HA.gmail.status() : Promise.resolve({ connected: false })).catch(() => ({ connected: false }))];
     return { jobs, apps, recs, settings, goals, profile, cv, cvFile, accounts, ap, gm, O: HA.outreach?.cfg?.(settings.outreach) || {}, sel: { jobs: new Set(sel.jobs || []), recs: new Set(sel.recs || []) } };
   }
 
@@ -87,7 +87,8 @@
     const done = appliedKeys(s.apps, s.jobs), seen = new Set();
     /* loose = the customer's own filters gave too little: also the jobs whose place is right and that are in HIS field by major / CV (never an excluded word, never another field) */
     const ok = (j) => fits(j) || (loose && j.locOk === true && j.goalOk !== true && jobFit(j, s.goals || {}, { profile: s.profile, cvText: s.cv?.text }) === "field");
-    return Object.values(s.jobs).filter((j) => ok(j) && !APPLIED.includes(s.apps[j.id]?.status) && s.apps[j.id]?.reason !== "closed" && !applyOff(j, s))      // a posting found closed is never tried again.filter((j) => { const k = dupKey(j); if (k && done.has(k)) return false; if (k) { if (seen.has(k)) return false; seen.add(k); } return true; }).sort((a, b) => (b.score || 0) - (a.score || 0));
+    return Object.values(s.jobs).filter((j) => ok(j) && !APPLIED.includes(s.apps[j.id]?.status) && s.apps[j.id]?.reason !== "closed" && !applyOff(j, s))          // a posting found closed is never tried again
+      .filter((j) => { const k = dupKey(j); if (k && done.has(k)) return false; if (k) { if (seen.has(k)) return false; seen.add(k); } return true; }).sort((a, b) => (b.score || 0) - (a.score || 0));
   }
   const SOFT_POOL = 8, SOFT_FLOOR = 3.5;
   /* a diagnostics-page run (s.devRun): every job found (or every job ticked) is queued; `bypassed` says what a normal run would have left out and why */

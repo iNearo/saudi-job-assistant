@@ -118,16 +118,7 @@
     if (/^(\+|00)20/.test(d)) return "Egypt (+20)|+20|Egypt";
     return null;
   }
-  /* the tool/skill a question is about (the words after with / in / using / of …) */
-  const STOP = new Set(["the", "a", "an", "and", "or", "of", "in", "with", "using", "any", "work", "working", "professional", "experience", "years", "year", "role", "job", "this", "that", "your", "you", "have", "do", "to", "for", "on", "at", "as", "is", "are", "مع", "في", "على"]);
-  const GENERIC = new Set(["total", "overall", "field", "industry", "role", "position", "similar", "relevant", "related", "current", "general", "this", "these", "such", "area", "sector", "company", "companies", "organization", "العمليه", "المجال", "هذا"]);
-  const toolOf = (lbl) => { const m = String(lbl).match(/\b(?:with|using|in|of|on|مع|في)\b\s+([^?.,:;()\n]{2,50})/i); return m ? m[1].trim() : ""; };
-  const toolFound = (lbl, A) => {
-    const t = toolOf(lbl), cv = A.cvText || ""; if (!t || cv.length < 80) return false;
-    const words = t.toLowerCase().split(/[\s/,&]+/).filter((w) => w.length >= 2 && !STOP.has(w)); if (!words.length) return false;
-    const has = (w) => new RegExp("(^|[^a-z0-9+#.])" + w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "($|[^a-z0-9+#])", "i").test(cv);
-    return words.some(has);
-  };
+  const STOP = new Set(["the", "and", "with", "from"]);
 
   /* the visible text of one radio option: its <label>, aria text, the text beside it — never the raw value «on» */
   const optText = (r, question = "") => {
@@ -167,30 +158,11 @@
     const ys = []; for (const ln of cvEdu(A).split("\n")) for (const m of ln.matchAll(/\b(20[0-3]\d)\b/g)) ys.push(+m[1]);
     return ys.length ? Math.max(...ys) : 0;
   };
-  const postedSalary = (txt) => {
-    const t = String(txt || ""); const num = (x) => +String(x).replace(/[, ]/g, "");
-    const re = /(?:sar|sr|ريال|ر\.س)\s*([\d][\d,]{3,6})(?:\s*(?:-|–|to|الى|إلى)\s*(?:sar|sr|ريال)?\s*([\d][\d,]{3,6}))?|([\d][\d,]{3,6})(?:\s*(?:-|–|to)\s*([\d][\d,]{3,6}))?\s*(?:sar|sr|ريال|ر\.س)/i;
-    const m = t.match(re); if (!m) return 0;
-    const a = num(m[1] || m[3]), b = num(m[2] || m[4] || 0); let v = b ? (a + b) / 2 : a;
-    if (v > 60000) v = v / 12;                       // an annual figure
-    return v >= 2500 && v <= 60000 ? Math.round(v / 500) * 500 : 0;
-  };
-  const typicalSalary = (title, yrs) => {          // rough Saudi market figures by level (SAR / month) — used only when the person left the field empty and the ad shows no salary
-    const t = HA.norm(title || ""); const y = +yrs || 0;
-    if (/intern|trainee|تدريب|متدرب|co-?op/.test(t)) return 4000;
-    if (/director|head of|مدير عام|vp\b|رئيس/.test(t)) return 25000;
-    if (/manager|lead|مدير|قائد فريق|principal/.test(t)) return 18000;
-    if (/senior|sr\.?\b|خبير|استشاري/.test(t)) return 14000;
-    if (/fresh|graduate|junior|jr\.?\b|entry|associate|حديث التخرج|خريج|مبتدئ/.test(t)) return 7000;
-    return y >= 8 ? 16000 : y >= 5 ? 13000 : y >= 3 ? 10000 : y >= 1 ? 8000 : 7000;
-  };
+  /* the expected salary: only the number the person confirmed. The ad's figure or a market guess is never written for him */
   const salaryAnswer = (lbl, A) => {
     if (/\b(aed|usd|\$|kwd|qar|omr|bhd|eur|gbp|dirham|dollar)\b|درهم|دولار/.test(lbl)) return null;
-    let v = String(A.salary || "").match(/\d[\d,]*/)?.[0]; v = v ? +v.replace(/,/g, "") : 0;
-    let why = "";
-    if (!v) { const posted = postedSalary(A.jobText); if (posted) { v = posted; why = "راتب الإعلان"; } else { v = typicalSalary(A.jobTitle, A.yearsExp); why = "المتعارف عليه للمستوى"; } }
+    let v = String(A.salary || "").match(/\d[\d,]*/)?.[0]; v = v ? +v.replace(/,/g, "") : 0; if (!v) return null;
     if (/annual|yearly|per year|سنوي/.test(lbl) && !/month|شهري/.test(lbl)) v *= 12;
-    if (why && A.note) A.note(`الراتب المتوقع: ${v} (${why}) — عدّله من «إجاباتي الجاهزة» لو تبي رقم ثاني`);
     return String(v);
   };
   /* «Are you registered with the Saudi Council of Engineers (SCE)?» → Yes only when the CV names it */
@@ -199,13 +171,12 @@
     const ac = (lbl.match(/\(([a-z]{2,8})\)/) || [])[1];
     if (ac && new RegExp("(^|[^a-z])" + ac + "($|[^a-z])", "i").test(cv)) return true;
     const after = (lbl.match(/\b(?:with|by|from|of|in)\s+(?:the\s+)?([^?.,:;()\n]{4,70})/) || [])[1] || "";
-    const ws = after.split(/\s+/).filter((w) => w.length >= 4 && !STOP.has(w)); if (ws.length < 2) return false;
-    return ws.filter((w) => cv.includes(w)).length >= Math.min(2, ws.length);
+    const ws = after.split(/\s+/).filter((w) => w.length >= 4 && !STOP.has(w)); if (ws.length < 2) return null;
+    return HA.facts.inCv(ws.join(" "), cv) || null;
   };
   /* profile-derived yes/no and value questions → string | null (null = we cannot know: ask the person once) */
   function derived(lbl, A, p) {
-    if (/salary|الراتب|راتب/.test(lbl) && /(interest|accept|acceptable|comfortable|okay|agree|suit|works? for you|match|happy|مهتم|مناسب|موافق|تقبل|يناسبك)/.test(lbl) && !/(expect|desired|توقع|المطلوب)/.test(lbl.replace(/are you interested/, ""))) return "Yes|نعم";
-    if (/(expected|expectation|desired|required|current)\s*(monthly |annual |basic )?(salary|pay|compensation|remuneration)|salary (expectation|requirement)|الراتب المتوقع|الراتب المطلوب|توقعات.{0,10}(الراتب|مالي)/.test(lbl) && !/(interest|agree)/.test(lbl)) return salaryAnswer(lbl, A);
+    { const sk = HA.facts.salaryKind(lbl); if (sk) return sk === "expected" ? salaryAnswer(lbl, A) : null; }          // current pay, or «do you accept this pay?»: his to answer
     /* nationality yes/no: «Are you a Saudi national / citizen?» */
     { const m = lbl.match(/(?:are you|هل (?:انت|انتي))\s+(?:a |an )?([a-zء-ي ]{3,25}?)\s+(?:national|citizen)\b|(?:هل انت|هل أنت) (سعودي|مواطن[^؟?]*)/);
       if (m) { const want = (m[1] || m[2] || ""), mine = String(A.nationality || "").toLowerCase().split("|").map((x) => HA.norm(x.trim())).filter(Boolean); if (mine.length) return yn(mine.some((x) => HA.norm(want).includes(x) || x.includes(HA.norm(want).split(" ")[0]))); } }
@@ -221,11 +192,12 @@
         const major = HA.norm(String(p.eduMajor || "")) || HA.norm(cvEdu(A)); if (!major) return null;
         const fq = HA.norm(dm[2]), fam = famOf(fq), mfam = famOf(major);
         const wordHit = fq.split(/[\s,/&]+/).filter((w) => w.length >= 4 && !/^(related|field|degree|similar)$/.test(w)).some((w) => major.includes(w));
-        if (fam.length) return yn(fam.some((f) => mfam.includes(f)) || wordHit);
+        if (fam.length && (wordHit || fam.some((f) => mfam.includes(f)))) return yn(true);
+        if (fam.length) return /related|similar|equivalent|relevant|ذات علاقه|مشابه/.test(lbl) ? null : yn(false);          // «or a related field» is a judgement: his
         return wordHit ? yn(true) : null;
       } }
     /* memberships / registrations: yes only if the CV names it */
-    if (/\b(registered|registration|member|membership|licensed|license|accredited|accreditation|certified|enrolled)\b.{0,40}\b(with|in|by|of)\b|\bhold\b.{0,30}\b(licen[cs]e|membership|accreditation)\b|\bsce\b|هل (انت )?(مسجل|عضو)/.test(lbl) && /(council|commission|authority|association|society|institute|order|syndicate|scfhs|sce|pmp|cpa|هيئه|مجلس|جمعيه|نقابه|رخصه)/.test(lbl)) { const f = memberFound(lbl, A); if (f !== null) return yn(f); }
+    if (/\b(registered|registration|member|membership|licensed|license|accredited|accreditation|certified|enrolled)\b.{0,40}\b(with|in|by|of)\b|\bhold\b.{0,30}\b(licen[cs]e|membership|accreditation)\b|\bsce\b|هل (انت )?(مسجل|عضو)/.test(lbl) && /(council|commission|authority|association|society|institute|order|syndicate|scfhs|sce|pmp|cpa|هيئه|مجلس|جمعيه|نقابه|رخصه)/.test(lbl)) { const f = memberFound(lbl, A); if (f) return yn(true); return null; }
     /* current employment: «Are you currently employed?» — from the CV's latest line («Present» / «حتى الآن») */
     if (/(are you|do you)\s+(currently\s+)?(employed|working)\b|currently (employed|working)|هل انت (حاليا )?(موظف|تعمل)/.test(lbl)) {
       /* «… employed in <a named company>?»: about THAT company, not about having a job («Yes» was put for Radisson) */
@@ -235,7 +207,7 @@
         return cur && name ? yn(cur.includes(name) || name.includes(cur)) : null;
       }
       const cv = HA.norm(A.cvText || ""); if (cv.length < 80) return null;
-      return yn(/(20\d\d|\b\d{1,2}\/20\d\d)\s*(?:-|–|—|to|الى)\s*(present|current|now|till date|to date|حتي الان|حاليا|الان)/.test(cv));
+      return (/(20\d\d|\b\d{1,2}\/20\d\d)\s*(?:-|–|—|to|الى)\s*(present|current|now|till date|to date|حتي الان|حاليا|الان)/.test(cv)) ? yn(true) : null;          // no «Present» line in the CV does not say he has no job
     }
     return null;
   }
@@ -260,7 +232,7 @@
     if (lq && /language|speak|fluen|proficien|level|اللغه|تجيد|تتحدث|تتكلم|مستوي|اتقان/.test(lbl)) {
       const L = myLangs(A, p); if (!L) return null;
       const mine = L.find((x) => x.k === lq[0]);
-      if (yesNo) { if (!mine) return yn(false); if (/fluen|proficien|طلاقه|ممتاز|اتقان|تجيد/.test(lbl)) return mine.lvl ? yn(["native", "fluent", "advanced"].includes(mine.lvl)) : null; return yn(true); }
+      if (yesNo) { if (!mine) return null; if (/fluen|proficien|طلاقه|ممتاز|اتقان|تجيد/.test(lbl)) return mine.lvl ? yn(["native", "fluent", "advanced"].includes(mine.lvl)) : null; return yn(true); }
       if (/level|proficien|fluen|مستوي|اتقان|درجه/.test(lbl)) return mine?.lvl ? LVL_ANS[mine.lvl] : null;
       return null;
     }
@@ -320,8 +292,8 @@
   function answerFor(b, el, A) {
     const lbl = b; SRC = "cv";
     let seen = lbl; try { seen = HA.norm(labelOf(el)) || lbl; } catch { /* a field without a page (tests) */ }
-    for (const c of A.custom || []) if (c.k && c.a && !c.ai && lbl.includes(HA.norm(c.k)) && HA.keyFits(c.k, seen)) { SRC = "saved"; return String(c.a); }
-    { const m = HA.matchAnswer(lbl, A.custom, seen); if (m) { SRC = m.ai ? "ai" : "saved"; return String(m.a); } }
+    for (const c of A.custom || []) if (c.k && c.a && !c.ai && lbl.includes(HA.norm(c.k)) && HA.keyFits(c.k, seen) && HA.facts.usable(c, seen, A.company)) { SRC = "saved"; return String(c.a); }
+    { const m = HA.matchAnswer(lbl, A.custom, seen, A.company); if (m) { SRC = m.ai ? "ai" : "saved"; return String(m.a); } }
     const p = A.profile || {};
     if (/place of birth|birth ?place|city of birth|country of birth|مكان (ال)?(ميلاد|ولاده)|بلد (ال)?ميلاد|محل (ال)?ميلاد/.test(lbl)) return A.birthPlace;
     if (/date of birth|birth ?date|\bdob\b|birthday|\bborn\b|تاريخ (ال)?(ميلاد|ولاده)|\bميلاد|(^|\s)birth\b/.test(lbl)) return birthFor(lbl, el, A.birthDate);
@@ -358,7 +330,6 @@
     if (/\bcity\b|current location|location \(city\)|المدينه|مدينه الاقامه/.test(lbl)) { const c = HA.CITIES?.find((x) => x[1] === p.city); return c ? c[1] : p.city || ""; }
     if (/nationality|الجنسيه/.test(lbl)) return A.nationality;
     if (/notice period|available to start|start date|when can you start|earliest start|فتره الاشعار|متى يمكنك|المباشره/.test(lbl)) return A.notice;
-    if (/expected (?:monthly |annual )?salary|desired salary|salary expectation|الراتب المتوقع|الراتب المطلوب/.test(lbl)) return salaryAnswer(lbl, A);
     if (/relocat|willing to move|الانتقال|الانتقال للعمل/.test(lbl)) return A.relocate;
     if (/sponsor|كفاله|نقل خدمات/.test(lbl)) return A.sponsorship;
     if (/(authori[sz]ed|eligible|legally|right).{0,30}work|work.{0,20}(authori|permit)|حق العمل|مصرح لك بالعمل/.test(lbl)) return A.authorized;
@@ -367,15 +338,10 @@
     }
     if (p.eduMajor && /(field|area) of study|\bmajor\b|specializ|specialty|speciality|التخصص|المجال الدراسي/.test(lbl) && !/\b(job|position|role)\b|وظيف|مهني/.test(lbl)) return p.eduMajor;
     { const m = moreFacts(lbl, el, A, p); if (m != null && m !== "") return m; }
-    if (/years?.{0,12}(of )?(work |professional |total |overall |relevant )?experience|سنوات الخبره|عدد سنوات/.test(lbl)) {
-      const tw = toolOf(lbl).toLowerCase().split(/[\s/,&]+/).filter((w) => w.length >= 2 && !STOP.has(w) && !GENERIC.has(w));
-      const toolSpecific = tw.length > 0 && !/(total|overall|اجمالي)/.test(lbl);
-      if (!toolSpecific) return A.yearsExp;
-      return A.expMode === "ask" ? null : (toolFound(lbl, A) ? A.yearsExp : "0");        // a tool-specific «years with X»: our real experience if the CV mentions X, otherwise an honest 0 — never an invented number
-    }
-    /* «Do you have experience with X?» / «Are you proficient in X?» → Yes only if the CV mentions X, otherwise No (honest, and the form can still be sent) */
-    if (A.expMode !== "ask" && /\b(do you have|have you|are you|can you|do you hold|are you familiar|هل لديك|هل تملك|هل انت|هل أنت)\b.{0,60}(experience|proficien|familiar|knowledge|skilled|certif|worked with|خبره|خبرة|معرفه|اتقان|شهاده)/.test(lbl) && el.type !== "number" && el.type !== "text") {
-      const t = toolOf(lbl); if (t) return toolFound(lbl, A) ? "Yes|نعم" : "No|لا";
+    if (HA.facts.yearsQ(lbl)) { const y = HA.facts.years(seen, A, A.cvText); return y; }          // the total is never given as the years of one tool or field
+    /* «Do you have experience with X?» → Yes when the CV shows X; otherwise unknown, never «No» */
+    if (/\b(do you have|have you|are you|can you|do you hold|هل لديك|هل تملك|هل انت|عندك)\b.{0,60}(experience|proficien|familiar|knowledge|skilled|certif|worked with)|(هل|عندك|لديك).{0,60}(خبره|معرفه|اتقان|شهاده)/.test(lbl) && !HA.facts.companyQ(lbl) && el.type !== "number" && el.type !== "text") {
+      if (HA.facts.inCv(HA.facts.topicOf(seen), A.cvText)) return "Yes|نعم";
     }
     return null;
   }
@@ -627,7 +593,7 @@
     const twin = pool.find((e) => want && (nv(labelOf(e)) === want || nv(e.getAttribute("aria-label")) === want || nv(e.placeholder) === want) && (x.kind !== "radio" || nv(e.labels?.[0]?.innerText || e.value) === nv(x.text)));
     if (twin && (await retryOn(x, twin))) { x.el = twin; return "re-found the field by its label"; }
     if (x.kind === "select" && x.el.isConnected) {
-      const box = x.el.closest("div, label, fieldset"), opener = box && [...box.querySelectorAll('[role="combobox"], [aria-haspopup="listbox"], button')].find(vis);
+      const box = x.el.closest("div, label, fieldset"), opener = box && [...box.querySelectorAll('[role="combobox"], [aria-haspopup="listbox"], button')].find((b) => vis(b) && !(b.tagName === "BUTTON" && b.type !== "button") && !/submit|apply|send|continue|next|save|finish|إرسال|ارسال|تقديم|التالي|متابعة|حفظ/i.test(b.innerText || b.getAttribute("aria-label") || ""));          // only the list's own opener, never a form button beside it
       if (opener) {
         opener.click(); await HA.sleep(450);
         const opt = [...document.querySelectorAll('[role="option"], li[data-value], [class*="option" i]')].filter(vis).find((o) => nv(o.innerText) === nv(x.text));

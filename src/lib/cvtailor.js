@@ -325,10 +325,13 @@
     } catch (e) { HA.log("cv_tailor_error", { why: String(e.message || e).slice(0, 120) }); return null; }
   }
   /* the saved copy to ATTACH for an application (only when tailoring is on for that run), or null → the original CV */
-  async function file(jobId) {
+  async function file(jobId, on) {
     if (!jobId) return null;
-    const e = (await libGet())[jobId];
-    return e?.active && e.doc ? fileFor(e) : null;
+    if (!(on ?? (await HA.store.get("settings", {})).auto?.tailorCv !== false)) return null;
+    const e = (await libGet())[jobId]; if (!e?.active || !e.doc) return null;
+    const cv = await HA.store.get("cv", null), text = String(cv?.text || "");
+    if (e.cvHash && e.cvHash !== String(HA.hash(text)) && !(e.edited && (e.editedAt || 0) > (cv?.at || cv?.updatedAt || Infinity))) return null;          // made from a CV he replaced since: the current CV goes instead (unless he edited this copy after that)
+    return fileFor(e);
   }
   /* the .docx of a saved copy, with any line the old reader cut finished from the CV text */
   async function fileFor(e) { const cv = await HA.store.get("cv", null); return fileOf({ ...e, doc: tidyContact(prepare(e.doc, cv?.text, e.edited), { linkedin: await linkedinOf(cv) }) }); }

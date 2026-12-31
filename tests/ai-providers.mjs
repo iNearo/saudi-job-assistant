@@ -9,7 +9,7 @@ globalThis.chrome = {
   storage: { local: { get: async (k) => (typeof k === 'string' ? { [k]: stored[k] } : { ...stored }), set: async (o) => Object.assign(stored, o) } },
   runtime: { getURL: (x) => x, getManifest: () => ({ version: '0' }) },
 };
-for (const f of ['lib/util.js', 'lib/guard.js', 'lib/notify.js', 'lib/ai.js']) require(fileURLToPath(new URL(f, src)));
+for (const f of ['lib/util.js', 'lib/guard.js', 'lib/facts.js', 'lib/notify.js', 'lib/ai.js']) require(fileURLToPath(new URL(f, src)));
 const HA = globalThis.HA;
 HA.sleep = async () => {};
 HA.log = () => {};

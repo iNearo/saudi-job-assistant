@@ -20,7 +20,7 @@ try {
    assert(!exceptionDetails,result.description);return result.value;
  }
  const src=name=>readFileSync(new URL('../src/'+name+'.js',import.meta.url),'utf8');
- await evaluate([src('lib/util'),src('lib/guard'),src('lib/autofill'),`HA.ext={runtime:{id:'fixture',onMessage:{addListener(fn){window.handler=fn}}}};`,src('content/agent')].join('\n;'));
+ await evaluate([src('lib/util'),src('lib/guard'), src('lib/facts'),src('lib/autofill'),`HA.ext={runtime:{id:'fixture',onMessage:{addListener(fn){window.handler=fn}}}};`,src('content/agent')].join('\n;'));
  const data=await evaluate(`(async()=>{
  const send=(type,action)=>new Promise(resolve=>handler({type,action},{id:'fixture'},resolve));
  const scan=async()=>{const res=await send('agent:snapshot');if(!res.ok)throw Error(res.err);return res.snap};

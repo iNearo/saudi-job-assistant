@@ -112,8 +112,8 @@
 
   /* saved answers used by the apply engine; "A|B" = alternatives (English|Arabic) */
   HA.ANSWER_DEFAULTS = { yearsExp: "0", salary: "", notice: "Immediately|فوراً", relocate: "Yes|نعم", authorized: "Yes|نعم", sponsorship: "No|لا", nationality: "Saudi|سعودي", linkedin: "", birthDate: "", birthPlace: "", gender: "", maritalStatus: "", custom: [] };
-  /* the person's own saved answers come first, then the ones the AI wrote from his CV (settings.answers.autoCustom — shown for review in «إجاباتي الجاهزة») */
-  HA.getAnswers = async () => { const a = { ...HA.ANSWER_DEFAULTS, ...((await HA.store.get("settings", {})).answers || {}) }; a.custom = [...(a.custom || []), ...(a.autoCustom || []).map((x) => ({ ...x, ai: true }))]; return a; };
+  /* only what the person confirmed (lib/facts.js): starting values he never touched and answers an AI wrote are left out */
+  HA.getAnswers = async () => HA.facts.confirmed((await HA.store.get("settings", {})).answers);
   /* a saved answer fits a question when its words are in it — the same question worded a little differently (other job, other site, a number that changed) still matches */
   const QSTOP = new Set(["the", "and", "you", "your", "are", "for", "with", "have", "has", "that", "this", "what", "please", "will", "can", "any", "how", "many", "does", "did", "was", "were", "from", "into", "our", "هل", "ما", "هو", "هي", "في", "من", "على", "الي", "التي", "الذي", "انت", "لديك", "لدي", "عن"]);
   HA.qWords = (s) => [...new Set(HA.norm(String(s || "")).replace(/\d[\d,.]*/g, " ").replace(/[^a-z\u0621-\u064a\s]/g, " ").split(/\s+/).filter((w) => w.length >= 3 && !QSTOP.has(w)))];
@@ -124,10 +124,10 @@
     const PH = /phone|mobile|جوال|هاتف|موبايل/; if (PH.test(HA.norm(label)) && !PH.test(HA.norm(k))) return false;
     return lw.length <= kw.length + 3;
   };
-  HA.matchAnswer = (q, list, label = q) => {
+  HA.matchAnswer = (q, list, label = q, company = "") => {
     const lw = HA.qWords(q); if (!lw.length) return null; let best = null, bs = 0;
     for (const c of list || []) {
-      if (!c || !c.k || !c.a || !HA.keyFits(c.k, label)) continue; const kw = HA.qWords(c.k); if (!kw.length) continue;
+      if (!c || !c.k || !c.a || !HA.keyFits(c.k, label) || (HA.facts && !HA.facts.usable(c, label || q, company))) continue; const kw = HA.qWords(c.k); if (!kw.length) continue;
       const inter = kw.filter((w) => lw.includes(w)).length, cont = inter / kw.length, jac = inter / (kw.length + lw.length - inter);
       const sc = kw.length <= 3 ? (cont === 1 ? 1 : 0) : (jac >= 0.7 ? jac : cont >= 0.9 && kw.length >= 4 ? cont * 0.8 : 0);
       const w = sc + (c.ai ? 0 : 0.001);                          // the person's own answer wins a tie
@@ -138,11 +138,13 @@
   /* questions the AI must never answer (and a script never guesses): the person answers them himself */
   HA.SENSITIVE_Q = /convict|criminal|arrest|felony|offen[cs]e|جريم|سوابق|محكوم|disab|handicap|اعاق|race|ethnic|gender|\bsex\b|religio|veteran|pregnan|marital|health|medical|medication|illness|visa status|immigra|passport|national id|\bssn\b|social security|bank|iban|credit|salary history|previous salary|current salary|last salary|references?\b|referee|consent|i agree|certify|declare|acknowledg|terms|privacy|gdpr|signature|sign here|الراتب الحالي|الراتب السابق|اقر|أقر|اوافق|أوافق|الشروط|الخصوصيه/i;
   /* a platform is on for applying when the person chose it (goals.platforms) unless they switched it explicitly in the side panel; Gmail is on only when the person connected it (or switched it on) */
+  /* his mailbox is read only after he switched one of the two Gmail options on */
+  HA.gmailOn = async () => { const s = await HA.store.get("settings", {}); return s.agent?.gmailCodes === true || s.mailWatch === true; };
   HA.applySettings = async () => {
     const a = (await HA.store.get("settings", {})).apply || {}, g = await HA.store.get("goals", null), chosen = Array.isArray(g?.platforms) ? g.platforms : [];
     const def = Object.fromEntries(["linkedin", "bayt", "jadarat", "gulftalent", "naukrigulf", "indeed", "awamir", "ejob3"].map((id) => [id, chosen.includes(id)]));
     /* Gmail is on only when it is connected (and the person hasn't switched it off); never "on" for an account that was never linked */
-    const gm = await (HA.gmail?.status ? HA.gmail.status().catch(() => null) : null);
+    const gm = (await HA.gmailOn()) && HA.gmail?.status ? await HA.gmail.status().catch(() => null) : null;
     return { preferEmail: true, dailyCap: 3, hourlyCap: 0, delayMode: "auto", delayMin: 20, delayMax: 55, emailMode: "review", ...a, enabled: { ...def, gmail: !!gm?.connected, ...(a.enabled || {}) } };
   };
 
@@ -204,7 +206,10 @@
     return [...new Set((String(text || "").match(HA.EMAIL_RE) || []).map((e) => e.toLowerCase()).filter((e) => !bad.test(e)))];
   };
 
-  HA.canonUrl = (u) => { try { const x = new URL(u), hk = /^#ha-j=/.test(x.hash) ? x.hash : ""; x.hash = ""; for (const k of [...x.searchParams.keys()]) if (/^(utm_|trk|refid|trackingid|position|pagenum|origin|eBP|lipi|currentjobid|alternatechannel|refId)/i.test(k)) x.searchParams.delete(k); return x.origin + x.pathname.replace(/\/+$/, "") + (x.search || "") + hk; } catch { return String(u || ""); } };
+  /* an announcement's apply link: named as one, or an address that looks like one, or the only outside link there is. Several unknown links = none is guessed (a news link was taken once) */
+  HA.APPLY_LINK = /رابط التقديم|التقديم عبر|للتقديم|قدم|سجل (هنا|الان|الآن)|للتسجيل|التسجيل (عبر|من)|apply|register here/i;
+  HA.onlyApplyLink = (urls) => { const u = [...new Set(urls)], good = u.filter((x) => /career|jobs?\b|recruit|apply|vacanc|talent|hiring|employment|tawdif|tawtheef|workday|taleo|successfactors|greenhouse|lever\.co/i.test(x)); return good.length === 1 ? good[0] : u.length === 1 ? u[0] : ""; };
+  HA.canonUrl = (u) => { try { const x = new URL(u), li = /(^|\.)linkedin\.com$/i.test(x.hostname) && x.searchParams.get("currentJobId"); if (/^\d{6,}$/.test(li || "")) return `https://www.linkedin.com/jobs/view/${li}`; const hk = /^#ha-j=/.test(x.hash) ? x.hash : ""; x.hash = ""; for (const k of [...x.searchParams.keys()]) if (/^(utm_|trk|refid|trackingid|position|pagenum|origin|eBP|lipi|currentjobid|alternatechannel|refId)/i.test(k)) x.searchParams.delete(k); return x.origin + x.pathname.replace(/\/+$/, "") + (x.search || "") + hk; } catch { return String(u || ""); } };
 
   HA.toB64 = (u8) => { let s = ""; const C = 0x8000; for (let i = 0; i < u8.length; i += C) s += String.fromCharCode.apply(null, u8.subarray(i, i + C)); return btoa(s); };
   HA.fromB64 = (b64) => { const s = atob(b64), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; };
