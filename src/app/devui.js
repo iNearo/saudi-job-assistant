@@ -79,7 +79,7 @@
   function runCard() {
     return h("div", { class: "card", id: "dvRunCard" }, h("h2", {}, "اختبار بدون تقديم: كم ينجح في كل موقع"),
       h("p", { class: "hint", style: "margin-top:0" }, "صار في صفحة «المحاكاة» داخل البرنامج: تاخذ من وظائفك المحفوظة في كل موقع مفعّل، وتمشي خطوات كل وظيفة لين آخر خطوة وتوقف قبل الإرسال."),
-      h("a", { class: "btn p", id: "dvSiteRun", href: HA.ext.runtime.getURL("app/index.html#sim"), target: "_blank" }, "افتح المحاكاة"));
+      h("a", { class: "btn p", id: "dvSiteRun", href: HA.ext.runtime.getURL("app/index.html#settings/checks"), target: "_blank" }, "افتح إعدادات الفحص"));
   }
   function testBox(t) {
     const inp = h("input", { type: "url", id: "dvUrl", dir: "ltr", placeholder: "https://www.linkedin.com/jobs/view/…", "aria-label": "رابط وظيفة للاختبار" });

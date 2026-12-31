@@ -14,17 +14,17 @@ const done = new Promise((r) => chrome.once('exit', r));
 let seq = 0, buf = ''; const pending = new Map();
 chrome.stdio[4].setEncoding('utf8').on('data', (s) => { const parts = (buf + s).split('\0'); buf = parts.pop(); for (const p of parts) { const m = JSON.parse(p); pending.get(m.id)?.(m); pending.delete(m.id); } });
 const call = (method, params = {}, sessionId) => new Promise((res, rej) => { const id = ++seq; pending.set(id, (m) => (m.error ? rej(Error(JSON.stringify(m.error))) : res(m.result))); chrome.stdio[3].write(JSON.stringify({ method, params, sessionId, id }) + '\0'); });
-const timer = setTimeout(() => chrome.kill(), 90000);
+const timer = setTimeout(() => chrome.kill(), 180000);
 const src = (n) => readFileSync(new URL('../src/' + n + '.js', import.meta.url), 'utf8');
 let failed = 0; const ok = (name, cond, got) => { if (cond) console.log('✔', name); else { failed++; console.log('✘', name, JSON.stringify(got)); } };
 try {
   const { targetId } = await call('Target.createTarget', { url: 'about:blank' });
   const { sessionId } = await call('Target.attachToTarget', { targetId, flatten: true });
   const ev = async (expression) => { const r = await call('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, sessionId); if (r.exceptionDetails) throw Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text); return r.result.value; };
-  const STORE = `let __store={settings:{apply:{liFollow:false}}};globalThis.browser=globalThis.chrome={runtime:{id:'fixture',getURL:()=>'',sendMessage:async m=>m.type==='fill:data'?{profile:{firstName:'Test',lastName:'User',email:'test@example.com',phone:'+966551234567'},answers:{authorized:'Yes'},reviewSecs:0,liExternal:true}:{},onMessage:{addListener(fn){window.handler=fn}}},storage:{local:{get:async k=>typeof k==='string'?{[k]:__store[k]}:{...__store},set:async o=>Object.assign(__store,o)},onChanged:{addListener(){}}}};`;
+  const STORE = `let __store={settings:{apply:{liFollow:false}}};globalThis.browser=globalThis.chrome={runtime:{id:'fixture',getURL:()=>'',sendMessage:async m=>/permit$/.test(m.type)?{ok:true,go:true}:m.type==='fill:data'?{profile:{firstName:'Test',lastName:'User',email:'test@example.com',phone:'+966551234567'},answers:{authorized:'Yes'},reviewSecs:0,liExternal:true}:{},onMessage:{addListener(fn){window.handler=fn}}},storage:{local:{get:async k=>typeof k==='string'?{[k]:__store[k]}:{...__store},set:async o=>Object.assign(__store,o)},onChanged:{addListener(){}}}};`;
   const LIBS = [src('lib/util'), src('lib/guard'), src('lib/facts'), src('lib/sites'), src('lib/autofill'), src('lib/apply'), src('content/agent')].join('\n;');
   await ev([STORE, LIBS].join('\n;'));
-  const scene = async (url, body) => { const { targetId: tid } = await call('Target.createTarget', { url: 'about:blank' }); try { const { sessionId: sid } = await call('Target.attachToTarget', { targetId: tid, flatten: true }); const r = await call('Runtime.evaluate', { expression: `(async(location)=>{${STORE}\n${LIBS}\n;document.addEventListener('click',e=>{if(e.target.closest('a'))e.preventDefault()},true);\n${body}})(new URL(${JSON.stringify(url)}))`, awaitPromise: true, returnByValue: true }, sid); if (r.exceptionDetails) throw Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text); return r.result.value; } finally { await call('Target.closeTarget', { targetId: tid }).catch(() => {}); } };
+  const scene = async (url, body, during) => { const { targetId: tid } = await call('Target.createTarget', { url: 'about:blank' }); try { const { sessionId: sid } = await call('Target.attachToTarget', { targetId: tid, flatten: true }); const side = during?.(sid); const r = await call('Runtime.evaluate', { expression: `(async(location)=>{${STORE}\n${LIBS}\n;document.addEventListener('click',e=>{if(e.target.closest('a'))e.preventDefault()},true);\n${body}})(new URL(${JSON.stringify(url)}))`, awaitPromise: true, returnByValue: true }, sid); if (r.exceptionDetails) throw Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text); return r.result.value; } finally { await call('Target.closeTarget', { targetId: tid }).catch(() => {}); } };
 
   /* ---- 1. the phone rule on real DOM shapes (autofill) ---- */
   const P = { phone: '+966551234567', firstName: 'Test' };
@@ -95,7 +95,11 @@ try {
     const run=HA.apply.run({job:{title:'Data Analyst',company:'Acme'},taskId:'gate',trusted:false});
     for(let i=0;i<120&&!document.querySelector('#ha-review');i++)await new Promise(r=>setTimeout(r,250));
     await new Promise(r=>setTimeout(r,2500));early=finalClicks;text=document.querySelector('#ha-review')?.textContent||'';
-    document.querySelector('#${pick}')?.click();const r=await run;return {status:r.status,reason:r.reason||'',early,finalClicks,text,trace:r.trace.slice(-5)};`);
+    window.__press='#${pick}';const r=await run;return {status:r.status,reason:r.reason||'',early,finalClicks,text,trace:r.trace.slice(-5)};`, async (sid) => {          // the person's own press: a real mouse click, a script click is ignored by the panel
+    const ev2 = async (x) => (await call('Runtime.evaluate', { expression: x, returnByValue: true }, sid)).result?.value; let p = null;
+    for (let i = 0; i < 300 && !p; i++) { await sleep(150); p = await ev2(`(()=>{const e=window.__press&&document.querySelector(window.__press);if(!e)return null;const r=e.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()`).catch(() => null); }
+    if (p) for (const type of ['mousePressed', 'mouseReleased']) await call('Input.dispatchMouseEvent', { type, button: 'left', clickCount: 1, ...p }, sid);
+  });
   const go = await gate('ha-rv-go'), edit = await gate('ha-rv-edit'), no = await gate('ha-rv-no');
   ok('review: the panel names the job, the company and the answers, and nothing is sent while it waits', go.early === 0 && /Data Analyst — Acme/.test(go.text) && /authorized to work/.test(go.text) && /Yes/.test(go.text), go);
   ok('review: «قدّم الحين» sends once', go.finalClicks === 1 && go.status === 'submitted', go);

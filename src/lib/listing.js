@@ -62,14 +62,14 @@
   function parseDetail(html, pageUrl) {
     const main = /<main\b[\s\S]*?<\/main>/i.exec(html)?.[0] || html, ls = linesOf(main), own = hostOf(pageUrl);
     const h1 = /<h1[^>]*>([\s\S]*?)<\/h1>/i.exec(html), title = clean((h1 ? h1[1] : "").replace(/<[^>]+>/g, " "));
-    let applyUrl = "", fallback = "";
+    let applyUrl = ""; const rest = [];
     for (const m of String(html).matchAll(/<a\b[^>]*\shref="(https?:[^"]+)"[^>]*>([\s\S]*?)<\/a>/gi)) {
       const u = decode(m[1]); if (!hostOf(u) || hostOf(u) === own || SOCIAL.test(u)) continue;
       const before = clean(strip(html.slice(Math.max(0, m.index - 260), m.index)).replace(/<[^>]+>/g, " ")).slice(-110), label = clean(m[2].replace(/<[^>]+>/g, " "));
-      if (/رابط التقديم|التقديم عبر|للتقديم|قدم|apply/i.test(`${label} ${before}`)) { applyUrl = u; break; }
-      if (!fallback) fallback = u;
+      if (HA.APPLY_LINK.test(`${label} ${before}`)) { applyUrl = u; break; }
+      rest.push(u);
     }
-    applyUrl = applyUrl || fallback;
+    applyUrl = applyUrl || HA.onlyApplyLink(rest);
     let loc = section(ls, /^مكان العمل\s*[:：]?/, 4).join(" ");
     if (!loc) { const i = ls.findIndex((x) => x === "المدينة"); if (i >= 0) loc = ls[i + 1] || ""; }
     loc = clean(loc).replace(/^[\s\-–•]+/, ""); if (/^حسب الإعلان$/.test(loc)) loc = "";

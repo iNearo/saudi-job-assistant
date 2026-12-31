@@ -7,28 +7,32 @@
   <link rel="stylesheet" href="../fonts/fonts.css" />
   <link rel="icon" href="../icons/icon32.png" />
   <link rel="stylesheet" href="app.css" />
+<link rel="stylesheet" href="office.css" />
 </head>
 <body>
   <div class="shell solo" id="shell">
     <aside class="rail" id="top" aria-label="القائمة" hidden>
-      <div class="brand"><img src="../icons/icon48.png" alt="" width="28" height="28" /><span>مساعد التوظيف</span><button id="railToggle" class="ib" type="button" aria-controls="nav"></button></div>
+      <div class="brand"><svg width="32" height="32" viewBox="0 0 36 36" aria-hidden="true"><path fill="#52d9bd" d="M2 6h32L22 17H2zM11 21h11v5l-11 9z"/><path fill="#109d91" d="M22 17H11L23 6h11z"/></svg><span>توظيف</span><button id="railToggle" class="ib" type="button" aria-controls="nav"></button></div>
       <nav id="nav" class="nav" aria-label="الأقسام">
-        <button data-view="home" data-icon="layout-dashboard">نظرة عامة</button>
+        <button data-view="home" data-icon="house">الرئيسية</button>
         <button data-view="jobs" data-icon="briefcase-business">الوظائف</button>
         <button data-view="apps" data-icon="send">طلباتي</button>
         <button data-view="profile" data-icon="user">ملفي</button>
-        <button data-view="sites" data-icon="globe">المواقع</button>
-        <button data-view="sim" data-icon="play">المحاكاة</button>
         <span class="nav-gap" aria-hidden="true"></span>
         <button data-view="settings" data-icon="settings">الإعدادات</button>
       </nav>
       <div class="rail-foot" id="railFoot">
         <div id="railDebug"></div>
-        <div class="tools" id="tools"></div>
+
       </div>
     </aside>
     <aside id="side" class="side" hidden></aside>
-    <main id="main" class="wrap"></main>
+    <div class="office-main">
+      <header id="officeTop"><span class="office-crumb">مساحة العمل　/　<b id="officeTitle"></b></span>
+        <div class="tools" id="tools"></div><button class="ib" id="officeUser" type="button" aria-label="ملفي"></button>
+      </header>
+      <main id="main" class="wrap"></main>
+    </div>
   </div>
   <div id="modal-root"></div>
   <div id="toast" role="status" aria-live="polite"></div>
@@ -51,6 +55,7 @@
   <script src="../lib/cvtailor.js"></script>
   <script src="icons.js"></script>
   <script src="ui.js"></script>
+  <script src="office.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

@@ -593,7 +593,7 @@
     const twin = pool.find((e) => want && (nv(labelOf(e)) === want || nv(e.getAttribute("aria-label")) === want || nv(e.placeholder) === want) && (x.kind !== "radio" || nv(e.labels?.[0]?.innerText || e.value) === nv(x.text)));
     if (twin && (await retryOn(x, twin))) { x.el = twin; return "re-found the field by its label"; }
     if (x.kind === "select" && x.el.isConnected) {
-      const box = x.el.closest("div, label, fieldset"), opener = box && [...box.querySelectorAll('[role="combobox"], [aria-haspopup="listbox"], button')].find(vis);
+      const box = x.el.closest("div, label, fieldset"), opener = box && [...box.querySelectorAll('[role="combobox"], [aria-haspopup="listbox"], button')].find((b) => vis(b) && !(b.tagName === "BUTTON" && b.type !== "button") && !/submit|apply|send|continue|next|save|finish|إرسال|ارسال|تقديم|التالي|متابعة|حفظ/i.test(b.innerText || b.getAttribute("aria-label") || ""));          // only the list's own opener, never a form button beside it
       if (opener) {
         opener.click(); await HA.sleep(450);
         const opt = [...document.querySelectorAll('[role="option"], li[data-value], [class*="option" i]')].filter(vis).find((o) => nv(o.innerText) === nv(x.text));

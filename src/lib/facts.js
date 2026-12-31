@@ -47,7 +47,7 @@
       || /(قريب|اقارب|اقرباء|احد افراد).{0,60}(يعمل|يعملون|موظف|لدينا|الشركه|شركه)/.test(t) || /(لماذا|ليش|لم ).{0,30}(الانضمام|العمل (لدينا|معنا|في شركه))/.test(t);
   }
   const coKey = (s) => N(s).replace(/\b(the|co|company|group|ltd|llc|inc|corp|corporation|plc|holding|international|sa|ksa|saudi arabia)\b|شركه|مجموعه|القابضه|المحدوده/g, " ").replace(/[^a-z0-9\u0621-\u064a]+/g, " ").trim();
-  const sameCo = (a, b) => { const x = coKey(a), y = coKey(b); return !!x && !!y && (x === y || ` ${x} `.includes(` ${y} `) || ` ${y} `.includes(` ${x} `)); };
+  const sameCo = (a, b) => { const x = coKey(a), y = coKey(b); return !!x && x === y; };          // «Acme» is not «Acme Logistics»
   /* expected / current / accept / other, or null when it is not about pay */
   function salaryKind(q) {
     const t = N(q); if (!/\b(salary|salaries|pay|wage|compensation|remuneration|package)\b|راتب|رواتب|الاجر\b/.test(t)) return null;
@@ -60,14 +60,14 @@
   const yearsQ = (q) => { const t = N(q); return new RegExp(`${YR}.{0,45}(experience|خبر(ه|ات|تك))|(experience|خبر(ه|ات|تك)).{0,35}${YR}|how many years|كم (سنه|سنوات)|عدد سنوات`).test(t); };
   const askedYears = (q) => { const t = N(q), m = t.match(new RegExp(`(\\d{1,2})\\s*(?:\\+|plus)?\\s*(?:(?:-|–|to|الي)\\s*\\d{1,2})?\\s*\\+?\\s*${YR}`)); return m ? +m[1] : /سنتين|two years/.test(t) ? 2 : null; };
   const yesNoQ = (q) => /^(do|does|did|are|is|have|has|had|can|could|will|would|were|was|هل|عندك|لديك)\b|^(هل|عندك|لديك)( |$)/.test(N(q).replace(/^[\d.)\s*-]+/, ""));
-  const STOP = new Set(("the a an and or of in with using any work working worked professional experience experienced years year yrs role job this that your you have has do does did to for on at as is are be been how many much what least minimum more than plus over before previously ever currently current strong good hands level knowledge proficient proficiency familiar familiarity skilled skills skill tool tools total overall field industry position similar relevant related general these such area sector company companies organization practical proven solid previous basic advanced we our " +
+  const STOP = new Set(("the a an and or of in with using any work working worked professional experience experienced years year yrs role job this that your you have has do does did to for on at as is are be been how many much what least minimum more than plus over before previously ever currently current strong good hands level knowledge proficient proficiency familiar familiarity skilled skills skill tool tools total overall field industry position similar relevant related general these such area sector company companies organization practical proven solid previous basic advanced we our employment employed full-time part-time full part time today date till until now " +
     "هل لديك عندك خبره خبرات خبرتك معرفه مع في علي من كم عدد سنوات سنه سنين اي هذا المجال العمليه العمل او و التعامل استخدام مجال").split(" "));
-  const sig = (t) => [...new Set(N(t).replace(/[?؟!"'’“”«»()[\]:;*]/g, " ").split(/[\s,،]+/).map((w) => w.replace(/^[.\-]+|[.\-]+$/g, "")).filter((w) => w.length >= 2 && !/^\d+\+?$/.test(w) && !STOP.has(w)))];
+  const sig = (t) => [...new Set(N(t).replace(/[?؟!"'’“”«»()[\]:;*]/g, " ").split(/[\s,،]+/).map((w) => (/^\.net\b/.test(w) ? w.replace(/[.\-]+$/, "") : w.replace(/^[.\-]+|[.\-]+$/g, ""))).filter((w) => w.length >= 2 && !/^\d+\+?$/.test(w) && !STOP.has(w)))];
   /* the tool / subject after «with, in, using…», else what follows «have / hold / know» */
   function topicOf(q) {
-    const t = N(q), m = t.match(/(?:\b(?:with|using|in|of|on)|(?:^|\s)(?:مع|في|علي))\s+([^?؟.!؛;:\n]{2,90})/);
+    const t = N(q), m = t.match(/(?:\b(?:with|using|in|of|on)|(?:^|\s)(?:مع|في|علي))\s+((?:[^?؟.!؛;:\n]|\.(?=[a-z0-9])){2,90})/);
     if (m && sig(m[1]).length) return m[1];
-    const h = t.match(/(?:\b(?:have|hold|possess|know|speak|use)|لديك|عندك|تملك|تجيد)\s+(?:an? |any |the )?([^?؟.!;:\n]{2,70})/);
+    const h = t.match(/(?:\b(?:have|hold|possess|know|speak|use)|لديك|عندك|تملك|تجيد)\s+(?:an? |any |the )?((?:[^?؟.!;:\n]|\.(?=[a-z0-9])){2,70})/);
     return h && sig(h[1]).length ? h[1] : "";
   }
   /* every meaningful word of the subject is in the CV (any one side of «X or Y»), and not next to a «no / without» */
@@ -76,16 +76,19 @@
     const cv = HA.norm(cvText || ""); if (cv.length < 80 || !topic) return false;
     return N(topic).split(/\s+or\s+|\s+او\s+|\s*\/\s*/).some((p) => { const w = sig(p); return w.length > 0 && w.every((x) => hasWord(cv, x)); });
   };
-  /* years with one subject: only when the CV itself says the number beside it */
+  /* years with one subject: only when the CV itself says the number beside it («7 years in support, 1 year using Python» → Python 1) */
   function topicYears(topic, cvText) {
     const w = sig(topic); if (!w.length) return null; let best = null;
-    for (const line of HA.norm(cvText || "").split(/\n+|\.\s+|[•;؛]/)) { if (!w.every((x) => hasWord(line, x))) continue; const m = line.match(new RegExp(`(\\d{1,2})\\s*\\+?\\s*${YR}`)); if (m && +m[1] <= 45) best = Math.max(best || 0, +m[1]); }
+    for (const line of HA.norm(cvText || "").split(/\n+|\.\s+|[•;؛]/)) { if (!w.every((x) => hasWord(line, x))) continue;
+      const yr = (t) => [...t.matchAll(new RegExp(`(\\d{1,2})\\s*\\+?\\s*${YR}`, "g"))].map((m) => +m[1]).filter((n) => n <= 45), all = yr(line); if (!all.length) continue;
+      const own = all.length === 1 ? all : line.split(/[,،]|\band\b|\s+و(?=\d)/).filter((c) => w.every((x) => hasWord(c, x))).flatMap((c) => { const n = yr(c); return n.length === 1 ? n : []; });
+      if (own.length) best = Math.max(best || 0, ...own); }
     return best;
   }
-  const num = (v) => { const m = String(v ?? "").replace(/,/g, "").match(/\d+(?:\.\d+)?/); return m ? +m[0] : null; };
+  const num = (v) => { const m = HA.normDigits(String(v ?? "")).replace(/[,٬]/g, "").match(/\d+(?:\.\d+)?/); return m ? +m[0] : null; };
   /* → «Yes» / «No» / a number as text / null. The total is never given as the years of one tool or field. */
   function years(q, answers, cvText) {
-    const topic = /\b(total|overall)\b|اجمالي/.test(N(q)) ? "" : topicOf(q), spec = sig(topic).length > 0, total = num(answers?.yearsExp), n = askedYears(q);
+    const topic = topicOf(q), spec = sig(topic).length > 0, total = num(answers?.yearsExp), n = askedYears(q);
     let have = spec ? topicYears(topic, cvText) : total;
     if (spec && have == null && total === 0) have = 0;                                   // no work at all → none in this subject either
     if (n != null && yesNoQ(q)) return have != null ? (have >= n ? YES : NO) : spec && total != null && total < n ? NO : null;          // less in total than what is asked: less in the subject too
@@ -113,13 +116,14 @@
   const STDQ = [["relocate", /relocat|willing to move|الانتقال/], ["sponsorship", /sponsor|كفاله|نقل خدمات/], ["authorized", /(authori[sz]ed|eligible|legally|right).{0,30}work|حق العمل|مصرح/], ["notice", /notice period|available to start|start date|when can you (start|join)|earliest start|فتره الاشعار|متي (يمكنك|تقدر)|المباشره/], ["nationality", /nationalit|national\b|citizen|الجنسيه|سعودي/], ["gender", /\bgender\b|\bsex\b|(^|\s)الجنس(\s|$)/], ["maritalStatus", /marital|الحاله الاجتماعيه/]];
   const RANK = ["secondary", "diploma", "bachelor", "master", "phd"];
   const degreeIn = (t) => (/ph\.?d|doctor(ate|al)|دكتوراه/.test(t) ? 4 : /master|\bm\.?sc\b|\bmba\b|ماجستير/.test(t) ? 3 : /bachelor|\bb\.?sc\b|بكالوريوس|university degree|undergraduate|شهاده جامعيه/.test(t) ? 2 : /diploma|دبلوم/.test(t) ? 1 : -1);
+  const days = (v) => { const t = N(v); if (/immediate|now|right away|asap|فور|الان|مباشره/.test(t)) return 0; const n = /شهرين/.test(t) ? 2 : /اسبوعين/.test(t) ? 2 : num(t) ?? (/month|week|شهر|اسبوع/.test(t) ? 1 : null); return n == null ? null : /month|شهر|اشهر/.test(t) ? n * 30 : /week|اسبوع|اسابيع/.test(t) ? n * 7 : n; };
   /* → { ok, why }. ctx: { answers (confirmed), profile, cvText, company, said: [{k,a}] answers given in this run, evidence } */
   function check(q, v, ctx = {}) {
     const t = N(q), A = ctx.answers || {}, no = (why) => ({ ok: false, why }), yes = { ok: true, why: "" }, w = yn(v), cv = ctx.cvText || "", p = ctx.profile || {};
     if (!t || !String(v ?? "").trim()) return yes;
     const said = (ctx.said || []).filter((c) => N(c.k) === t).at(-1); if (said) return same(said.a, v) || N(v).includes(N(said.a)) || N(said.a).includes(N(v)) ? yes : no("يخالف جوابك في هذا الطلب");
     const saved = HA.matchAnswer(q, A.custom, q, ctx.company); if (saved && !saved.ai) return same(saved.a, v) || (N(v).length > 3 && (N(saved.a).includes(N(v)) || N(v).includes(N(saved.a)))) ? yes : no("يخالف إجابتك المحفوظة");
-    const sk = salaryKind(q); if (sk) { const s = num(A.salary), x = num(v); return sk === "expected" && s && (x === s || x === s * 12) ? yes : no(sk === "expected" ? "ما أكدت راتبك المتوقع" : "سؤال راتب ما أكدت جوابه"); }
+    const sk = salaryKind(q); if (sk) { const s = num(A.salary), x = num(v), year = /\b(annual(ly)?|yearly|per (year|annum)|a year)\b|سنوي|في السنه/.test(t), fx = /\b(usd|dollars?|aed|dirhams?|eur|euros?|gbp|pounds?|qar|kwd|bhd|omr|egp|inr)\b|[$€£]|دولار|درهم|يورو|دينار|جنيه/.test(`${t} ${N(v)}`); return sk === "expected" && s && !fx && x === (year ? s * 12 : s) ? yes : no(sk === "expected" ? "ما أكدت راتبك المتوقع" : "سؤال راتب ما أكدت جوابه"); }
     if (companyQ(q)) { const cur = N(p.curEmployer), about = ctx.company && (w === "yes") && /\b(work|worked|employed|employee)\b|عملت|موظف/.test(t) && !/relative|family|friend|spouse|قريب|اقارب|appl|تقدم/.test(t) && sig(coKey(ctx.company)).length && sig(coKey(ctx.company)).every((x) => hasWord(HA.norm(cv + "\n" + cur), x)); return about ? yes : no("سؤال يخص هذي الشركة وما فيه دليل"); }
     if (yearsQ(q)) {
       const have = years(q, A, cv); if (have == null) return no("ما فيه عدد سنوات مؤكد لهذا الشي");
@@ -131,6 +135,7 @@
     if (std && (w || ["gender", "maritalStatus", "nationality", "notice"].includes(std[0]))) {
       const mine = A[std[0]]; if (!mine) return no("ما أكدت هالمعلومة في «إجاباتي»");
       if (std[0] === "nationality" && w) { const s = String(mine).split("|").some((x) => N(x) && t.includes(N(x))); return (w === "yes") === s ? yes : no("يخالف جنسيتك المحفوظة"); }
+      if (std[0] === "notice" && !w && !same(mine, v)) { const a = days(String(mine).split("|")[0]), b = days(v); if (a == null || b == null || Math.abs(a - b) > 3) return no("يخالف موعد المباشرة اللي أكدته"); }
       return std[0] === "notice" || same(mine, v) || N(v).includes(N(String(mine).split("|")[0])) ? (std[0] === "notice" && w ? no("ما أكدت هالمعلومة في «إجاباتي»") : yes) : no("يخالف إجابتك المؤكدة");
     }
     if (HA.SENSITIVE_Q?.test(q)) return /prefer not|not wish|decline|افضل عدم/.test(N(v)) ? yes : no("سؤال شخصي جوابه عندك أنت");
@@ -159,7 +164,18 @@
   const CERTS = ["pmp", "cissp", "cisa", "cism", "ceh", "oscp", "ccna", "ccnp", "ccie", "security+", "prince2", "socpa", "acca", "cpa", "cma", "cfa", "scfhs", "pmi-acp", "six sigma", "nebosh"];
   const term = (t, x) => new RegExp(`(^|[^a-z0-9+#.])${esc(x)}(?=$|[^a-z0-9+#])`, "i").test(t);
   const MUST = /\b(required|requires?|must|mandatory|minimum|at least|essential|need(ed)?)\b|يشترط|مطلوب|لازم|الزامي|لا تقل|لا يقل|ضروري/, SOFT = /\b(preferred|preferably|a plus|is plus|advantage|advantageous|nice to have|desirable|desired|bonus|ideally|asset)\b|مفضل|يفضل|ميزه|افضليه/;
+  const NOTREQ = /\b(not|no longer) (strictly )?(required|mandatory|essential|needed|necessary|a must)\b|\bno\b[^,،]{0,30}\b(required|needed|necessary)\b|(لا|ما) (يشترط|يلزم|تشترط)|(غير|مو|ليس|ليست) (مطلوب|الزامي|ضروري|شرط)/;
   const H_SOFT = /^(preferred|nice to have|bonus|desirable|good to have|plus|المهارات المفضله|يفضل|مزايا اضافيه)/, H_MUST = /^(requirements?|qualifications?|minimum|required|must have|what (you|we).{0,25}(need|bring|looking)|who you are|skills|job requirements?|المتطلبات|الشروط|الموهلات|المهارات المطلوبه|شروط)/, H_END = /^(responsibilit|duties|about (us|the)|benefits|what we offer|key (tasks|responsib)|job description|overview|how to apply|similar jobs|people also|المهام|المسووليات|عن الشركه|المزايا|نبذه)/;
+  /* «Python required, SAP preferred» / «PMP is required, a cover letter is not»: every part keeps its own word. A part with no word of its own follows the parts around it, and «required» wins when they disagree */
+  const word = (p) => (NOTREQ.test(p) ? "soft" : SOFT.test(p) ? "soft" : MUST.test(p) ? "must" : "");
+  function clauses(x) {
+    if (!(NOTREQ.test(x) || SOFT.test(x)) || !MUST.test(x.replace(new RegExp(NOTREQ.source, "g"), " "))) return [{ x, k: word(x) }];
+    /* «Python (required)» stays one part; «(cover letter not required)» is a part of its own */
+    let ps = x.replace(/\(([^()]*)\)/g, (_, c) => (c.trim().split(/\s+/).length <= 2 ? ` ${c} ` : `, ${c} ,`)).split(/[,،]|[\/:](?=[^\/:]*\b(?:not|no longer)\b)|\s[-–—|]\s|\bbut\b|\bwhile\b|\bhowever\b|\s+و(?=(?:لا|ما) (?:يشترط|يلزم|تشترط))|\s+(?:لكن|ولكن)\s+/);
+    ps = ps.flatMap((p) => { const at = [...p.matchAll(/\band\b/g)].find((m) => word(p.slice(0, m.index)) === "must" && word(p.slice(m.index)) === "soft" || word(p.slice(0, m.index)) === "soft" && word(p.slice(m.index)) === "must"); return at ? [p.slice(0, at.index), p.slice(at.index + 3)] : [p]; }).map((p) => p.trim()).filter(Boolean);
+    const ks = ps.map(word);
+    return ps.map((p, i) => { if (ks[i]) return { x: p, k: ks[i] }; const a = ks.slice(0, i).reverse().find(Boolean), b = ks.slice(i + 1).find(Boolean); return { x: p, k: a === "must" || b === "must" ? "must" : a || b || "" }; });
+  }
   function lines(desc) {
     let sec = ""; const out = [];
     for (const raw of HA.norm(desc).split(/\n+|[•·▪●;؛]|(?<=[a-z\u0621-\u064a)])\.\s+/)) {
@@ -167,7 +183,7 @@
       const head = x.length < 70 && (/[:：]$/.test(x) || x.split(" ").length <= 6);
       if (head) { if (H_SOFT.test(x)) { sec = "soft"; if (/[:：]$/.test(x) || x.split(" ").length <= 3) continue; } else if (H_MUST.test(x)) { sec = "must"; } else if (H_END.test(x)) { sec = ""; } }
       if (/\d+\s*%|applicants|other candidates/.test(x)) continue;          // LinkedIn's applicant statistics are not requirements
-      out.push({ x, kind: SOFT.test(x) || (sec === "soft" && !MUST.test(x)) ? "soft" : MUST.test(x) ? "must" : sec === "must" ? "listed" : "" });
+      for (const p of clauses(x)) out.push({ x: p.x, kind: p.k === "soft" || (sec === "soft" && p.k !== "must") ? "soft" : p.k === "must" ? "must" : sec === "must" ? "listed" : "" });
     }
     return out;
   }
@@ -175,7 +191,7 @@
   const famOf = (t) => FAM.filter(([, re]) => re.test(t)).map(([k]) => k);
   function fit(desc, { cvText = "", profile = {}, answers = {} } = {}) {
     const res = { verdict: "ok", unmet: [], unknown: [], preferred: [], have: [], missing: [], coverage: null, yearsNeeded: null, skipped: false };
-    if (String(desc || "").length < 150) return { ...res, skipped: true };
+    const short = String(desc || "").trim().length < 150; if (!String(desc || "").trim()) return { ...res, skipped: true };          // a short ad is still read: what it does ask for counts
     const L = lines(desc), must = L.filter((l) => l.kind === "must" || l.kind === "listed"), cv = HA.norm(cvText), total = num(answers.yearsExp), noCv = cv.length < 80;
     const said = (q) => { const m = HA.matchAnswer(q, answers.custom, q); return m && !m.ai ? yn(m.a) : ""; };
     const ask = (q, why, key) => { const s = key ? "" : said(q); if (s === "yes") return; if (s === "no") res.unmet.push({ t: q, why: `${why}، وجاوبت «لا»` }); else if (!res.unknown.some((u) => u.q === q)) res.unknown.push({ q, why, options: key ? [] : ["نعم", "لا"], ...(key ? { key } : {}) }); };
@@ -188,6 +204,12 @@
       if (ns.length && Math.min(...ns) > need) { need = Math.min(...ns); topic = x; }
     }
     res.yearsNeeded = need || null;
+    /* years with one named tool are proved by the CV for that tool, never by the total */
+    for (const { x, kind } of L) {
+      if (kind !== "must" && kind !== "listed") continue;
+      for (const s of SKILLS) { const m = x.match(new RegExp(`(\\d{1,2})\\s*\\+?\\s*(?:(?:-|–|to|الي)\\s*\\d{1,2})?\\s*\\+?\\s*${YR}[^.\\n]{0,25}?(?:experience|خبره)?\\s*(?:with|using|in|of|في|مع)\\s+${esc(s)}(?=$|[^a-z0-9+#])`)); if (!m || (total != null && total < +m[1])) continue;
+        const have = topicYears(s, cvText); if (have == null) ask(`عندك ${+m[1]} سنوات خبرة في ${s}؟`, `الوظيفة تطلب ${+m[1]} سنوات في ${s}`); else if (have < +m[1]) res.unmet.push({ t: `${+m[1]} سنوات في ${s}`, why: `تطلب ${+m[1]} سنوات في ${s} وعندك ${have}` }); }
+    }
     if (need) { if (total == null) ask("كم سنوات خبرتك الإجمالية؟", `الوظيفة تطلب ${need} سنوات خبرة`, "yearsExp"); else if (total < need) { res.unmet.push({ t: `${need} سنوات خبرة`, why: `تطلب ${need} سنوات وعندك ${total}` }); res.missing.push(`${need}+ سنوات خبرة`); } }
     /* degree level and field: fit by the field, or by projects and operating experience when the ad accepts a related field */
     const tags = SKILLS.filter((s) => must.some((l) => term(l.x, s))), got = tags.filter((s) => term(cv, s) || said(`عندك خبرة في ${s}؟`) === "yes");
@@ -205,11 +227,17 @@
     }
     if (lvl > 0 && rk < 0) ask("وش أعلى مؤهل عندك؟", "الوظيفة تشترط مؤهل", "eduLevel"); else if (lvl > rk && lvl > 0) { const nm = ["", "دبلوم", "بكالوريوس", "ماجستير", "دكتوراه"][lvl]; res.unmet.push({ t: nm, why: `يشترط ${nm} ومؤهلك أقل` }); res.missing.push(nm); }
     /* certificates and skills: not in the CV = unknown, never «he has none» */
-    for (const c of CERTS) if (must.some((l) => l.kind === "must" && term(l.x, c)) && !term(cv, c)) { res.missing.push(c.toUpperCase()); ask(`عندك شهادة ${c.toUpperCase()}؟`, "شهادة إلزامية وما هي في سيرتك"); }
+    for (const l of must) {
+      const cs = CERTS.filter((c) => term(l.x, c)); if (!cs.length) continue;
+      const at = cs.map((c) => l.x.indexOf(c)), mid = l.x.slice(Math.min(...at), Math.max(...at));          // the words between the names decide, not a «24/7» elsewhere in the line
+      if (cs.length > 1 && !/\band\b|\sو/.test(mid) && (/\bor\b|\/|(^|\s)او(\s|$)/.test(mid) || /any of|one of|احد|احدي/.test(l.x))) { if (cs.some((c) => term(cv, c) || said(`عندك شهادة ${c.toUpperCase()}؟`) === "yes")) continue; ask(`عندك وحدة من شهادات ${cs.map((c) => c.toUpperCase()).join(" / ")}؟`, "الوظيفة تطلب وحدة منها"); continue; }          // «CCNA or CCNP»: one is enough
+      for (const c of cs) if (!term(cv, c)) { res.missing.push(c.toUpperCase()); ask(`عندك شهادة ${c.toUpperCase()}؟`, "شهادة إلزامية وما هي في سيرتك"); }
+    }
     if (!noCv) for (const s of tags) { if (got.includes(s)) { res.have.push(s); continue; } res.missing.push(s); if (must.some((l) => l.kind === "must" && term(l.x, s))) ask(`عندك خبرة في ${s}؟`, "مهارة إلزامية وما هي في سيرتك"); }
     if (tags.length >= 3 && !noCv) { res.coverage = Math.round((got.length / tags.length) * 100); if (res.coverage < 30) for (const s of tags.filter((k) => !got.includes(k)).slice(0, 3)) ask(`عندك خبرة في ${s}؟`, `سيرتك تغطي ${res.coverage}% من المهارات المطلوبة`); }
     for (const s of [...SKILLS, ...CERTS]) if (!tags.includes(s) && L.some((l) => l.kind === "soft" && term(l.x, s))) res.preferred.push({ t: s, have: term(cv, s) });
     res.missing = [...new Set(res.missing)]; res.have = [...new Set(res.have)];
+    res.skipped = short && !res.unmet.length && !res.unknown.length;
     res.verdict = res.unmet.length ? "no" : res.unknown.length ? "review" : "ok";
     return res;
   }

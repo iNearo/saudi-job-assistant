@@ -419,7 +419,12 @@
 
   /* ---------- applications ---------- */
   const STATUSES = ["applied", "replied", "interview", "offer", "rejected", "failed", "withdrawn", "needs_user", "dry_run"];
+  /* a press that may have sent an application is written down BEFORE it happens and stays until its result is known, whatever ends the run (stop, skip, time-out, a closed browser).
+     kind "final" = the last button; anything else = a first «Apply» that may only open the form. A retry never wipes an earlier «final» (was): only a confirmation or his own word does */
+  const markSent = (id, run, kind) => id ? HA.store.patch("sentMarks", (m) => { const o = m[id], was = o?.kind === "final" ? { at: o.at, run: o.run } : o?.was; m[id] = { at: Date.now(), run, kind, ...(was && kind !== "final" ? { was } : {}) }; const k = Object.keys(m); if (k.length > 1000) for (const x of k.sort((a, b) => m[a].at - m[b].at).slice(0, k.length - 1000)) delete m[x]; return m; }, {}) : null;
+  const clearSent = (id, softOnly) => id ? HA.store.patch("sentMarks", (m) => { const o = m[id]; if (!o || (softOnly && o.kind === "final")) return m; if (softOnly && o.was) m[id] = { ...o.was, kind: "final" }; else delete m[id]; return m; }, {}) : null;
   async function setApp(id, patch, note) {
+    if (patch.status === "applied") await clearSent(id);
     await HA.store.patch("apps", (apps) => {
       const a = apps[id] || { history: [] };
       if (!Array.isArray(a.history)) a.history = [];          // older / imported records may have none
@@ -551,7 +556,7 @@
     const patch = { status, via: res.via || "site", site: res.site || job.source, title: job.title, company: job.company, url: job.url, source: job.source, reason: res.reason || "", questions: res.questions || [], answers: res.answers || [], link: res.url || "", check: res.check || null, cvUsed: res.cvUsed || null, trace: (res.trace || []).slice(-30), lastTry: Date.now() };
     if (capKey) patch.capSite = capKey;                                       // the site the daily cap counts it against
     if (res.tailor) patch.tailored = { at: res.tailor.at, headline: res.tailor.headline || "", gaps: res.tailor.gaps || [], reordered: res.tailor.reordered || 0 };
-    if (status === "applied") { const rk = HA.guard.roleKey(job.company, job.title); if (rk) await HA.store.patch("appliedRoles", (m) => { const h0 = (m[rk]?.list || (m[rk] ? [m[rk]] : [])).filter((x) => x.jobId !== job.id); m[rk] = { company: job.company, title: job.title, list: [...h0, { jobId: job.id, url: job.url, site: job.source, at: Date.now() }].slice(-10) }; return m; }, {}); }      // company + role, never again on any site
+    if (status === "applied" || res.reason === "unconfirmed") { const rk = HA.guard.roleKey(job.company, job.title); if (rk) await HA.store.patch("appliedRoles", (m) => { const h0 = (m[rk]?.list || (m[rk] ? [m[rk]] : [])).filter((x) => x.jobId !== job.id); m[rk] = { company: job.company, title: job.title, list: [...h0, { jobId: job.id, url: job.url, site: job.source, at: Date.now() }].slice(-10) }; return m; }, {}); }      // company + role, never again on any site
     if (status === "applied") { patch.appliedAt = Date.now(); patch.cvId = await HA.cvlib.currentId().catch(() => null); }
     if (res.status === "closed") patch.reason = "closed";
     await setApp(job.id, patch, status === "applied" ? (res.status === "already" ? "مقدّم مسبقاً" : "قدّم الإضافة نيابة عنك") : res.reason || "");
@@ -610,7 +615,8 @@
     },
     "job:save": async ({ job, status }) => { const r = await upsertJobs([job]); const id = r.ids[0]; if (status) await HA.store.patch("jobs", (j) => { if (j[id]) j[id].status = status; return j; }, {}); return { id }; },
     "job:status": async ({ id, status }) => { await HA.store.patch("jobs", (j) => { if (j[id]) j[id].status = status; return j; }, {}); return {}; },
-    "app:set": async ({ id, status, via, note }) => { if (!STATUSES.includes(status)) throw new Error("حالة غير معروفة"); const jobs = await HA.store.get("jobs", {}); const j = jobs[id]; await setApp(id, { status, via: via || "manual", ...(status === "applied" ? { appliedAt: Date.now() } : {}), title: j?.title, company: j?.company, url: j?.url, source: j?.source }, note); return {}; },
+    "app:set": async ({ id, status, via, note }) => { if (!STATUSES.includes(status)) throw new Error("حالة غير معروفة"); await clearSent(id);          // he says himself what happened
+      const jobs = await HA.store.get("jobs", {}); const j = jobs[id]; await setApp(id, { status, reason: "", via: via || "manual", ...(status === "applied" ? { appliedAt: Date.now() } : {}), title: j?.title, company: j?.company, url: j?.url, source: j?.source }, note); return {}; },
     "ai:answers": async ({ questions, jobTitle, company }) => {
       try {
         const ai = await HA.ai.cfg(); if (!HA.ai.usable(ai)) return { ok: false, why: "no_ai", answers: [] };
@@ -633,7 +639,8 @@
         return { ok: true, answers: out };
       } catch (e) { return { ok: false, why: String(e.message || e).slice(0, 100), answers: [] }; }
     },
-    "fill:data": async (_m, sender) => { const SETX = await HA.store.get("settings", {}); let profile = await HA.store.get("profile", null); if (profile && !profile.city) profile = { ...profile, city: HA.cityFromCv?.((await HA.store.get("cv", null))?.text) || "" }; const task = sender?.tab ? Object.values(await HA.store.get("applyTasks", {})).find((t) => t.tabId === sender.tab.id) : null, tcv = task ? await HA.cvtailor.file(task.id) : null; const cvF = tcv || (await HA.store.get("cvFile", null)), cvMeta = await HA.store.get("cv", null); return { profile, cvFile: cvF, cvInfo: { name: cvF?.name || "", tailored: !!tcv, has: !!cvF?.b64 || !!cvF?.data, at: cvMeta?.at || cvMeta?.updatedAt || null, chars: String(cvMeta?.text || "").length },  photoFile: await HA.store.get("photoFile", null), docs: await HA.store.get("docs", []), answers: { ...(await HA.getAnswers()), company: task?.job?.company || (sender?.tab ? (await HA.agent.byTab(sender.tab.id))?.jobCompany : "") || "" }, autoSubmit: SETX.apply?.autoSubmit === true, cvText: String((await HA.store.get("cv", null))?.text || "").slice(0, 30000), jobText: await (async () => { const j = task ? (await HA.store.get("jobs", {}))[task.id] : null; return j ? `${j.title || ""}\n${j.salary || ""}\n${String(j.description || j.snippet || "").slice(0, 6000)}` : ""; })(), reqCheck: ((await HA.store.get("settings", {})).apply || {}).reqCheck !== false, reqStrict: ((await HA.store.get("settings", {})).apply || {}).strict === true, trusted: ((await HA.store.get("settings", {})).apply || {}).trusted !== false, aiForms: ((await HA.store.get("settings", {})).answers || {}).aiForms !== false, reviewSecs: Number.isFinite(Number(SETX.apply?.reviewSecs)) && SETX.apply?.reviewSecs !== "" && SETX.apply?.reviewSecs != null ? Number(SETX.apply.reviewSecs) : 10, liExternal: ((await HA.store.get("settings", {})).apply || {}).liExternal !== false }; },
+    "fill:data": async (_m, sender) => { const SETX = await HA.store.get("settings", {}); let profile = await HA.store.get("profile", null); if (profile && !profile.city) profile = { ...profile, city: HA.cityFromCv?.((await HA.store.get("cv", null))?.text) || "" }; const task = sender?.tab ? Object.values(await HA.store.get("applyTasks", {})).find((t) => t.tabId === sender.tab.id) : null, agr = !task && sender?.tab ? await HA.agent.byTab(sender.tab.id) : null, who = task || (agr && agr.stage !== "done" ? { id: agr.jobId, tailor: agr.tailor } : null), tcv = who?.id ? await HA.cvtailor.file(who.id, who.tailor) : null;          // the script and the agent attach the same file
+      const cvF = tcv || (await HA.store.get("cvFile", null)), cvMeta = await HA.store.get("cv", null); return { profile, cvFile: cvF, cvInfo: { name: cvF?.name || "", tailored: !!tcv, has: !!cvF?.b64 || !!cvF?.data, at: cvMeta?.at || cvMeta?.updatedAt || null, chars: String(cvMeta?.text || "").length },  photoFile: await HA.store.get("photoFile", null), docs: await HA.store.get("docs", []), answers: { ...(await HA.getAnswers()), company: task?.job?.company || (sender?.tab ? (await HA.agent.byTab(sender.tab.id))?.jobCompany : "") || "" }, autoSubmit: SETX.apply?.autoSubmit === true, cvText: String((await HA.store.get("cv", null))?.text || "").slice(0, 30000), jobText: await (async () => { const j = task ? (await HA.store.get("jobs", {}))[task.id] : null; return j ? `${j.title || ""}\n${j.salary || ""}\n${String(j.description || j.snippet || "").slice(0, 6000)}` : ""; })(), reqCheck: ((await HA.store.get("settings", {})).apply || {}).reqCheck !== false, reqStrict: ((await HA.store.get("settings", {})).apply || {}).strict === true, trusted: ((await HA.store.get("settings", {})).apply || {}).trusted !== false, aiForms: ((await HA.store.get("settings", {})).answers || {}).aiForms !== false, reviewSecs: Number.isFinite(Number(SETX.apply?.reviewSecs)) && SETX.apply?.reviewSecs !== "" && SETX.apply?.reviewSecs != null ? Number(SETX.apply.reviewSecs) : 10, liExternal: ((await HA.store.get("settings", {})).apply || {}).liExternal !== false }; },
     "fill:file": async ({ id }) => { const meta = (await HA.store.get("docs", [])).find((d) => d.id === id); const b64 = meta && (await HA.store.get("docb:" + id, null)); if (!b64) throw new Error("المستند غير موجود"); return { file: { name: meta.name, type: meta.type, b64 } }; },
     "accounts:check": async ({ platform, open }) => { for (const pl of platform ? [platform] : SITE_PLATFORMS) await (CHECKING[pl + ":" + !!open] ||= checkAccount(pl, open).finally(() => delete CHECKING[pl + ":" + !!open])); return { accounts: await HA.store.get("accounts", {}) }; },
     "account:login": async ({ platform }) => startLoginWatch(platform),
@@ -643,10 +650,22 @@
       await HA.store.patch("applyTasks", (m) => {
         const t = Object.values(m).find((x) => x.tabId === sender.tab.id && !x.result); if (!t) return m;
         if (t.hops >= 8) { t.result = { status: "failed", reason: "تنقّل كثير بين الصفحات", trace: [] }; return m; }
-        t.hops++; out = { taskId: t.taskId, id: t.id, job: t.job, dryRun: t.dryRun, hops: t.hops }; return m;
+        t.hops++; out = { taskId: t.taskId, id: t.id, job: t.job, dryRun: t.dryRun, hops: t.hops, review: !!t.review, sent: !!t.sentAt }; return m;
       }, {});
       return { task: out };
     },
+    /* the last word before a press on a site's page: the run, its task and its tab must still be the same, and a simulation never gets a press that may send */
+    "apply:permit": async ({ taskId, kind }, sender) => {
+      const rs = await HA.engine.get(); let go = null;
+      await HA.store.patch("applyTasks", (m) => {
+        const t = m[taskId]; if (!t || t.result || t.tabId !== sender?.tab?.id || !rs?.running || rs.id !== t.runId || (t.dryRun && kind) || HA.engine.cancelled(rs, t.tabId)) return m;
+        go = t; if (kind === "final") t.sentAt = Date.now(); return m;
+      }, {});
+      if (go && kind) await HA.core.markSent(go.id, go.runId, kind);
+      return { go: !!go };
+    },
+    "apply:opened": async ({ taskId }) => { const t = (await HA.store.get("applyTasks", {}))[taskId]; if (t) await HA.core.clearSent(t.id, true); return {}; },
+    "apply:step": async ({ taskId, step }) => { await HA.store.patch("applyTasks", (m) => { if (m[taskId]) m[taskId].step = String(step || "").slice(0, 120); return m; }, {}); return {}; },
     /* a click the page can't tell from a real one (the site ignored our scripted click): the browser's debugger presses the mouse at the given point. Optional «debugger» permission; the browser shows its own bar while attached. */
     "apply:trustedClick": async ({ x, y }, sender) => {
       const tabId = sender?.tab?.id; if (!tabId) return { ok: false, why: "no tab" };
@@ -712,7 +731,7 @@
   });
   HA.agent.setApp = setApp;
   /* what the apply engine (background/engine.js) uses */
-  HA.core = { recordApply, setApp, offSite, hostPlatform };
+  HA.core = { markSent, clearSent, recordApply, setApp, offSite, hostPlatform };
   Object.assign(H, HA.agent.handlers, HA.engine.handlers, HA.devlog.handlers);
   ext.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     const h = H[msg?.type];
@@ -722,7 +741,7 @@
   });
 
   /* ---------- resilience: a worker that woke up continues a search; a run is never continued by itself ---------- */
-  async function resume() { HA.agent?.resume?.(); await HA.engine.reset("توقف التشغيل (المتصفح أوقف الإضافة مؤقتاً) — اضغط ابدأ من جديد"); const st = await HA.store.get("searchState", null); if (st?.running) loop(); else await ext.alarms.clear("ha-watch").catch(() => {}); }          // no search left: the minute alarm stops waking the browser (it logged «extension started» every minute)
+  async function resume() { await HA.engine.reset("توقف التشغيل (المتصفح أوقف الإضافة مؤقتاً) — اضغط ابدأ من جديد"); HA.agent?.resume?.(); const st = await HA.store.get("searchState", null); if (st?.running) loop(); else await ext.alarms.clear("ha-watch").catch(() => {}); }          // no search left: the minute alarm stops waking the browser (it logged «extension started» every minute)
   const MAIL_ALARM = 'ha-mail-signals';
   async function mailSchedule() {
     if ((await HA.store.get('settings',{})).mailWatch !== true) {

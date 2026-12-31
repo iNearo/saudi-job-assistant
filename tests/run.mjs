@@ -209,10 +209,10 @@ t('worker and Firefox load the same', () => assert.deepEqual([...sw.matchAll(/"\
   const applySrc = await readFile(new URL('lib/apply.js', src), 'utf8'), sitesSrc = await readFile(new URL('lib/sites.js', src), 'utf8');
   const FIN = new RegExp(applySrc.match(/const FINALISH = \/(.+)\/i;/)[1], "i");      // the engine's own rule
   t('final-looking Next is caught', () => { for (const l of ['Submit', 'Send application', 'Finish', 'Review and submit', 'إرسال الطلب', 'إنهاء', 'اعتماد']) assert.match(l, FIN, l); for (const l of ['Next', 'Continue', 'Review', 'التالي', 'متابعة', 'Save and continue']) assert.doesNotMatch(l, FIN, l); });
-  t('dry run pauses at a final-looking Next', () => assert.match(applySrc, /if \(\(o\.dryRun \|\| cfg\.userSubmits\) && FINALISH\.test\(LBL\(nxt\)\)\)[^\n]*return pauseAtFinal\(o, nxt, step, done, !o\.dryRun\)/));
+  t('dry run pauses at a final-looking Next', () => assert.match(applySrc, /if \(\(o\.dryRun \|\| cfg\.userSubmits\) && maySend\(nxt\)\)[^\n]*return pauseAtFinal\(o, nxt, step, done, !o\.dryRun\)/));
   t('buttons are ranked, not first-found', () => { assert.match(applySrc, /cand\.sort\(\(a, b\) => b\.s - a\.s\)/); assert.match(applySrc, /covered by «/); assert.doesNotMatch(applySrc, /const findBtn = \(root, re, opts = \{\}\) => deepAll\(BTN, root\)\.filter/); });
   t('sign-in / sign-up is never a form step', () => { assert.match(applySrc, /if \(NOT_A_STEP\.test\(lbl\) && !NOT_A_STEP\.test\(re\.source\)\)/); assert.match('Continue with Google', new RegExp(applySrc.match(/const NOT_A_STEP = \/(.+)\/i;/)[1], 'i')); });
-  t('every scripted press and miss is logged', () => { assert.match(applySrc, /const gclick = async \(e, purpose\) => \{ await HA\.userGate\.wait\(\); logPick\(e, purpose\); click\(e\); \};/); assert.ok((applySrc.match(/logMiss\(/g) || []).length >= 8); });
+  t('every scripted press and miss is logged', () => { assert.match(applySrc, /const gclick = async \(e, purpose, kind\) => \{ await HA\.userGate\.wait\(\); await permit\(kind\); logPick\(e, purpose\); click\(e\); \};/); assert.ok((applySrc.match(/logMiss\(/g) || []).length >= 8); });
   t('empty search pages give a reason', () => { assert.match(sitesSrc, /if \(!all\.size && !HA\.sites\.note\) HA\.sites\.note = emptyWhy\(\);/); assert.match(sitesSrc, /!NO_RESULTS\.test\(bodyTop\(\)\)/); });
 }
 // the self-debug engineer: tries safe fixes one by one and verifies each; never accepts, never closes the form's own box, keeps final-submit rules
@@ -222,7 +222,7 @@ t('worker and Firefox load the same', () => assert.deepEqual([...sw.matchAll(/"\
   t('engineer closes pop-ups only with close / reject words', () => { for (const l of ['Close', 'Reject all', 'Not now', 'إغلاق', 'لاحقاً']) assert.match(l, CLOSE, l); for (const l of ['Accept', 'Accept all', 'I agree', 'موافق', 'Submit']) assert.doesNotMatch(l, CLOSE, l); });
   t('engineer never closes the box the form lives in', () => assert.match(ap, /!\(keep && \(b\.contains\(keep\) \|\| keep\.contains\?\.\(b\)\)\)/));
   t('engineer is switched by Self-Debug and verifies each fix', () => { assert.match(ap, /if \(\(await HA\.devlog\?\.healOn\?\.\(\)\) === false\) return null;/); assert.match(ap, /v = await verify\(\)/); });
-  t('a retried Next keeps the final-submit rule', () => assert.match(ap, /const press = async \(\) => \{ if \(\(o\.dryRun \|\| cfg\.userSubmits\) && FINALISH\.test\(LBL\(nxt\)\)\) return false;/));
+  t('a retried Next keeps the final-submit rule', () => assert.match(ap, /const press = async \(\) => \{ if \(maySend\(nxt\)\) return false;/));
   t('a final-looking button the engineer found is treated as the submit', () => assert.match(ap, /const submit = findBtn\(root, cfg\.submit\) \|\| fin;/));
   t('what worked is remembered per site', () => { assert.match(ap, /remember\("next", nxt\)/); assert.match(ap, /worked on this site before/); });
 }
@@ -306,7 +306,7 @@ t('worker and Firefox load the same', () => assert.deepEqual([...sw.matchAll(/"\
   t('the engine kicks the job page after writing its task', async () => assert.match(await readFile(new URL('background/engine.js', src), 'utf8'), /await ext\.tabs\.sendMessage\(tab\.id, \{ type: "apply:kick" \}\)/));
   t('LinkedIn external Apply: the new tab is awaited and opened BEFORE the agent starts; on by default', async () => {
     const e = await readFile(new URL('background/engine.js', src), 'utf8'), m = await readFile(new URL('background/main.js', src), 'utf8');
-    const wait = e.indexOf('if (res.reason === "external" && !res.url) for (let w = 0; w < 20 && !popped.has(tab.id); w++)'), go = e.indexOf('await go(tab.id, res.url, show); }', wait), ag = e.indexOf('const ag = await agent(job, tab, s, hint, slot)', wait);
+    const wait = e.indexOf('if (res.reason === "external" && !res.url) for (let w = 0; w < 20 && !popped.has(tab.id); w++)'), go = e.indexOf('await go(tab.id, res.url, show); }', wait), ag = e.indexOf('const ag = await agent(job, tab, s, hint, slot, review)', wait);
     assert.ok(wait > 0 && go > wait && ag > go, 'wait → go → agent');
     assert.match(e, /opener = \(await ext\.tabs\.get\(t\.id\)\.catch\(\(\) => null\)\)\?\.openerTabId/);
     assert.match(e, /\/safety\\\/go\|\\\/redir\\\/\//);
@@ -484,7 +484,7 @@ t('worker and Firefox load the same', () => assert.deepEqual([...sw.matchAll(/"\
 // a test run never presses NaukriGulf's / GulfTalent's apply button: for a signed-in profile it may send the application in one click
 {
   const ap = await readFile(new URL('lib/apply.js', src), 'utf8');
-  t('dry run stops before one-click apply', () => assert.match(ap, /if \(o\.dryRun && \(site === "naukrigulf" \|\| site === "gulftalent"\)\) \{[^\n]*return pauseAtFinal\(o, btn, step, done\); \}\r?\n\s*step\(`ضغط/));
+  t('a job board first «Apply» goes through entryStop everywhere', () => { assert.equal((ap.match(/await entryStop\(/g) || []).length, 3); assert.equal((ap.match(/"apply \(approved\)", "entry"\)/g) || []).length, 3); });
 }
 // the agent treats NaukriGulf's / GulfTalent's «Apply» as the final submit (confirmation needed, paused on a test run)
 {
@@ -513,7 +513,7 @@ t('worker and Firefox load the same', () => assert.deepEqual([...sw.matchAll(/"\
     assert.ok(!man.permissions.includes('identity')); assert.ok(man.background.scripts.includes('lib/gmail.js'));
     assert.match(gm, /nafath\|نفاذ\|absher/); const ba2 = await readFile(new URL('background/agent.js', src), 'utf8'); assert.ok(ba2.includes('const since = want === "code" ? Math.max(run.otpAt - 45e3, (run.otpUsedAt || 0) + 1)') && ba2.includes('the site turned the code down'), 'only a code sent after the code screen');
   });
-  t('agent: one-click apply is final on the job boards', () => assert.ok(ca.includes('inForm || /(^|\\.)(naukrigulf\\.com|gulftalent\\.com|bayt\\.com|jadarat\\.sa)$/i.test(location.hostname)))) return "final";')));
+  t('agent: one-click apply is final on the job boards', () => assert.ok(ca.includes('inForm || /(^|\\.)(naukrigulf\\.com|gulftalent\\.com|bayt\\.com|jadarat\\.sa|indeed\\.com)$/i.test(location.hostname)))) return "final";')));
   t('agent: «Apply» is final only in a form with applicant fields (not a search box, not a default-submit <button>)', () => { assert.ok(ca.includes('inForm = !!form && applicantForm(form)')); assert.ok(!/el\.type === "submit" \|\| inForm/.test(ca)); assert.match(ca, /\["hidden", "submit", "button", "search", "image", "reset"\]/); });
 }
 // a hidden page (minimized OR covered by another window) gets no real click, and one unanswered click ends them for that page

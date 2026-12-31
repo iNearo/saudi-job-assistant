@@ -89,13 +89,76 @@ await t('a job he does not qualify for is ranked weak', () => {
   const goals = { tracks: ['entry'], titles: [], titlesAll: true, placesAll: true }, job = { title: 'Support Engineer', location: 'Riyadh', description: ad('Requirements:\n- Minimum 9 years of experience') };
   const s = HA.scoreJob(job, goals, { text: CV, tokenSet: new Set(HA.tokens(CV)), facts: { cvText: CV, profile, answers: ans({ yearsExp: '3' }) } }); assert.ok(s.score <= 3); assert.equal(s.verdict, 'weak'); assert.match(s.why[0], /شرط إلزامي/);
 });
+await t('a short ad is still checked', () => {
+  const o = { cvText: CV, profile, answers: ans({ yearsExp: '1' }) }; assert.equal(X.fit('Minimum 5 years of experience required.', o).verdict, 'no'); assert.equal(X.fit('يشترط خبرة 5 سنوات', o).verdict, 'no');
+  assert.equal(X.fit('Join our team', o).skipped, true); assert.equal(X.fit('', o).skipped, true);
+});
+await t('mandatory, preferred and «not required» in one line', () => {
+  const a = fit('Requirements:\n- Python is required, SAP preferred', { yearsExp: '3' }); assert.ok(a.unknown.some((u) => /python/.test(u.q)), JSON.stringify(a)); assert.ok(!a.unknown.some((u) => /sap/.test(u.q))); assert.ok(a.preferred.some((x) => x.t === 'sap'));
+  for (const s of ['PMP is not required', 'لا يشترط شهادة PMP', 'شهادة PMP غير مطلوبة']) assert.equal(fit('Requirements:\n- ' + s, { yearsExp: '3' }).verdict, 'ok', s);
+  assert.equal(fit('المتطلبات:\n- CCNA', { yearsExp: '3' }).verdict, 'review');
+});
+await t('«not required» never hides a real requirement in the same line', () => {
+  const L = [['PMP is required, cover letter is not required', 'review'], ['No remote work, PMP required', 'review'], ['PMP is required and a cover letter is not required', 'review'], ['Minimum 10 years of experience required, a degree is not required', 'no'], ['يشترط خبرة لا تقل عن 10 سنوات ولا يشترط وجود شهادة', 'no'], ['Python, SAP and Oracle are required, Java preferred', 'review'], ['PMP is required (cover letter not required)', 'review'], ['PMP required - relocation not required', 'review'], ['PMP required/relocation not required', 'review'], ['PMP required: relocation not required', 'review'], ['Excel (required), SAP (preferred)', 'ok']];
+  for (const [s, v] of L) assert.equal(fit('Requirements:\n- ' + s, { yearsExp: '6' }).verdict, v, s);
+});
+await t('one of several certificates is enough', () => {
+  const o = (cv) => X.fit(ad('Qualifications:\n- CCNA or CCNP or CCIE'), { cvText: cv, profile, answers: ans({ yearsExp: '3' }) }); assert.equal(o(CV + '\nCCNP').verdict, 'ok'); assert.equal(o(CV).unknown.length, 1);
+  assert.equal(X.fit(ad('Requirements:\n- PMP and CISSP certification required for a 24/7 operation'), { cvText: CV + '\nPMP', profile, answers: ans({ yearsExp: '3' }) }).verdict, 'review', 'both are asked for');
+});
+await t('the note beside a button: does pressing it send?', () => {
+  const S = HA.agreement.clickSends;
+  for (const s of ['By clicking Continue you submit your application.', 'By continuing, you submit your application', 'Your application will be submitted when you click Continue', 'Clicking Continue submits your application', 'سيتم إرسال طلبك عند الضغط على متابعة', 'بالضغط على متابعة يتم إرسال الطلب', 'By clicking Continue your application will be submitted', 'Click Next to submit', 'By clicking Continue\nyou submit your application', 'By clicking\nContinue\nyou submit your application', 'Click Next\nto submit', 'Your application will be submitted\nwhen you click Continue', 'بالضغط على متابعة\nيتم إرسال الطلب', 'سيتم إرسال طلبك\nعند الضغط على متابعة', 'بالضغط على متابعة يتم إرسال بياناتك لصاحب العمل']) assert.equal(S(s), true, s);
+  for (const s of ['By clicking Next, you agree to the terms that apply', 'After you click Next, you can review your application before submitting', 'By selecting a resume you can continue your application', 'Select a resume\nSubmit your application\nContinue', 'Click Next to apply filters', 'By continuing you agree to our terms\nSubmit your application\nContinue', 'By clicking Next, you agree to the terms.\nsubmit your application on the last page', "Submitting this application won't change your LinkedIn profile", 'اضغط التالي لمراجعة الطلب']) assert.equal(S(s), false, s);
+});
+await t('years with one tool: names with dots, several numbers on a line, «total», requirements', () => {
+  const q = (s) => `How many years of experience do you have with ${s}?`, cv = CV + '\n7 years in support, 1 year using Python\n4 years of experience with C++ development';
+  for (const s of ['.NET', 'Node.js', 'ASP.NET']) assert.equal(X.years(q(s), { yearsExp: '5' }, cv), null, s);
+  assert.equal(X.years(q('.NET'), { yearsExp: '5' }, CV + '\n2 years of experience with .NET'), '2'); assert.equal(X.years(q('C++'), { yearsExp: '5' }, cv), '4');
+  assert.equal(X.years(q('Python'), { yearsExp: '8' }, cv), '1'); assert.equal(X.years('Total years of experience with Python?', { yearsExp: '8' }, cv), '1'); for (const s of ['Total years of employment', 'Total years of full-time experience', 'Total years of experience as of today?']) assert.equal(X.years(s, { yearsExp: '8' }, cv), '8', s); assert.equal(X.years('Total years of experience', { yearsExp: '8' }, cv), '8');
+  const need = (cv0) => X.fit(ad('Requirements:\n- 5 years of experience with Python is required'), { cvText: cv0, profile, answers: ans({ yearsExp: '8' }) }); assert.equal(need(cv).verdict, 'no'); assert.equal(need(CV + '\nPython').verdict, 'review'); assert.equal(need(CV + '\n6 years of experience with Python').verdict, 'ok');
+});
+await t('companies with a common word are two companies', () => { assert.equal(X.sameCo('Acme', 'Acme Logistics'), false); assert.equal(X.sameCo('Acme Holding', 'ACME Co.'), true); });
+await t('pay: the period and the currency asked for', () => {
+  const o = { salary: '9000' }; assert.equal(ck('Expected monthly salary (SAR)', '108000', o), false); assert.equal(ck('Expected annual salary', '108000', o), true); assert.equal(ck('Expected annual salary', '9000', o), false); assert.equal(ck('Expected salary in USD', '9000', o), false); assert.equal(ck('الراتب المتوقع', '٩٠٠٠', o), true);
+});
+await t('notice period: only the length he confirmed', () => { const o = { notice: '2 months|شهرين' }; assert.equal(ck('Notice period', 'Immediately', o), false); assert.equal(ck('Notice period', '60 days', o), true); assert.equal(ck('Notice period', '1 month', o), false); });
 /* 7) every path goes through it, and nothing is sent without the person */
 await t('wiring: agent, engine, scripts', async () => {
   const rd = (f) => readFile(new URL('../src/' + f, import.meta.url), 'utf8'), [ag, en, ap, ai] = await Promise.all(['background/agent.js', 'background/engine.js', 'lib/apply.js', 'lib/ai.js'].map(rd));
   assert.match(ag, /if \(a && !quick\) \{ const g = await factGate\(run, snap, a\)/); assert.doesNotMatch(ag, /honest answer is "No"/); assert.doesNotMatch(ai, /treat as fresh graduate/);
   assert.match(ag, /engine\.dry \|\| !engine\.auto \? "review" : "direct"/); assert.match(en, /auto: !sim && settings\.apply\?\.autoSubmit === true/);
   assert.doesNotMatch(en.match(/const TO_AGENT = .*/)[0], /requirements|fit_unknown/, 'an unmet must-have is not handed to the agent');
-  assert.match(ap, /end\(auto \? "go" : "late"\)/); assert.match(ap, /if \(FINALISH\.test\(LBL\(nxt\)\)\) \{ const stop = await gateStop/);
+  assert.match(ap, /end\(auto \? "go" : "late"\)/); assert.match(ap, /if \(sendy\) \{ const stop = await gateStop/);
   assert.equal((ap.match(/await reviewGate\(/g) || []).length, 1, 'one door');
+});
+await t('one meaning of «the application arrived»', async () => { const ap = await readFile(new URL('../src/lib/apply.js', import.meta.url), 'utf8'); assert.equal(ap.match(/const SUCCESS = \/(.+)\/i;/)[1], HA.SENT_TEXT.source); });
+await t('which words mean the application arrived', () => { for (const s of ['We have received your application', 'Your application was successfully submitted', 'تم استلام طلبك', 'تم إرسال طلبك بنجاح', 'تم التقديم بنجاح']) assert.ok(HA.SENT_TEXT.test(s), s); for (const s of ['تم إرسال رمز التحقق', 'تم ارسال الرابط', 'Submit your application', 'Once we have received your application, we will contact you']) assert.ok(!HA.SENT_TEXT.test(s), s); });
+await t('after an intermediate send: a later step goes on under review, a last press with no answer is «unconfirmed»', async () => {
+  const e = await readFile(new URL('../src/background/engine.js', import.meta.url), 'utf8'), i = e.indexOf('  const UNSURE ='), j = e.indexOf('  const script = async', i); mem = { sentMarks: { j: { at: 5, run: 'r', kind: 'final' } } };
+  const settled = new Function('HA', e.slice(i, j) + ';return settled')(HA), r = (o) => settled({ id: 'j' }, { id: 'r', auto: true }, { status: 'needs_user', reason: 'validation', ...o });
+  assert.equal((await r({ after: true })).reason, 'validation'); assert.equal((await r({})).reason, 'unconfirmed');
+  let cleared = 0; HA.core = { clearSent: async () => { cleared++; } }; mem.sentMarks.j.kind = 'entry';
+  for (const auto of [true, false]) assert.equal((await settled({ id: 'j' }, { id: 'r', auto }, { status: 'needs_user', reason: 'questions', thanked: true })).reason, 'unconfirmed', 'a survey after «submitted»');
+  assert.equal(cleared, 0); assert.equal((await r({ reason: 'questions' })).reason, 'questions'); assert.equal(cleared, 1, 'an ordinary form with a question clears the first press'); delete HA.core;
+  assert.equal((e.match(/review \|\|= !!res\.pressed/g) || []).length, 4); assert.equal((e.match(/res = [^\n]*await script\(job, tab, s, slot, review\)/g) || []).length, 4, 'every script run passes it on'); assert.match(e, /auto: !!s\.auto && !review/);
+});
+/* 8) links, lists, attachments */
+for (const f of ['native', 'plan', 'listing', 'cvtailor']) require(`../src/lib/${f}.js`);
+await t('one role on two sites is listed once, best match first', () => {
+  const j = (id, source, score, title, company) => ({ id, source, score, title, company, goalOk: true, locOk: true });
+  const s = { jobs: { a: j('a', 'linkedin', 4, 'Data Analyst', 'Acme Foods'), b: j('b', 'bayt', 9, 'Data Analyst', 'Acme Foods'), c: j('c', 'bayt', 7, 'IT Support', 'Beta Trading') }, apps: {}, ap: { enabled: {} }, gm: {}, goals: {}, settings: {} }, L = HA.plan.eligibleJobs(s);
+  assert.equal(L.length, 2); assert.equal(L.filter((x) => x.company === 'Acme Foods').length, 1); assert.ok(L[0].score >= L[1].score);
+});
+await t('an ad page: the apply link, never a guessed news link', () => {
+  const u = (b) => HA.listing.parseDetail(`<main><h1>وظائف</h1>${b}</main>`, 'https://www.example.net/x').applyUrl, news = '<a href="https://news.example.com/a">خبر</a><p>تفاصيل</p>';
+  assert.equal(u(news + '<a href="https://portal.example.org/form">سجل هنا</a>'), 'https://portal.example.org/form'); assert.equal(u(news + '<a href="https://careers.example.org/x">هنا</a>'), 'https://careers.example.org/x'); assert.equal(u(news + '<a href="https://other.example.org/x">هنا</a>'), '');
+});
+await t('two jobs from a LinkedIn search address stay two', () => { const c = (i) => HA.canonUrl('https://www.linkedin.com/jobs/search/?currentJobId=' + i + '&keywords=x'); assert.equal(c('4111111111'), 'https://www.linkedin.com/jobs/view/4111111111'); assert.notEqual(c('4111111111'), c('4222222222')); });
+await t('the tailored copy goes only when tailoring is on and the CV is the same one', async () => {
+  const text = 'Sample CV one', h = String(HA.hash(text)), doc = { name: 'Sample Person', contact: [], skills: ['Excel'], experience: [], education: [], projects: [], certs: [], languages: [], extra: [] }, e = (o) => ({ id: 'j', active: true, edited: false, cvHash: h, fileName: 'Sample', doc, ...o });
+  const key = (await readFile(new URL('../src/lib/cvtailor.js', import.meta.url), 'utf8')).match(/\bLIB\s*=\s*["']([^"']+)/)[1], has = async (entry, cv, on) => { mem = { settings: {}, cv, [key]: { j: entry } }; return !!(await HA.cvtailor.file('j', on)); };
+  assert.equal(await has(e(), { text, at: 1 }, true), true); assert.equal(await has(e(), { text, at: 1 }, false), false); assert.equal(await has(e(), { text: 'Another CV', at: 1 }, true), false);
+  assert.equal(await has(e({ edited: true, editedAt: 5 }), { text: 'Another CV', at: 9 }, true), false, 'edited before the new CV'); assert.equal(await has(e({ edited: true, editedAt: 9 }), { text: 'Another CV', at: 5 }, true), true, 'edited after it');
 });
 console.log(`facts: ${n} passed`);

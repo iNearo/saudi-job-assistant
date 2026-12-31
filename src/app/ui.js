@@ -75,7 +75,7 @@
   };
   /* the 🔔 in the top bar: unread count + the list of notices (lib/notify.js). open(target) moves to the place a notice is about. */
   const NOTE_ICON = { wait: "✋", pause: "⏸", result: "📄", done: "🏁", reply: "✉", review: "📝", update: "⬆", info: "ℹ" };
-  UI.bell = (open) => {
+  UI.bell = (open, tasks) => {
     const count = h("span", { class: "bell-n", hidden: true });
     const btn = h("button", { type: "button", class: "ib", id: "bellBtn", "aria-haspopup": "true", "aria-expanded": "false", title: "التنبيهات" }, "🔔", count);
     const drop = h("div", { class: "bell-drop", id: "bellDrop", role: "dialog", "aria-label": "التنبيهات", hidden: true });
@@ -93,27 +93,34 @@
     window.addEventListener("resize", position);
     document.addEventListener("scroll", e => { if (!drop.contains(e.target)) position(); }, true);
     const list = async () => (await HA.store.get(HA.notify.KEY, [])) || [];
+    let revision = 0;
     const paint = async () => {
-      const l = await list(), n = l.filter((x) => !x.read).length;
-      count.hidden = !n; count.textContent = HA.notify.badge(n); btn.setAttribute("aria-label", n ? `التنبيهات — ${n} غير مقروء` : "التنبيهات");
+      const rev = ++revision;
+      const [l, todo] = await Promise.all([list(), tasks ? tasks(close).catch(() => null) : null]);
+      if (rev !== revision) return;
+      const unread = l.filter((x) => !x.read).length, n = unread + (todo?.querySelectorAll('button').length || 0);
+      count.hidden = !n; count.textContent = HA.notify.badge(n); btn.setAttribute("aria-label", n ? `التنبيهات والمهام — ${n}` : "التنبيهات");
       if (drop.hidden) return;
       const perm = await HA.notify.permission();
+      if (rev !== revision || drop.hidden) return;
       drop.replaceChildren(
         h("div", { class: "bell-h" }, h("b", {}, "التنبيهات"),
-          h("button", { type: "button", class: "lnk", id: "bellReadAll", disabled: !n || undefined, onclick: async () => { await HA.notify.markRead(); paint(); } }, "علّم الكل مقروء"),
-          h("button", { type: "button", class: "lnk", id: "bellClear", disabled: !l.length || undefined, onclick: async () => { await HA.notify.clear(); paint(); } }, "امسح الكل")),
+          h("button", { type: "button", class: "lnk", id: "bellReadAll", disabled: !unread || undefined, onclick: async () => { await HA.notify.markRead(); paint(); } }, "علّم الكل مقروء"),
+          h("button", { type: "button", class: "lnk", id: "bellClear", disabled: !l.length || undefined, onclick: async () => { await HA.notify.clear(); paint(); } }, "مسح الإشعارات")),
+        todo,
         perm === "denied" ? h("div", { class: "bell-perm" }, "تنبيهات سطح المكتب مقفلة — تلقاها هنا.") : null,
         l.length ? h("div", { class: "bell-list" }, l.slice(0, 60).map((x) => h("button", { type: "button", class: "ni" + (x.read ? "" : " un"), onclick: async () => { await HA.notify.markRead([x.id]); close(); open(x); } },
           h("span", { class: "ni-i", "aria-hidden": "true" }, NOTE_ICON[x.type] || "•"),
           h("span", { class: "ni-b" }, h("b", {}, x.title), h("span", {}, x.message), h("small", {}, UI.ago(x.t))))))
-          : h("div", { class: "bell-empty" }, "ما فيه تنبيهات."),
+          : todo ? null : h("div", { class: "bell-empty" }, "ما فيه تنبيهات."),
         h("div", { class: "bell-f" }, h("button", { type: "button", class: "lnk", onclick: () => { close(); open({ target: "settings/notify" }); } }, "إعدادات التنبيهات")));
     };
     const close = () => { UI.fold(drop, false, "pop"); btn.setAttribute("aria-expanded", "false"); };
     btn.addEventListener("click", () => { const on = btn.getAttribute("aria-expanded") !== "true"; btn.setAttribute("aria-expanded", String(on)); if (on) { drop._anim?.cancel(); drop.hidden = false; drop.scrollTop = 0; position(); paint(); } else close(); });
     document.addEventListener("click", (e) => { if (!drop.hidden && !wrap.contains(e.target) && !drop.contains(e.target)) close(); });
     document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !drop.hidden) { close(); btn.focus(); } });
-    try { HA.ext.storage.onChanged.addListener((c, area) => { if (area === "local" && c[HA.notify.KEY]) paint(); }); } catch { /* */ }
+    try { HA.ext.storage.onChanged.addListener((c, area) => { if (area === "local" && (c[HA.notify.KEY] || (tasks && (c.settings || c.goals || c.cv || c.accounts || c.profile)))) paint(); }); } catch { /* */ }
+    wrap.refresh = paint;
     paint();
     return wrap;
   };

@@ -8,7 +8,7 @@
   const HA = g.HA, ext = HA.ext;
   const T = (e) => (e?.innerText || e?.textContent || "").replace(/\s+/g, " ").trim();
   const vis = (e) => HA.autofill.vis(e);
-  const SUCCESS = /(application (?:was )?(?:sent|submitted)|your application (?:was|has been) (?:sent|submitted)|successfully (?:applied|submitted)|thank you for applying|you(?:'|’)?ve applied|تم (?:التقديم|تقديم|إرسال|ارسال)|تقدمت بنجاح|شكرا لتقديمك|شكراً لتقديمك|تم تقديم طلبك)/i;
+  const SUCCESS = /(application (?:was )?(?:sent|submitted)|your application (?:was|has been) (?:sent|submitted)|successfully (?:applied|submitted)|(?<!\b(?:once|after|when|if|until|as soon as)\b[^.\n]{0,30})(?:have |has been |was )received your (?:job )?application|your (?:job )?application (?:was|has been) (?:successfully )?(?:received|submitted)|thank you for applying|you(?:'|’)?ve applied|تم استلام (?:طلبك|الطلب)|تم (?:التقديم|تقديم|(?:إرسال|ارسال)(?! (?:ال)?(?:رمز|كود|رابط|رسالة|بريد|إيميل)))|تقدمت بنجاح|شكرا لتقديمك|شكراً لتقديمك|تم تقديم طلبك)/i;
   const LI_LIMIT = /reached (?:today'?s|the daily) easy apply limit|exceeded the daily application limit|continue applying tomorrow|limit daily submissions/i;      // LinkedIn's own daily cap (seen by GodsScion / naumov bots)
   const ALREADY = /(already applied|you(?:'|’)?ve already applied|applied (?:\d|on|today|yesterday|just)|تم التقديم مسبق|سبق وأن قدمت|سبق و قدمت|قدمت مسبق|تم التقديم على هذه الوظيفة|استعراض طلب التقديم|عرض طلب التقديم)/i;      // Jadarat: «استعراض طلب التقديم» replaces «تقديم» once you applied
   const CLOSED = { test: (t) => HA.applyClosed(t) };     /* lib/guard.js: a closing-DATE label is not «closed» */
@@ -133,7 +133,14 @@
      ["رجعنا لأعلى الصفحة وانتظرنا التحميل", "scrolled back to the top and waited", async () => { await scrollTop(); await HA.sleep(2500); }]],
     () => finder());
   const click = (e) => { e.scrollIntoView?.({ block: "center" }); e.click(); };
-  const gclick = async (e, purpose) => { await HA.userGate.wait(); logPick(e, purpose); click(e); };       // waits while the person is touching the page
+  /* asked right before every press: is this very run still on? Stop, skip, a time-out or a newer run cancels it, and the background never allows a sending press in a simulation.
+     kind: "final" = the application's last button, "entry" = a job board's first «Apply» (may send at once), "maybe" = a button we are not sure about */
+  const STOP = "stopped by the person"; let curTask = null, halted = false, closePanel = null;
+  const permit = async (kind = "") => {
+    let r = null; if (!halted && curTask) { try { r = await ext.runtime.sendMessage({ type: "apply:permit", taskId: curTask.taskId, kind }); } catch { r = { go: false }; } }
+    if (halted || (curTask && r?.go !== true)) throw new Error(STOP);          // no clear yes = no press
+  };
+  const gclick = async (e, purpose, kind) => { await HA.userGate.wait(); await permit(kind); logPick(e, purpose); click(e); };       // waits while the person is touching the page
   const captcha = () => !!document.querySelector('iframe[src*="recaptcha"], iframe[src*="hcaptcha"], iframe[src*="captcha"], [class*="captcha" i]:not(script)') || WALL.test(document.body.innerText.slice(0, 3000));
 
   /* LinkedIn's newer layout draws its pop-ups (the Easy Apply form among them) inside a SHADOW ROOT (#interop-outlet) — document.querySelector can't see in there.
@@ -183,58 +190,87 @@
     buttons: deepAll(BTN, root).filter(vis).map((e) => (T(e) || e.getAttribute("aria-label") || e.value || "").slice(0, 30)).filter(Boolean).slice(0, 12),
   });
   async function run(task) {
-    const tr = []; const step = (m) => { tr.push(String(m).slice(0, 320)); if (tr.length > 60) tr.shift(); live(m); devStep(task, m); try { sessionStorage.setItem("haTrace", JSON.stringify({ id: task.taskId, tr })); } catch { /* */ } };
+    const tr = []; curTask = task; halted = false;
+    const tell = (m) => { try { ext.runtime.sendMessage({ type: "apply:step", taskId: task.taskId, step: String(m).slice(0, 120) })?.catch?.(() => {}); } catch { /* */ } };          // the monitor shows it, and knows when the page waits for the person
+    const step = (m) => { tr.push(String(m).slice(0, 320)); if (tr.length > 60) tr.shift(); live(m); tell(m); devStep(task, m); try { sessionStorage.setItem("haTrace", JSON.stringify({ id: task.taskId, tr })); } catch { /* */ } };
     try { const k = JSON.parse(sessionStorage.getItem("haTrace") || "null"); if (k && k.id === task.taskId && Array.isArray(k.tr)) { tr.push(...k.tr.slice(-40), "↻ كمّلنا بعد انتقال الصفحة"); } } catch { /* */ }     // a page that reloads (e.g. the direct apply link) keeps what was already done
     const need = (reason, extra = {}) => { DL?.[SAFE_WHY.test(reason) ? "safety" : "apply"]("warn", `needs you: ${reason}`, { job: task.job?.title, url: location.href, sees: extra.questions ? { questions: extra.questions.slice(0, 12).map((q) => q.q) } : null }); return { status: "needs_user", reason, ...extra, trace: tr }; };
     const done = (status, extra = {}) => ({ status, ...extra, trace: tr });
     try {
       await loadMemo();
       const data = await ext.runtime.sendMessage({ type: "fill:data" });
-      const o = { ...task, cvInfo: data.cvInfo || null, profile: data.profile, cvFile: data.cvFile, photoFile: data.photoFile, docs: data.docs || [], answers: data.answers || {}, cvText: data.cvText || "", jobText: data.jobText || "", reqCheck: data.reqCheck, reqStrict: data.reqStrict, aiForms: data.aiForms, reviewSecs: data.reviewSecs, autoSubmit: data.autoSubmit === true, liExternal: data.liExternal };
+      const o = { ...task, cvInfo: data.cvInfo || null, profile: data.profile, cvFile: data.cvFile, photoFile: data.photoFile, docs: data.docs || [], answers: data.answers || {}, cvText: data.cvText || "", jobText: data.jobText || "", reqCheck: data.reqCheck, reqStrict: data.reqStrict, aiForms: data.aiForms, reviewSecs: data.reviewSecs, autoSubmit: data.autoSubmit === true && task.review !== true, liExternal: data.liExternal, trusted: task.trusted ?? data.trusted };
       if (!o.profile) return need("no_profile");
       /* the page is ready when it has something to press or fill — not a fixed pause (2.5 s at most, as before) */
       for (let w = 0; w < 10 && !(document.readyState === "complete" && document.querySelector("button, input:not([type=hidden]), select, textarea, [role=button]")); w++) await HA.sleep(250);
       step(`صفحة: ${location.hostname}${location.pathname.slice(0, 50)}`);
+      /* the final button was already pressed and the page moved on: only look for the confirmation, never fill or press again */
+      if (task.sent) {
+        const ok = await waitFor(() => arrived(true) || ALREADY.test(allText()) || /\/(thank-?you|application-(submitted|complete|confirmation)|apply\/(success|confirmation|complete))\b/i.test(location.pathname), 10000) || arrived();          // a job called «Customer Success Manager» in the address is no confirmation
+        if (ok) { step("تأكد النجاح بعد انتقال الصفحة"); return done("submitted"); }
+        /* another form page: that button was only a step. With him reviewing every send we may go on; automatic sending stops here */
+        const more = [...document.querySelectorAll("form")].some((x) => [...x.querySelectorAll("input:not([type=hidden]):not([type=search]):not([type=submit]):not([type=button]), select, textarea")].filter((y) => vis(y) || y.type === "file").length >= 2);
+        if (o.autoSubmit || !more || HA.sites.isJobPage()) { step("انضغط الإرسال وما ظهر تأكيد — ما نعيد الإرسال"); return need("unconfirmed"); }
+        o.pressed = o.after = true; step("الموقع فتح صفحة ثانية بعد الضغط — نكمّل وترجع لك قبل أي إرسال");
+      }
       if (captcha()) { step("اختبار تحقق (captcha)"); return need("captcha"); }
       const s = HA.sites.site();
       /* which CV goes with this application — said up front, kept in the record, and shown in the live bar */
       const ci = o.cvInfo || {}; o.cvUsed = { name: ci.name || "", tailored: !!ci.tailored, at: ci.at || null, attached: !!ci.has, site: "" };
       step(`🔎 بدأ الفحص — الوظيفة على ${s || location.hostname}`);
       step(ci.has ? `📄 السيرة المرسلة: «${ci.name || "بدون اسم"}» (${ci.tailored ? "نسخة معدّلة لهذي الوظيفة" : "سيرتك الأصلية بدون تعديل"})` : "⚠ ما فيه ملف سيرة محفوظ — التقديم بدون سيرة مرفقة");
-      const wrap = async (pr) => { const r = await pr; if (r && typeof r === "object") { if (o.liPath) r.liPath = o.liPath; r.cvUsed = o.cvUsed; if (o.answerLog?.length) r.answers = o.answerLog.slice(0, 60); } return r; };
+      const wrap = async (pr) => { const r = await pr; if (r && typeof r === "object") { if (o.liPath) r.liPath = o.liPath; r.cvUsed = o.cvUsed; if (o.thanked) r.thanked = true; if (o.pressed) r.pressed = true; if (o.after) r.after = true;          // stopped on a later step than the pressed button
+         if (o.answerLog?.length) r.answers = o.answerLog.slice(0, 60); } return r; };
       if (s === "linkedin") return await wrap(linkedin(o, step, need, done));
       if (s === "bayt") return await wrap(bayt(o, step, need, done));
       if (s === "jadarat") return await wrap(jadarat(o, step, need, done));
       if (s === "gulftalent" || s === "naukrigulf" || s === "indeed") return await wrap(generic(o, step, need, done, s));
       return await wrap(external(o, step, need, done));
-    } catch (e) { step("خطأ: " + String(e.message || e)); return done("failed", { reason: String(e.message || e).slice(0, 120) }); }
+    } catch (e) { if (e?.message === STOP) { tr.push("توقف التشغيل — ما انضغط شي بعدها"); return done("stopped"); } step("خطأ: " + String(e.message || e)); return done("failed", { reason: String(e.message || e).slice(0, 120) }); }
   }
 
   /* the last look before «Submit»: what we answered for THIS job, a countdown, and three buttons — send now / cancel / «I'll finish it myself». Nothing is sent while the person hovers the panel. */
-  async function reviewGate(o, step) {
-    if (o.reviewed) return "go";
+  /* what the approval covers: the answers and what the form holds. Anything new after it → the person looks again */
+  const gateSig = (o, root) => HA.hash(JSON.stringify([(o.answerLog || []).map((x) => [x.q, x.a]), root ? deepAll("input:not([type=hidden]):not([type=submit]):not([type=button]), select, textarea", root).filter((e) => vis(e) || e.type === "file").map((e) => [e.name || e.id || "", /^(checkbox|radio)$/.test(e.type) ? e.checked : e.value]) : [], root && !root.querySelector("input:not([type=hidden]), select, textarea") ? T(root).slice(0, 2000) : ""]));          // a window with no fields is approved by its words
+  /* the answers as the page holds them NOW (an AI correction or the site itself may have changed one) */
+  const shownNow = (o, root) => { const list = (o.answerLog || []).map((x) => ({ ...x })); try { for (const it of root ? HA.autofill.snapshot(root).items : []) { const x = it.value && it.value !== "(filled)" && list.find((y) => HA.norm(y.q) === HA.norm(it.q)); if (x) x.a = it.value; } } catch { /* */ } return list; };
+  async function reviewGate(o, step, root, entry) {
+    const sig = gateSig(o, root);
+    if (o.okSig === sig) return "go";
     const auto = o.autoSubmit === true, secs = auto ? Math.max(0, Math.min(120, Number(o.reviewSecs) || 0)) : 15 * 60; if (!secs) return "go";          // default: nothing is sent until the person presses; the countdown exists only when he switched automatic sending on
-    const list = o.answerLog || [], P = HA.theme.pal(await HA.theme.isDark().catch(() => true));       // the person's Light / Dark / Automatic choice
+    const list = shownNow(o, root), P = HA.theme.pal(await HA.theme.isDark().catch(() => true));       // the person's Light / Dark / Automatic choice
     return await new Promise((resolve) => {
       const box = document.createElement("div"); box.id = "ha-review"; box.setAttribute("dir", "rtl");
       box.style.cssText = `position:fixed;z-index:2147483647;top:12px;left:50%;transform:translateX(-50%);width:min(520px,94vw);max-height:80vh;overflow:auto;background:${P.bg};color:${P.ink};border:2px solid ${P.brand};border-radius:14px;padding:14px 16px;font:14px/1.6 system-ui,Segoe UI,Tahoma,sans-serif;box-shadow:0 10px 40px #0007`;
       const esc = (x) => String(x == null ? "" : x).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
       const rows = list.length ? list.map((a) => `<div style="margin:3px 0;border-bottom:1px dashed ${P.line};padding-bottom:3px"><div style="opacity:.8;font-size:12.5px">${esc(String(a.q).slice(0, 110))}</div><b>${esc(a.a)}</b> <span style="opacity:.6;font-size:11.5px">(${esc(a.src)})</span></div>`).join("") : '<div style="opacity:.75">ما فيه أسئلة إضافية — عبّينا بيانات الملف فقط.</div>';
-      box.innerHTML = `<div style="font-weight:700;font-size:15px">قبل الإرسال — راجع تقديمك</div><div style="opacity:.85;font-size:12.5px">${esc([String(o.job?.title || "").slice(0, 70), o.job?.company].filter(Boolean).join(" — "))}${o.cvUsed?.name ? " • السيرة: " + esc(o.cvUsed.name) : ""}</div><div style="margin:8px 0">${rows}</div><div id="ha-rv-t" style="margin:6px 0;color:${P.brand};font-weight:600"></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button id="ha-rv-go" style="background:${P.brand};color:${P.brandInk};border:0;border-radius:9px;padding:8px 14px;font-weight:700;cursor:pointer">قدّم الحين</button><button id="ha-rv-edit" style="background:#e0a82b;color:#321;border:0;border-radius:9px;padding:8px 14px;font-weight:700;cursor:pointer">أوقف — أعدّل بنفسي</button><button id="ha-rv-no" style="background:#c0453a;color:#fff;border:0;border-radius:9px;padding:8px 14px;font-weight:700;cursor:pointer">إلغاء التقديم</button></div>`;
+      box.innerHTML = `<div style="font-weight:700;font-size:15px">قبل الإرسال — راجع تقديمك</div><div style="opacity:.85;font-size:12.5px">${esc([String(o.job?.title || "").slice(0, 70), o.job?.company].filter(Boolean).join(" — "))}${o.cvUsed?.name ? " • السيرة: " + esc(o.cvUsed.name) : ""}</div>${o.pressed ? `<div style="margin-top:6px;color:#c0453a;font-weight:600">ضغطنا زر إرسال قبل وما شفنا تأكيد. تأكد إن الطلب ما وصل قبل ما ترسل.</div>` : ""}${entry ? `<div style="margin-top:6px;font-size:12.5px">هذا أول زر تقديم في الموقع، وممكن يرسل الطلب مباشرة. إذا فتح نموذج نعبّيه ونرجع نراجعه معك.</div>` : ""}<div style="margin:8px 0">${rows}</div><div id="ha-rv-t" style="margin:6px 0;color:${P.brand};font-weight:600"></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button id="ha-rv-go" style="background:${P.brand};color:${P.brandInk};border:0;border-radius:9px;padding:8px 14px;font-weight:700;cursor:pointer">قدّم الحين</button><button id="ha-rv-edit" style="background:#e0a82b;color:#321;border:0;border-radius:9px;padding:8px 14px;font-weight:700;cursor:pointer">أوقف — أعدّل بنفسي</button><button id="ha-rv-no" style="background:#c0453a;color:#fff;border:0;border-radius:9px;padding:8px 14px;font-weight:700;cursor:pointer">إلغاء التقديم</button></div>`;
       document.documentElement.appendChild(box);
       let left = secs, paused = false, fin = false;
       const t = box.querySelector("#ha-rv-t"), paint = () => { t.textContent = !auto ? "ما ينرسل شي إلا إذا ضغطت «قدّم الحين»" : paused ? "متوقف مؤقتاً لأنك على اللوحة — اضغط «قدّم الحين» لما تجهز" : `يُرسل تلقائياً بعد ${left} ث`; };
-      const end = (v) => { if (fin) return; fin = true; clearInterval(iv); box.remove(); if (v === "go") o.reviewed = true; resolve(v); };
+      const end = (v) => { if (fin) return; fin = true; closePanel = null; clearInterval(iv); box.remove(); if (v === "go") o.okSig = sig; resolve(v); };
+      closePanel = () => end("stopped");
       box.addEventListener("mouseenter", () => { paused = true; paint(); }); box.addEventListener("mouseleave", () => { paused = false; paint(); });
-      box.querySelector("#ha-rv-go").onclick = () => end("go"); box.querySelector("#ha-rv-no").onclick = () => end("cancel"); box.querySelector("#ha-rv-edit").onclick = () => end("edit");
-      const iv = setInterval(() => { if (paused && auto) return; left--; if (left <= 0) end(auto ? "go" : "late"); else paint(); }, 1000); paint();
-      step(auto ? `🧐 لوحة المراجعة قبل الإرسال (${secs} ث) — تقدر تلغي أو تعدّل بنفسك` : "🧐 الطلب جاهز — راجعه في الصفحة واضغط «قدّم الحين»");
+      const mine = (v) => (e) => { if (e.isTrusted) end(v); };          // a real press by the person — never the page's own script
+      box.querySelector("#ha-rv-go").onclick = mine("go"); box.querySelector("#ha-rv-no").onclick = mine("cancel"); box.querySelector("#ha-rv-edit").onclick = mine("edit");
+      let beat = 0;
+      const iv = setInterval(() => { if (++beat % 5 === 0) permit().catch(() => end("stopped")); if (paused && auto) return; left--; if (left <= 0) end(auto ? "go" : "late"); else paint(); }, 1000); paint();
+      step(auto ? `⏳ لوحة المراجعة قبل الإرسال (${secs} ث) — تقدر تلغي أو تعدّل بنفسك` : "🧐 الطلب جاهز — راجعه في الصفحة واضغط «قدّم الحين»");
     });
   }
 
   /* the one door to a final button in a normal run: null = the person agreed (or switched automatic sending on), else the result to return */
-  async function gateStop(o, step, need) {
-    const g = await reviewGate(o, step); if (g === "go") return null;
+  async function gateStop(o, step, need, root, entry) {
+    let g = "";
+    for (let k = 0; k < 4; k++) {
+      g = await reviewGate(o, step, root?.(), entry); if (g !== "go") break;
+      if (o.autoSubmit) return null;
+      await HA.userGate.wait();                              // he has just used the mouse: the form may change while we wait
+      if (gateSig(o, root?.()) === o.okSig) return null;
+      step("تغيّر النموذج بعد مراجعتك — راجعه مرة ثانية");
+    }
+    if (g === "stopped") throw new Error(STOP);
+    if (g === "go") g = "late";
     if (g === "cancel") { step("ألغيت التقديم من لوحة المراجعة — ما أُرسل شي"); return need("cancelled"); }
     if (g === "late") { step("انتظرنا مراجعتك وما ضغطت — الطلب معبّى وما انرسل"); return need("final", { keepOpen: true }); }
     step("أوقفنا قبل الإرسال — عدّل بنفسك واضغط Submit"); return need("review_edit", { keepOpen: true });
@@ -242,6 +278,11 @@
 
   /* Dry-Run: everything up to the final button is done; that button is marked (the background draws the fx highlight on it), never pressed, and the tab stays open */
   /* stop on the final button and leave it to the person. mine = a normal run where the person chose to press it (LinkedIn with «أرسل الطلب عني» off); otherwise a diagnostics-page run */
+  /* a job board's first «Apply» may send the application in one click: a simulation stops before it, a normal run asks first */
+  async function entryStop(o, btn, step, need, done) {
+    if (o.dryRun) { step(`زر «${T(btn).slice(0, 30)}» ممكن يقدّم بضغطة وحدة — المحاكاة توقف قبله`); return pauseAtFinal(o, btn, step, (s, x) => done(s, { ...x, entry: true })); }
+    return gateStop(o, step, need, null, true);
+  }
   function pauseAtFinal(o, btn, step, done, mine) {
     let label = "";
     if (btn) { try { label = (T(btn) || btn.getAttribute("aria-label") || btn.value || "").slice(0, 40); btn.setAttribute("data-ha-final", "1"); btn.scrollIntoView?.({ block: "center" }); btn.style.outline = "3px solid #f59e0b"; btn.style.outlineOffset = "3px"; } catch { /* */ } }
@@ -273,12 +314,16 @@
 
   /* ---------- shared: walk a (possibly multi-step) form until it is submitted ---------- */
   async function walkForm(o, root, step, need, done, cfg) {
-    let lastSig = ""; const nextHealed = new Set(); let forced = null, relaxed = null;      // forced: a button the engineer found when the usual words matched none
+    let lastSig = ""; const nextHealed = new Set(); let forced = null, relaxed = null; const unsure = new WeakSet();
+    /* may this «Next» send the application? its words, the page's own note, or a button we could not name */
+    const maySend = (b) => FINALISH.test(LBL(b)) || unsure.has(b) || !!HA.agreement?.clickSends((cfg.root() || root).innerText || (document.body.innerText || ""));          // with its line breaks: two lines are two sentences
+    // forced: a button the engineer found when the usual words matched none
     for (let i = 0; i < cfg.maxSteps; i++) {
       const cur = cfg.root();
       if (cur) root = cur;
       if (!cur) { const ok = SUCCESS.test(allText()) || cfg.gone?.(); step(ok ? "اختفى النموذج مع علامة نجاح" : "اختفى النموذج بدون تأكيد"); return ok ? done("submitted") : need("unconfirmed"); }
       if (SUCCESS.test(T(root)) && !findBtn(root, cfg.next) && !findBtn(root, cfg.submit)) { step("رسالة نجاح داخل النموذج"); cfg.close?.(root); return done("submitted"); }
+      if (i === 0 && SUCCESS.test(allText())) o.thanked = true; else if (i === 0) { try { ext.runtime.sendMessage({ type: "apply:opened", taskId: o.taskId })?.catch?.(() => {}); } catch { /* */ } }          // the first «Apply» only opened this form (with words of thanks on the page it may have sent: the mark stays)
       { const safe = findBtn(root, /^continue applying$/i); if (safe && /safety|reminder/i.test(T(root).slice(0, 600)) && i < 12) { step("تنبيه أمان من لنكدن — نضغط «Continue applying»"); await gclick(safe); await HA.sleep(1500); continue; } }
       await waitFor(() => realControls(cfg.root() || root) > 0, 20000);         // a step that is still loading is not an empty step (a lone «Dismiss» button does not count)
       await HA.userGate.wait();
@@ -307,7 +352,11 @@
       }
       DL?.apply("scan", `form step ${i + 1}: what the page shows`, { job: o.job?.title, url: location.href, sees: devSees(root) });
       DL?.fill("fill", `form step ${i + 1}: filled ${r.filled.length}${r.unknown.length ? `, ${r.unknown.length} unanswered` : ""}`, { job: o.job?.title, url: location.href, did: { values: (r.detail || []).slice(0, 40).map((d) => DL.pair(d.q, d.a)), filledLabels: r.filled.slice(0, 40), files: r.files || [], unanswered: r.unknown.slice(0, 20).map((u) => `${u.q}${u.why ? " — " + u.why : ""}`) } });
-      for (const d of r.detail || []) if (!(o.answerLog ||= []).some((x) => x.q === d.q)) { o.answerLog.push(d); step(`✍️ «${String(d.q).slice(0, 55)}» ← ${String(d.a).slice(0, 40)} (${d.src})`); }
+      for (const d of r.detail || []) {          // the newest answer to a question is the one kept and reviewed
+        const old = (o.answerLog ||= []).find((x) => x.q === d.q); if (old && old.a === d.a) continue;
+        if (old) Object.assign(old, { a: d.a, src: d.src }); else o.answerLog.push({ ...d });
+        step(`✍️ «${String(d.q).slice(0, 55)}» ← ${String(d.a).slice(0, 40)} (${d.src})`);
+      }
       step(`خطوة ${i + 1}: عبّينا ${r.filled.length}${r.files?.length ? " + " + r.files.join("، ") : ""}${r.unknown.length ? `، بلا إجابة ${r.unknown.length}` : ""}`);
       { const af = await cfg.afterFill?.(root); if (af?.need) return need(af.need, { questions: [{ q: af.q, why: af.why }] }); }
       /* self-debug step 3: fields the page kept throwing away (after retry + re-scan) go to the AI agent with the exact reason (background/auto.js → agentLane) */
@@ -318,10 +367,12 @@
       const submit = findBtn(root, cfg.submit) || fin;
       if (submit) {
         if (o.dryRun || cfg.userSubmits) return pauseAtFinal(o, submit, step, done, !o.dryRun);
-        { const stop = await gateStop(o, step, need); if (stop) return stop; }
-        step(`ضغط «${T(submit).slice(0, 30)}»`); await gclick(submit, "final submit (confirmed)");
-        const ok = await waitFor(() => SUCCESS.test(allText()) || cfg.success?.() || !cfg.root() || /thank|success|confirmation|applied/i.test(location.pathname + location.search), 14000);
-        if (ok && (SUCCESS.test(allText()) || cfg.success?.())) { step("تأكد النجاح"); cfg.close?.(cfg.root()); return done("submitted"); }
+        { const stop = await gateStop(o, step, need, () => cfg.root() || root); if (stop) return stop; }
+        step(`ضغط «${T(submit).slice(0, 30)}»`); o.after = false;
+        const okLines = () => allText().split("\n").map((x) => x.trim()).filter((x) => SUCCESS.test(x)), had = new Set(okLines()), fresh = () => okLines().some((x) => !had.has(x));          // words that were there before the press confirm nothing
+        await gclick(submit, "final submit (confirmed)", "final");
+        const ok = await waitFor(() => fresh() || cfg.success?.() || !cfg.root() || /thank|success|confirmation|applied/i.test(location.pathname + location.search), 14000);
+        if (ok && (fresh() || cfg.success?.())) { step("تأكد النجاح"); cfg.close?.(cfg.root()); return done("submitted"); }
         const errs = [...deepAll('[role=alert], .artdeco-inline-feedback--error, .error, [class*="error" i]')].filter(vis).map(T).filter(Boolean).slice(0, 4);
         if (errs.length) { step("أخطاء بعد الإرسال: " + errs.join(" | ")); return need("validation", { questions: errs.map((q) => ({ q, why: "الموقع رفض الإرسال" })) }); }
         step(ok ? "اختفى النموذج لكن بدون نص تأكيد" : "ما ظهر تأكيد بعد الإرسال");
@@ -339,7 +390,7 @@
              ["نزلنا لآخر النموذج (الزر كان تحت)", "scrolled to the end of the form", () => scrollEnd(cfg.root() || root)],
              ["استخدمنا زر الإرسال الأساسي للنموذج (type=submit)", "used the form's own submit-type button", () => { relaxed = relaxedBtn(cfg.root() || root); return !!relaxed; }]],
             () => { const r1 = cfg.root() || root; return findBtn(r1, cfg.submit) || findBtn(r1, cfg.next) || relaxed; });
-          if (healed) { if (healed === relaxed) forced = relaxed; relaxed = null; i--; continue; }
+          if (healed) { if (healed === relaxed) { forced = relaxed; unsure.add(relaxed); } relaxed = null; i--; continue; }
         }
         const rr = cfg.root() || root;
         step("ما لقينا زر التالي/الإرسال — الأزرار: " + deepAll(BTN, rr).filter(vis).map((e) => (T(e) || e.getAttribute("aria-label") || "").slice(0, 24)).filter(Boolean).slice(0, 10).join(" | ") + " — نص النافذة: «" + T(rr).slice(0, 160) + "» (" + String(rr.tagName || "").toLowerCase() + "." + String(rr.className || "").toString().slice(0, 40) + ")");
@@ -350,23 +401,24 @@
       if (sig === lastSig && i > 0 && !nextHealed.has(sig)) {
         nextHealed.add(sig);
         const sigNow = () => { const rr = cfg.root(); return rr ? T(rr).slice(0, 300) + rr.querySelectorAll("input,select,textarea").length : "gone"; };
-        const press = async () => { if ((o.dryRun || cfg.userSubmits) && FINALISH.test(LBL(nxt))) return false; await gclick(nxt, "next step (retry)"); await waitFor(() => sigNow() !== sig, 5000); };
+        const press = async () => { if (maySend(nxt)) return false; await gclick(nxt, "next step (retry)"); await waitFor(() => sigNow() !== sig, 5000); };
         const errs0 = errorsIn(root);
         const moved = await engineer({ ar: `«${T(nxt).slice(0, 30)}» ما حرّك النموذج`, en: `«${T(nxt).slice(0, 30)}» did not move the form` }, step, o,
           errs0.length ? "site validation: " + errs0.join(" | ") : "no error shown — the click was ignored (covered / needs a real click)",
           [["الذكاء الاصطناعي قرأ أخطاء الموقع وصحّح الأجوبة ثم ضغطنا", "AI read the site's errors, corrected the answers and pressed again", async () => { if (!errs0.length || o.aiForms === false) return false; const fx = await aiLook(root, o, step); if (!fx.length) return false; return press(); }],
            ["عبّينا الخطوة من جديد ثم ضغطنا", "re-filled this step and pressed again", async () => { if (!errs0.length) return false; const r2 = await HA.autofill.fillIn(root, fillArgs()); if (!r2.filled.length) return false; return press(); }],
            ["سكّرنا نافذة كانت فوق الزر ثم ضغطنا", "closed a pop-up over the button and pressed again", async () => { if (!closeOverlays(root)) return false; await HA.sleep(600); return press(); }],
-           ["ضغطة متصفح حقيقية", "real browser click", async () => { if ((o.dryRun || cfg.userSubmits) && FINALISH.test(LBL(nxt))) return false; const tc = await trustedClick(nxt); if (!tc?.ok) for (const t of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) nxt.dispatchEvent(new MouseEvent(t, { bubbles: true, cancelable: true, composed: true, view: window })); await waitFor(() => sigNow() !== sig, 6000); }]],
+           ["ضغطة متصفح حقيقية", "real browser click", async () => { if (maySend(nxt)) return false; await permit(); const tc = await trustedClick(nxt); if (!tc?.ok) for (const t of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) nxt.dispatchEvent(new MouseEvent(t, { bubbles: true, cancelable: true, composed: true, view: window })); await waitFor(() => sigNow() !== sig, 6000); }]],
           () => sigNow() !== sig);
         if (moved) { remember("next", nxt); await HA.sleep(700); continue; }
       }
       if (sig === lastSig && i > 0) { const errs = [...root.querySelectorAll('[role=alert], .artdeco-inline-feedback--error, [class*="error" i]')].filter(vis).map(T).filter(Boolean).slice(0, 4); step("الخطوة ما تقدمت"); return need("validation", { questions: errs.map((q) => ({ q, why: "الموقع يطلب تصحيحاً" })) }); }
       lastSig = sig;
-      if ((o.dryRun || cfg.userSubmits) && FINALISH.test(LBL(nxt))) { DL?.safety("pause", `«${LBL(nxt).slice(0, 40)}» looks like the final submit (not a plain Next) — not pressed`, { job: o.job?.title, url: location.href }); return pauseAtFinal(o, nxt, step, done, !o.dryRun); }
-      if (FINALISH.test(LBL(nxt))) { const stop = await gateStop(o, step, need); if (stop) return stop; }          // a «Next» that really sends
-      step(`ضغط «${T(nxt).slice(0, 30)}»`); await gclick(nxt, "next step");
-      if (await waitFor(() => { const rr = cfg.root(); return !rr || T(rr).slice(0, 300) + rr.querySelectorAll("input,select,textarea").length !== sig; }, 6000)) remember("next", nxt);      // it worked: next time on this site this label wins
+      if ((o.dryRun || cfg.userSubmits) && maySend(nxt)) { DL?.safety("pause", `«${LBL(nxt).slice(0, 40)}» looks like the final submit (not a plain Next) — not pressed`, { job: o.job?.title, url: location.href }); return pauseAtFinal(o, nxt, step, done, !o.dryRun); }
+      const sendy = maySend(nxt) ? (unsure.has(nxt) ? "maybe" : "final") : "";
+      if (sendy) { const stop = await gateStop(o, step, need, () => cfg.root() || root); if (stop) return stop; }          // a «Next» that really sends
+      step(`ضغط «${T(nxt).slice(0, 30)}»`); if (sendy) o.after = false; await gclick(nxt, "next step", sendy);
+      if (await waitFor(() => { const rr = cfg.root(); return !rr || T(rr).slice(0, 300) + rr.querySelectorAll("input,select,textarea").length !== sig; }, 6000)) { remember("next", nxt); if (sendy === "final" && cfg.root() && realControls(cfg.root()) > 0 && !SUCCESS.test(allText())) o.pressed = o.after = true; }      // it worked: next time on this site this label wins
       await HA.sleep(700);
     }
     return need("too_many_steps");
@@ -426,7 +478,7 @@
           step("زر «Apply» خارجي (مو Easy Apply) — نضغطه ونلقط رابط موقع الشركة اللي يفتحه لنكدن");
           let opened = false;
           if (o.trusted !== false) { const tc = await trustedClick(ext_); opened = !!tc?.ok; }          // a real click from the browser: a script click has no «user activation», so LinkedIn's window.open could be blocked as a pop-up
-          if (!opened) { try { await gclick(ext_); } catch { try { ext_.click(); } catch { /* */ } } }
+          if (!opened) await gclick(ext_);
           { const at = location.href; for (let w = 0; w < 10 && location.href === at && !findBtn(document, /^continue( applying)?$|^متابعة$/i); w++) await HA.sleep(250); }          // the confirm dialog or the new page, 2.5 s at most
           const dlg = findBtn(document, /^continue( applying)?$|^متابعة$/i); if (dlg && /leave|external|company|website|linkedin/i.test(allText().slice(0, 3000))) { step("نافذة تأكيد من لنكدن — نضغط «Continue»"); try { await gclick(dlg); } catch { /* */ } await HA.sleep(1500); }
           return need("external", { url: "" });
@@ -500,7 +552,7 @@
         step(`📄 اخترنا سيرتنا «${o.cvFile.name}» (${o.cvInfo?.tailored ? "معدّلة لهذي الوظيفة" : "الأصلية"}) ولا أخذنا من سير لنكدن الجاهزة`);
         return null;
       },
-      success: () => !!findBtn(document, /^applied$/i) || SUCCESS.test(allText()),
+      success: () => !!findBtn(document, /^applied$/i),
       close: () => { const d = findBtn(document, /^(done|dismiss|close)$|^تم$|^إغلاق$/i) || deepOne('button[aria-label="Dismiss"], button[aria-label="إغلاق"]'); if (d) d.click(); },
     });
     return res;
@@ -541,16 +593,18 @@
         }
         return need("external", { url: "" });
       }
+      { const stop = await entryStop(o, btn, step, need, done); if (stop) return stop; }
       step(`ضغط «${T(btn).slice(0, 30)}»`);
       const CTRL = "input:not([type=hidden]), select, textarea", before = new Set(document.querySelectorAll(CTRL));      // fields on the page before the click: the form is whatever NEW fields appear (Bayt may open it in a panel that is no «dialog»)
-      const u0 = location.href; await gclick(btn);
+      const u0 = location.href; await gclick(btn, "apply (approved)", "entry");
       /* the pop-up with the FORM in it — not the first empty shell / loading box (it showed «0 fields, 0 buttons»): wait for one that has controls, else take the shell */
       const DLG = '[role="dialog"], dialog[open], .modal.is-open, [class*="modal"][class*="open"]', COOKIE = /cookie|consent|gdpr|privacy (settings|preferences)|ملفات تعريف الارتباط|baytgpt|filter jobs with/i, shells = () => [...document.querySelectorAll(DLG)].filter((d) => vis(d) && !COOKIE.test(`${d.id} ${typeof d.className === "string" ? d.className : ""} ${d.getAttribute("aria-label") || ""} ${T(d).slice(0, 300)}`));      // the cookie-settings window is a dialog too: never the form
       const oldDlg = new Set(document.querySelectorAll(DLG));
       const fresh = () => { const e = [...document.querySelectorAll(CTRL)].find((x) => !before.has(x) && vis(x) && x.type !== "search" && !x.closest("[role=search], header, nav, form[action*=search i], form[action*=jobs i]") && !/search|filter|keyword|بحث/i.test(`${x.name} ${x.placeholder} ${x.getAttribute("aria-label") || ""}`) && !COOKIE.test(T(x.closest(DLG) || document.createElement("i")).slice(0, 300))); return e && (e.closest("form, " + DLG + ", [class*=popup], [class*=drawer], [class*=panel], [class*=apply]") || e.closest("section, main") || document); };
-      const dlg = (await waitFor(() => (location.href !== u0 ? "nav" : shells().find((d) => !oldDlg.has(d) && d.querySelector("input:not([type=hidden]), select, textarea, button, [role=button]")) || fresh()), 12000)) || shells().find((d) => !oldDlg.has(d)) || null;      // only a window that opened AFTER the click (Bayt keeps its «BaytGPT» filter panel open on the page)
+      const dlg = (await waitFor(() => (location.href !== u0 ? "nav" : SUCCESS.test(allText()) ? "ok" : shells().find((d) => !oldDlg.has(d) && d.querySelector("input:not([type=hidden]), select, textarea, button, [role=button]")) || fresh()), 12000)) || shells().find((d) => !oldDlg.has(d)) || null;      // only a window that opened AFTER the click (Bayt keeps its «BaytGPT» filter panel open on the page)
+      if (dlg === "ok") { step("تأكد النجاح"); return done("submitted"); }
       if (dlg && dlg !== "nav" && dlg.querySelector?.("input[type=password]")) { step("Bayt طلب تسجيل الدخول"); return need("login"); }
-      if (dlg === "nav" || !dlg) { step(dlg ? "انتقلنا لصفحة التقديم" : "ما صار شي بعد الضغط"); return dlg ? { status: "navigated", trace: [] } : need("no_apply_response"); }
+      if (dlg === "nav" || !dlg) { step(dlg ? "انتقلنا لصفحة التقديم" : "ما صار شي بعد الضغط"); return dlg ? { status: "navigated", trace: [] } : need(o.autoSubmit ? "unconfirmed" : "no_apply_response"); }          // with automatic sending a second press could send twice
       return walkForm(o, dlg, step, need, done, bFormCfg(dlg));
     }
     const root = document.querySelector("form[action*='apply' i], main form, form") || document;
@@ -585,7 +639,8 @@
       if (CLOSED.test(document.body.innerText)) return done("closed");
       step("ما لقينا زر التقديم — الأزرار الظاهرة: " + [...document.querySelectorAll("button, a.btn, [role=button]")].filter(vis).map((b) => T(b).slice(0, 24)).filter(Boolean).slice(0, 10).join(" | ")); return (logMiss("apply button", o.job?.title), need("no_apply_button"));
     }
-    step(`ضغط «${T(apply)}»`); const u0 = location.href; await gclick(apply);
+    { const stop = await entryStop(o, apply, step, need, done); if (stop) return stop; }
+    step(`ضغط «${T(apply)}»`); const u0 = location.href; await gclick(apply, "apply (approved)", "entry");
     await HA.sleep(1800);
     const dlg = () => [...document.querySelectorAll('[role="dialog"], .popup-dialog, [class*="popup" i], [class*="modal" i]')].find((d) => vis(d) && findBtn(d, /تأكيد|نعم|موافق|متابعة|تقديم|إرسال|التالي/));
     if (!dlg()) {
@@ -616,20 +671,20 @@
       if (!btn) { step("ما لقينا زر التقديم"); return (logMiss("apply button", o.job?.title), need("no_apply_button")); }
       const href = btn.tagName === "A" && btn.getAttribute("href") && !/^(javascript|#)/.test(btn.getAttribute("href")) ? btn.href : "";
       if (href && fam(new URL(href).hostname) !== fam(location.hostname)) { step("التقديم عبر موقع خارجي"); return need("external", { url: href }); }
-      /* NaukriGulf / GulfTalent: for a signed-in profile the apply button itself may send the application in one click — a test run stops BEFORE it */
-      if (o.dryRun && (site === "naukrigulf" || site === "gulftalent")) { step(`${nm}: زر «${T(btn).slice(0, 30)}» ممكن يقدّم بضغطة وحدة — وضع التجربة يوقف قبله`); return pauseAtFinal(o, btn, step, done); }
+      { const stop = await entryStop(o, btn, step, need, done); if (stop) return stop; }
       step(`ضغط «${T(btn).slice(0, 30)}»`);
-      if (site === "naukrigulf" || site === "gulftalent") { const stop = await gateStop(o, step, need); if (stop) return stop; }
-      const u0 = location.href; await gclick(btn);
+      const u0 = location.href; await gclick(btn, "apply (approved)", "entry");
       const after = await waitFor(() => (location.href !== u0 ? "nav" : document.querySelector('[role="dialog"], .modal, [class*="modal" i][class*="open" i], form[action*="apply" i]')) || (SUCCESS.test(allText()) ? "ok" : null), 8000);
       if (after === "ok") { step("تأكد النجاح"); return done("submitted"); }
       if (after === "nav") { step("انتقلنا لصفحة التقديم"); return { status: "navigated", trace: [] }; }
-      if (!after) { step("ما صار شي بعد الضغط"); return need("no_apply_response"); }
+      if (!after) { step("ما صار شي بعد الضغط"); return need(o.autoSubmit ? "unconfirmed" : "no_apply_response"); }
       if (o.dryRun && !after.querySelector?.("input,select,textarea")) return pauseAtFinal(o, findBtn(after, gFormCfg(after).submit), step, done);
       return walkForm(o, after, step, need, done, gFormCfg(after));
     }
     /* a page we were sent to by the apply button (e.g. smartapply.indeed.com, an application form) */
-    const root = document.querySelector("form[action*='apply' i], main form, form");
+    const anyForm = () => document.querySelector("form[action*='apply' i], main form, form");
+    const root = (await waitFor(() => (arrived(true) && !formOf() ? "ok" : formOf() || document.querySelector("form[action*='apply' i]") || [...document.querySelectorAll("form")].find((x) => x.getAttribute("role") !== "search" && findBtn(x, /^(submit|continue|next|review)\b|^(إرسال|ارسال|التالي|متابعة|تقديم)/i))), 8000)) || (arrived() ? "ok" : anyForm());          // a slow page draws its form late; the header's search box is not it
+    if (root === "ok") { step("تأكد النجاح"); return done("submitted"); }
     if (!root) { step("ما لقينا نموذج تقديم في هذه الصفحة"); return (logMiss("next / submit", o.job?.title), need("no_button")); }
     return walkForm(o, root, step, need, done, gFormCfg(root));
   }
@@ -654,6 +709,8 @@
     const loose = [...document.querySelectorAll("input:not([type=hidden]), select, textarea")].filter((e) => vis(e) && !/^(search|submit|button)$/i.test(e.type));
     return loose.length >= 3 ? document.querySelector("main") || document.body : null;
   };
+  /* «Thank you for applying. Please complete the questions below» is no confirmation while the form is still there */
+  const arrived = (sure) => { const t = allText(); return SUCCESS.test(t.replace(/thank you for applying|شكراً? لتقديمك/gi, " ")) || (!sure && SUCCESS.test(t) && !formOf()); };          // sure = words that need no waiting for a form drawn late
   async function external(o, step, need, done) {
     step(`موقع الشركة: ${location.hostname}${location.pathname.slice(0, 40)}`);
     const wait0 = await waitFor(() => document.readyState === "complete" && (document.body?.innerText || "").length > 200, 12000); if (!wait0) step("الصفحة بطيئة التحميل");
@@ -700,6 +757,6 @@
     if (result.status === "navigated") return;     // the next page load continues the task
     ext.runtime.sendMessage({ type: "apply:report", taskId: r.task.taskId, result }).catch(() => {});
   }
-  if (!g.__haKick) { g.__haKick = true; try { ext.runtime.onMessage.addListener((m) => { if (m?.type === "apply:kick") boot(); }); } catch { /* */ } }
+  if (!g.__haKick) { g.__haKick = true; try { ext.runtime.onMessage.addListener((m) => { if (m?.type === "apply:kick") boot(); if (m?.type === "apply:stop") { halted = true; closePanel?.(); } }); } catch { /* */ } }
   boot();
 })(globalThis);

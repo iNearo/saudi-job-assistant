@@ -296,8 +296,9 @@
   const officialLink = () => {
     const own = hostOf(location.href);
     const as = [...document.querySelectorAll("a[href^='http']")].filter((a) => hostOf(a.href) && hostOf(a.href) !== own && !SOCIAL.test(a.href));
-    const pref = as.find((a) => /رابط التقديم|التقديم عبر|للتقديم|قدم|apply/i.test(`${text(a)} ${text(a.parentElement)} ${text(a.previousElementSibling)}`));
-    return (pref || as[0])?.href || "";
+    const near = (a) => { const p = a.parentElement; return p && p.querySelectorAll("a[href]").length === 1 ? text(p).slice(0, 160) : ""; };          // words of a block that holds other links too say nothing about this one
+    const pref = as.find((a) => HA.APPLY_LINK.test(`${text(a)} ${near(a)} ${text(a.previousElementSibling)}`));
+    return pref?.href || HA.onlyApplyLink(as.map((a) => a.href));
   };
   const positionsOf = (ls) => {
     const out = [];

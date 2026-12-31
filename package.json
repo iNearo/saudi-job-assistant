@@ -1,12 +1,13 @@
 {
   "name": "saudi-job-assistant",
-  "version": "3.0.59",
+  "version": "3.0.64",
   "private": true,
   "license": "MIT",
   "type": "module",
   "description": "Browser extension (Chrome/Edge/Firefox) that helps job seekers in Saudi Arabia find matching jobs, check their CV (ATS) and apply.",
   "scripts": {
     "test": "node tests/run.mjs && node tests/facts.mjs && node tests/ai-providers.mjs && node tests/port-edu.cjs && node tests/port-score.cjs && node tests/port-tailor.cjs",
+    "test:browser": "node build.mjs && node tests/submit-safety.mjs && node tests/dynamic-forms.mjs && node tests/phone-linkedin.mjs && node tests/packaged-review.mjs",
     "build": "node build.mjs",
     "build:release": "node build.mjs",
     "debug": "node tools/debug-bridge.mjs"

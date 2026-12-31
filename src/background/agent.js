@@ -90,7 +90,7 @@
   async function portal(run, status) {
     const host = run.host; if (!host) return;
     let origin = ""; try { origin = new URL(run.lastUrl || run.url).origin; } catch { /* */ }
-    const email = (await HA.gmail?.status?.().catch(() => ({})))?.email || (await HA.store.get("profile", {}))?.email || "";      // the sign-up uses the connected Gmail first (fill:data)
+    const email = ((await HA.gmailOn()) ? await HA.gmail?.status?.().catch(() => ({})) : null)?.email || (await HA.store.get("profile", {}))?.email || "";      // the sign-up uses the connected Gmail first (fill:data)
     await HA.store.patch(PORTALS, (m) => { const key = run.acc || host, o = m[key] || {}; m[key] = { host, key, name: run.jobCompany || o.name || host, url: o.url || origin, email: o.email || email, job: run.jobTitle || o.job || "", status: (PRANK[o.status] || 0) >= PRANK[status] ? o.status : status, firstAt: o.firstAt || Date.now(), at: Date.now() }; return m; }, {});
   }
   /* «رموز التحقق من Gmail» (off by default): the code / activation link this site just e-mailed while the person signs up — read from his Gmail
@@ -174,7 +174,7 @@
       if (ft.unmet.length) throw new Error("الوظيفة تشترط شي ما ينطبق عليك: " + ft.unmet.map((u) => u.why).join("، ") + ". إذا بياناتك ناقصة صحّحها في «ملفي».");
     }
     let host = ""; try { host = new URL(url).hostname; } catch { /* */ }
-    const run = { hands: c.mode === "auto", id: HA.uid(), stage: "setup", url, host, tabId: tabId || null, jobId: jobId || null, jobTitle: job?.title || "", jobCompany: job?.company || "", account: null, mode: null, step: 0, history: [], af: {}, ack: {}, fails: 0, startedAt: Date.now(), waiting: null, stop: false, viaMenu: !!fromMenu, lane: !!lane, review: !!review, deep: false, qd: {}, ...(engine ? { engine: true, dry: !!engine.dry, account: engine.account || null, mode: engine.dry || !engine.auto ? "review" : "direct", hands: true } : {}) };
+    const run = { hands: c.mode === "auto", id: HA.uid(), stage: "setup", url, host, tabId: tabId || null, jobId: jobId || null, jobTitle: job?.title || "", jobCompany: job?.company || "", account: null, mode: null, step: 0, history: [], af: {}, ack: {}, fails: 0, startedAt: Date.now(), waiting: null, stop: false, viaMenu: !!fromMenu, lane: !!lane, review: !!review, deep: false, qd: {}, ...(engine ? { engine: true, dry: !!engine.dry, tailor: !!engine.tailor, account: engine.account || null, mode: engine.dry || !engine.auto ? "review" : "direct", hands: true } : {}) };
     await setRun(run);
     if (hint) { run.hint = clip(hint, 900); await setRun(run); HA.devlog?.agent("heal", "[SELF-DEBUG] Escalated to the AI agent: " + clip(hint, 200), { url, job: run.jobTitle }); }      // fields the script could not make stick (lib/autofill.js selfHeal)
     if (!tabId) { const w = await HA.homeWin?.().catch(() => undefined), t = await ext.tabs.create({ url, active: true, ...(w != null ? { windowId: w } : {}) }); run.tabId = t.id; await setRun(run); }
@@ -185,7 +185,7 @@
   async function finish(run, status, summary) {
     run = (await getRun(run.id)) || run;
     if (run.stage === "done") return;
-    if (status === "submitted" && !run.finalAt) status = "already";      // a confirmation seen without pressing send this run (e.g. Jadarat «استعراض طلب التقديم») is an OLD application
+    if (status === "submitted" && !run.finalAt && !run.entryAt) status = "already";      // a confirmation seen without pressing send this run (e.g. Jadarat «استعراض طلب التقديم») is an OLD application
     if (status === "ready_to_submit" || status === "submitted") await learnRoute(run).catch(() => {});
     run.stage = "done"; run.waiting = null; run.result = { status, summary: clip(summary, 300) };
     HA.devlog?.agent(status === "failed" || status === "stuck" ? "warn" : "agent", `agent finished: ${status} — ${clip(summary, 200)}`, { url: run.lastUrl || run.url, job: run.jobTitle, did: { steps: run.step, status } });
@@ -269,7 +269,8 @@
     }
     else if (w.kind === "confirm_submit") {
       if (ans === "me") { await setRun(run); return void (await finish(run, "ready_to_submit", "جهّزنا الطلب وترك لك زر الإرسال.")); }
-      run.confirmed = w.index;                                                // the person pressed «تقدّم عني» → one click on that button is allowed
+      if (ans !== "agent") { run.waiting = w; await setRun(run); return {}; }
+      run.confirmed = { index: w.index, sig: w.sig };                                                // the person pressed «تقدّم عني» → one click on that button is allowed
     }
     await setRun(run);
     tick(run.id);
@@ -293,6 +294,9 @@
   }
   /* what the page really holds now, for the look before sending: the question and its value; private fields are only named */
   const reviewList = (snap) => (snap?.elements || []).filter((e) => !e.act && !e.external && !e.consent && e.kind !== "file" && (["radio", "checkbox"].includes(e.kind) ? e.checked === true && e.question : !!e.value)).map((e) => ({ q: clip(e.question || e.label, 90), a: e.sensitive ? "(تعبّى — مخفي)" : clip(["radio", "checkbox"].includes(e.kind) ? e.label : e.value, 90), src: "page" })).slice(0, 40);
+
+  const formN = (snap) => (snap.elements || []).filter((e) => e.appForm && ["input", "textarea", "select", "file", "radio"].includes(e.kind)).length;          // the applicant's own fields, not the site's search box
+  const sendSig = (snap, meta) => HA.hash(JSON.stringify([snap.host, meta.label, (snap.elements || []).filter((e) => !e.act && !e.external && (e.value || e.checked != null || ["input", "textarea", "select", "file"].includes(e.kind))).map((e) => [e.question || "", e.label, ["radio", "checkbox"].includes(e.kind) ? !!e.checked : e.value || ""])]));
 
   /* ---------- the model ---------- */
   const SCHEMA = {
@@ -730,8 +734,8 @@ ${run.hands ? `HANDS-OFF: do not interrupt for anything you can do yourself. Use
   }
   const sig = (a) => [a.type, a.index, a.value, a.checked].join("|");
   const emptyRequired = (snap) => snap.elements.filter((e) => e.required && !e.sensitive && ["input", "textarea", "select", "file"].includes(e.kind) && !e.value);          // a required upload with no file counts too
-  async function fileFor(kind, jobId) {
-    if (kind === "cv" || !kind) { const t = await HA.cvtailor?.file(jobId), o = await HA.store.get("cvFile", null); return [t, o].filter((f, i, l) => f && l.findIndex((x) => x?.name === f.name && x?.b64?.length === f.b64?.length) === i); }       // the copy tailored for this job first, then the original (a field that takes only PDF gets the original PDF) — one file goes in (action.one)
+  async function fileFor(kind, jobId, tailor) {
+    if (kind === "cv" || !kind) { const t = await HA.cvtailor?.file(jobId, tailor), o = await HA.store.get("cvFile", null); return [t, o].filter((f, i, l) => f && l.findIndex((x) => x?.name === f.name && x?.b64?.length === f.b64?.length) === i); }       // the copy tailored for this job first, then the original (a field that takes only PDF gets the original PDF) — one file goes in (action.one)
     if (kind === "photo") { const f = await HA.store.get("photoFile", null); return f ? [f] : []; }
     const docs = (await HA.store.get("docs", [])).filter((d) => d.kind === kind).sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 1), out = [];
     for (const d of docs) { const b64 = await HA.store.get("docb:" + d.id, null); if (b64) out.push({ name: d.name, type: d.type, b64 }); }
@@ -788,6 +792,7 @@ ${run.hands ? `HANDS-OFF: do not interrupt for anything you can do yourself. Use
         run.lastUrl = snap.url; run.host = snap.host || run.host;
         if (run.acc !== acc) { run.acc = acc; await adoptOld(run, snap.host); }
         const f = snap.flags;
+        if (run.entryAt && !run.finalAt && (formN(snap) >= 2 || (snap.elements || []).some((x) => x.appForm && x.kind === "file")) && (snap.url !== run.entryUrl || formN(snap) > run.entryN) && !HA.SENT_TEXT.test(String(snap.text || "")) && !/application[^.\n]{0,20}(submitted|sent|received)|already applied|تم استلام/i.test(String(snap.text || ""))) { run.entryAt = 0; await HA.core?.clearSent(run.jobId, true); }          // the first «Apply» only opened this form
         if (!run.finalAt && snap.closed && !f.password && !f.register) return void (await finish(run,'closed','الوظيفة ما تستقبل طلبات حالياً، تخطيناها.'));
         /* «لا تقدّم في موقع غير موثوق ولا شركة وهمية» (lib/plan.js siteTrust): once per address. A scam is skipped before anything is typed; an unverified site never gets an account */
         if (run.jobId && snap.host && !(run.trust ||= {})[snap.host]) { const tr0 = HA.plan.siteTrust(snap.url, run.jobCompany, snap.text); run.trust[snap.host] = tr0; await setRun(run); HA.devlog?.agent(tr0.level === "scam" ? "warn" : "info", `site check: ${snap.host} → ${tr0.level}${tr0.why ? " (" + tr0.why + ")" : ""}`, { url: snap.url, job: run.jobTitle }); }
@@ -922,7 +927,7 @@ ${run.hands ? `HANDS-OFF: do not interrupt for anything you can do yourself. Use
             if (!reg && saved?.pending && run.account === "has" && run.usePending !== run.acc) { run.usePending = run.acc; HA.devlog?.agent("agent", `[ACCOUNT] ${snap.host}: one sign-in with the password an earlier run made`, { url: snap.url, job: run.jobTitle }); }
             const pw = reg ? (run.account==='none' && (!saved || saved.pending) ? saved?.password || HA.vault.gen() : null) : saved && (!saved.pending || run.usePending === run.acc) ? saved.password : null;          // a sign-up gets the pending one again (same password both tries)
             if (pw) {
-              const email = (await HA.gmail?.status?.().catch(() => ({})))?.email || (await HA.store.get("profile", {}))?.email || "";
+              const email = ((await HA.gmailOn()) ? await HA.gmail?.status?.().catch(() => ({})) : null)?.email || (await HA.store.get("profile", {}))?.email || "";
               if (reg && !saved) run.madePw = run.acc;
               if (reg && !saved) await HA.vault.set(run.acc, { email, password: pw, pending: true });
               const r = await toTab(run.tabId, { type: "agent:fillPw", host:snap.host, pw, mode: reg ? "new" : "login" });
@@ -1022,6 +1027,7 @@ ${run.hands ? `HANDS-OFF: do not interrupt for anything you can do yourself. Use
         /* element actions */
         if (!meta) { await done("no such element — look at the list again"); continue; }
         const action = { type: a.type, index: a.index, expectedLabel: meta.label, expectedKind: meta.kind, ...(a.sim && a.any ? { any: true } : {}) };
+        if (a.type !== "click" && meta.act) { await done("refused: this is a button — use click"); continue; }          // only a click passes the final-button rules
         if (a.type === "fill" || a.type === "select") { if (meta.sensitive) { await done("refused: sensitive field — use need_user"); continue; } action.value = a.value ?? ""; }
         if (a.type === "check") {
           /* a simulation ticks an ordinary privacy / terms box only on a trusted company site (the person's choice 2026-12-22); fees, marketing and sharing always wait for the person */
@@ -1034,7 +1040,7 @@ ${run.hands ? `HANDS-OFF: do not interrupt for anything you can do yourself. Use
         }
         if (a.type === "upload") {
           if ((meta.kind !== "file" && !meta.uploadBtn) || meta.fileKind === "blocked") { HA.devlog?.agent("warn", `[UPLOAD] refused: kind ${meta.kind}, button ${meta.uploadBtn || "-"}, file ${meta.fileKind || "-"}`, { url: snap.url, job: run.jobTitle }); await done("refused: not an allowed file field"); continue; }
-          const files = await fileFor(a.file || (meta.fileKind === "photo" ? "photo" : meta.fileKind === "cv" || meta.fileKind === "doc" || meta.fileKind === "unknown" ? "cv" : meta.fileKind), run.jobId);
+          const files = await fileFor(a.file || (meta.fileKind === "photo" ? "photo" : meta.fileKind === "cv" || meta.fileKind === "doc" || meta.fileKind === "unknown" ? "cv" : meta.fileKind), run.jobId, run.engine ? run.tailor : undefined);
           if (!files.length) { await done("no such file saved by the person — use ask_user or need_user"); continue; }
           /* none of the person's files is of a type this field takes (PDF only, and the CV is Word): say exactly that, do not let the model loop */
           if (meta.accept) { const acc = meta.accept.toLowerCase().split(",").map((x) => x.trim()).filter(Boolean), fits = (f) => { const n = String(f.name || "").toLowerCase(), t = String(f.type || "").toLowerCase(), x = (/\.[a-z0-9]+$/.exec(n) || [""])[0]; return acc.some((y) => (y.startsWith(".") ? x === y : y.endsWith("/*") ? t.startsWith(y.slice(0, -1)) : t === y)); };
@@ -1079,10 +1085,13 @@ ${run.hands ? `HANDS-OFF: do not interrupt for anything you can do yourself. Use
               HA.notify?.("ha-dry-pause", "وقفنا قبل الإرسال النهائي", `${run.host || ""} — زر «${String(meta.label || "").slice(0, 30)}» مظلل وما انضغط. اضغطه بنفسك إذا الطلب صحيح.`, true, { tabId: run.tabId });
               return void (await finish(run, "ready_to_submit", "⏸ وضع التجربة (Dry-Run): عبّينا كل شي ووقفنا قبل زر «" + String(meta.label || "الإرسال").slice(0, 40) + "» — ما انضغط. راجع الطلب وأرسله بنفسك إذا تبي."));
             }
-            if (run.mode !== "direct" && run.confirmed !== a.index) {
+            if (run.entryAt && !run.finalAt && meta.entry) { await done("refused: the first Apply was already pressed"); return void (await need(run, "ضغطنا زر التقديم وما ظهر تأكيد ولا نموذج. راجع حالة الطلب في الموقع قبل أي محاولة ثانية.", { why: "unconfirmed" })); }
+            const okSig = sendSig(snap, meta);          // the approval is for exactly what he was shown: another button or another answer asks again
+            if (run.mode !== "direct" && !(run.confirmed?.index === a.index && run.confirmed.sig === okSig)) {
+              if (run.confirmed && (run.reask = (run.reask || 0) + 1) > 3) { await done("the form keeps changing after the approval"); return void (await finish(run, "ready_to_submit", "النموذج يتغيّر بعد كل موافقة، فتركنا لك زر الإرسال.")); }
               await done("waiting for the person to confirm the submit");
               run.answers = reviewList(snap);
-              return void (await ask(run, { kind: "confirm_submit", index: a.index }, { status: "الطلب جاهز للإرسال — راجعه قبل ما ينرسل.", body: [[run.jobTitle, run.jobCompany].filter(Boolean).join(" — "), ...run.answers.slice(0, 14).map((x) => `• ${clip(x.q, 60)}: ${clip(x.a, 50)}`), `ما ينرسل شي إلا إذا ضغطت. الزر النهائي في الصفحة: «${meta.label}».`].filter(Boolean).join("\n"), buttons: [{ id: "agent", label: "تقدّم عني الآن", primary: true }, { id: "me", label: "أرسله أنا بنفسي" }] }));
+              return void (await ask(run, { kind: "confirm_submit", index: a.index, sig: okSig }, { status: "الطلب جاهز للإرسال — راجعه قبل ما ينرسل.", body: [[run.jobTitle, run.jobCompany].filter(Boolean).join(" — "), ...run.answers.slice(0, 40).map((x) => `• ${clip(x.q, 60)}: ${clip(x.a, 50)}`), `ما ينرسل شي إلا إذا ضغطت. الزر النهائي في الصفحة: «${meta.label}».`].filter(Boolean).join("\n"), buttons: [{ id: "agent", label: "تقدّم عني الآن", primary: true }, { id: "me", label: "أرسله أنا بنفسي" }] }));
             }
             run.answers = reviewList(snap); action.confirmed = true; run.confirmed = null;
           }
@@ -1109,7 +1118,8 @@ ${run.hands ? `HANDS-OFF: do not interrupt for anything you can do yourself. Use
         const x = await toTab(run.tabId, { type: "agent:act", action });
         if (x?.ok && a.type==='click' && f.register && (meta.act==='account' || (run.pwHost===snap.host && !f.passwordEmpty && meta.kind==='button' && NEXT.test(HA.norm(meta.label))))) run.accountSent=snap.host;
         if (a.type === 'click' && meta.act === 'final') {
-          if (x?.ok) run.finalAt = Date.now();
+          if (x?.stopped) return void (await finish(run, "stopped", "أوقفته أنت."));
+          if (x?.ok) { if (meta.entry) Object.assign(run, { entryAt: Date.now(), entryUrl: snap.url, entryN: formN(snap) }); else run.finalAt = Date.now(); }
           else if (!x || x.ok !== false) return void (await need(run, 'ما وصلنا تأكيد الضغط. راجع حالة الطلب قبل إعادة المحاولة.', {why:'unconfirmed'}));
         }
         await done(x?.ok ? x.note || "ok" : x?.err || "failed");
@@ -1138,6 +1148,11 @@ ${run.hands ? `HANDS-OFF: do not interrupt for anything you can do yourself. Use
       "agent:startHere": async ({ tabId, url }) => start({ tabId, url, fromMenu: true }),
       "agent:stop": async (_m, sender) => { const r = (await byTab(sender?.tab?.id)) || (await getRun()), engineRun = (await HA.engine?.get?.())?.running; if (engineRun && (!r || r.stage === "done" || r.engine)) await HA.engine.stop(); return stop(undefined, r?.id); },
       "agent:answer": async (m, sender) => answer(m, sender),
+      /* the page asks once more right before the final press: stopped meanwhile = no press */
+      "agent:permit": async ({ entry }, sender) => {
+        const r = await byTab(sender?.tab?.id), s = r?.engine ? await HA.engine.get() : null, go = !!r && r.stage !== "done" && !r.waiting && !r.dry && (!r.engine || (!!s?.running && !HA.engine.cancelled(s, r.tabId)));
+        if (go) await HA.core.markSent(r.jobId, s?.id || r.id, entry ? "entry" : "final"); return { go };
+      },
       "agent:state": async () => ({ run: await getRun(), log: await HA.store.get(LOGK, []), sites: await HA.store.get(SITES, {}) }),
       "agent:site": async ({ host, has }) => { const s = await HA.store.get(SITES, {}); if (has === null) delete s[host]; else s[host] = { has: !!has, name: host, at: Date.now() }; await HA.store.set(SITES, s); return {}; },
     },

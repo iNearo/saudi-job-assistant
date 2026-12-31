@@ -729,3 +729,16 @@ body.nav-enter #main>*{animation:fadeIn .18s ease both}
 .prep-bar{width:100%;height:4px;border-radius:999px;background:var(--line);overflow:hidden}
 .prep-fill{display:block;height:100%;width:0;background:var(--brand);border-radius:inherit;transition:width .35s var(--ease)}
 @media(prefers-reduced-motion:reduce){.prep-spin{animation:none}.prep-bg,.prep-card,body.nav-enter #main>*{animation:none}}
+/* simple layout: setup list on the home page, «المزيد» on a job card, link rows in settings */
+.setup-card{max-width:760px;margin:0 auto 18px;width:100%}
+.setup-card h2{margin:0}
+.set-link{color:inherit;text-decoration:none}
+.set-link:hover b{color:var(--brand)}
+.set-link .ic{width:16px;height:16px;color:var(--mute);flex:none}
+.acts .more{position:relative}
+.acts .more>summary{justify-content:center;min-width:40px;min-height:36px;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--card);font-weight:700}
+.acts .more>summary:hover{background:var(--hover)}
+.more-menu{position:absolute;inset-inline-end:0;top:calc(100% + 4px);z-index:20;min-width:180px;padding:6px;display:grid;background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 32px rgba(18,26,23,.16)}
+.more-menu button{border:0;background:none;color:var(--ink);font:inherit;font-size:14px;text-align:start;padding:9px 12px;border-radius:8px;cursor:pointer;min-height:40px}
+.more-menu button:hover,.more-menu button:focus-visible{background:var(--hover)}
+.job:has(.more[open]){position:relative;z-index:5}
